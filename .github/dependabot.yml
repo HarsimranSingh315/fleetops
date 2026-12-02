@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # Maven (services/api) and npm (apps/web) entries are added in B2 when those folders exist.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    labels:
+      - dependencies

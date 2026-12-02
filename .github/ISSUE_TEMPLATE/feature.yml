@@ -1,0 +1,42 @@
+name: Engineering task
+description: A feature, platform task or chore linked to requirements
+labels: ["type:feature"]
+body:
+  - type: input
+    id: requirements
+    attributes:
+      label: Requirement IDs
+      description: From docs/requirements (e.g. SEC-02, CR-14)
+      placeholder: SEC-02, CR-13
+    validations:
+      required: true
+  - type: input
+    id: release
+    attributes:
+      label: Release
+      placeholder: v0.1
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and scope
+      description: What business or engineering problem this solves; what is in and out of scope
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Testable statements; each becomes at least one test named after its requirement ID
+    validations:
+      required: true
+  - type: input
+    id: depends
+    attributes:
+      label: Depends on
+      placeholder: "#3, #5"
+  - type: input
+    id: estimate
+    attributes:
+      label: Estimate (hours)

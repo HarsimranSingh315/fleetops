@@ -1,0 +1,32 @@
+name: Bug
+description: Something does not work as the requirement says
+labels: ["type:bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what should have happened
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use synthetic data only. Never paste real customer data or secrets.
+    validations:
+      required: true
+  - type: input
+    id: requirements
+    attributes:
+      label: Related requirement IDs
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - Critical (money, data leak, or work stopped)
+        - High
+        - Medium
+        - Low
+    validations:
+      required: true

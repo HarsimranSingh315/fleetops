@@ -1,0 +1,47 @@
+name: CI
+
+# Runs on every pull request and on every push to main.
+# B1 jobs: repository checks and secret scanning. Backend, frontend and e2e jobs arrive in B2.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-checks:
+    name: Repository checks (traceability)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests for the traceability checker
+        run: python3 -m unittest discover -s scripts -v
+      - name: Check traceability.csv (CR-23)
+        run: python3 scripts/check_traceability.py
+
+  secret-scan:
+    name: Secret scan (full history, SEC-09)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read   # gitleaks-action lists the pull request's commits
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

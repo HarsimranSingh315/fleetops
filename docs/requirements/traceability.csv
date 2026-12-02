@@ -1,0 +1,37 @@
+requirement_id,release,epic,issue,test_ids,evidence,status,notes
+PLT-01,v0.1,4,FND-08,,,planned,Organizations with immutable ID and slug
+PLT-02,v0.1,4,FND-08;FND-19,,,planned,Memberships and roles
+PLT-03,v0.1,4,FND-12,,,planned,Sign-in and MFA; needs identity vendor (F-03)
+PLT-04,v0.1,4,FND-13,,,planned,Invitations and last-owner rule
+PLT-05,v0.1,4,FND-14,,,planned,Tenant lifecycle
+SEC-01,v0.1,5,FND-09,,,planned,Tenant from membership only
+SEC-02,v0.1,5,FND-08;FND-09,,,planned,Row-level security forced; deny when unset
+SEC-03,v0.1,5,FND-08,,,planned,Composite foreign keys
+SEC-04,v0.4,21,,,,planned,File isolation; no file storage exists before v0.4 (CR-23 dependency rule)
+SEC-05,v0.1,5,FND-09,,,planned,Tenant context in jobs and exports
+SEC-06,v0.1,6,FND-10,,,planned,Cross-tenant test suite in CI
+SEC-07,v0.1,4,FND-15,,,planned,Permission matrix deny by default
+SEC-08,v0.1,7,FND-16,,,planned,Append-only audit log
+SEC-09,v0.1,3,FND-01;FND-06,,,in_progress,B1 adds secret scanning; dependency and static scans arrive with code in B2
+SEC-10,v0.1,4,FND-17,,,planned,TLS cookies CSRF validation sign-in rate limits
+SEC-11,v0.1,3,FND-01,,,in_progress,No customer data in AI tools; written into AGENTS.md and SECURITY.md
+SEC-12,v1.0,32,,,,planned,External security review
+SEC-13,v0.1,4,FND-12;FND-17,,,planned,Sign-in abuse controls
+SEC-14,v0.1,4,FND-17,,,planned,Security headers CSP reserved slugs
+UX-02,v0.1,8,FND-18,,,planned,Design system
+UX-03,v0.1,8,FND-18,,,planned,WCAG 2.2 AA
+UX-04,v0.1,8,FND-18,,,planned,Loading empty error states
+UX-05,v0.1,8,FND-19,,,planned,Confirmations naming the record
+UX-06,v0.1,8,FND-18,,,planned,Time zone and currency always shown
+UX-07,v0.1,8,FND-18,,,planned,Global search shell
+UX-08,v0.1,8,FND-18,,,planned,Dense tables
+UX-09,v0.1,8,FND-04;FND-18,,,planned,Responsive breakpoints
+MIG-09,v0.1,3,FND-07;FND-21,,,planned,Migration forward and rollback paths
+REL-03,v0.1,,FND-20,,,planned,Synthetic data generator for load tests
+REL-06,v0.1,7,FND-21,,,planned,Backups and recovery point
+REL-07,v0.1,,FND-22,,,planned,Recovery time measured in a drill
+REL-08,v0.1,,FND-22,,,planned,Restore drill
+REL-11,v0.1,7,FND-21,,,planned,Monitoring and alerts
+CR-13,v0.1,5,FND-07;FND-08;FND-09;FND-10,,,planned,Database isolation hardening
+CR-14,v0.1,,FND-11,,,planned,Idempotency contract
+CR-23,v0.1,,FND-02,,,in_progress,This file and its CI check

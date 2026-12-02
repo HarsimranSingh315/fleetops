@@ -1,0 +1,29 @@
+# Architecture decision records
+
+An ADR records one significant technical decision: the context, the decision, the options rejected,
+and the consequences. The register below comes from the approved planning pack
+(`docs/requirements/planning-pack-g0-v0.1.md`). Each decision gets its own file
+(`NNNN-short-title.md`, from `0000-template.md`) when the issue that implements it starts, so the
+file records what was actually built, including exact versions.
+
+Status values: **Proposed** (agreed direction, file not yet written) · **Accepted** (file written,
+implemented) · **Pending** (waits for evidence or a vendor choice) · **Superseded** (replaced by a later ADR).
+
+| ADR | Decision | Status | Waits for / implemented by |
+| --- | --- | --- | --- |
+| 001 | One modular monolith: Spring Boot API + Next.js web app; no microservices, Kafka, Kubernetes or Redis until a measured need | Proposed | FND-03, FND-04 |
+| 002 | Java 21, Spring Boot (latest stable line supporting Java 21, pinned exactly), Maven wrapper; Next.js + TypeScript + Tailwind + accessible primitives + TanStack Table | Proposed | FND-03, FND-04 pin the exact versions |
+| 003 | PostgreSQL + Flyway; UUID keys; tenant-scoped business numbers; `NUMERIC(19,4)` money + currency; `timestamptz` UTC + IANA facility zone; optimistic locking | Proposed | FND-08 |
+| 004 | Tenant isolation: owner / app / read-only database roles; RLS enabled and forced; deny when tenant unset; `SET LOCAL` per transaction; composite foreign keys | Proposed | FND-07 to FND-09 |
+| 005 | Managed OIDC identity service for sign-in, MFA, reset, lockout; the app keeps memberships and roles | Pending (F-03) | Vendor choice before B4 |
+| 006 | Managed containers + managed PostgreSQL with point-in-time recovery + S3-compatible storage, Canadian region preferred | Pending (F-04) | Priced comparison at FND-21 |
+| 007 | One idempotency contract (planning pack, CR-14) as shared infrastructure | Proposed | FND-11 |
+| 008 | Separate state machine per object, each with a transition table in code and tests | Proposed | v0.2 |
+| 009 | Freight order and load are separate entities; 1 order → 1 load until A-04 says otherwise | Proposed | v0.2 |
+| 010 | Driver app as a PWA with an offline queue; at-least-once sending + idempotent processing | Pending (experiment, F-05) | Android and iPhone test before v0.3 |
+| 011 | Transactional outbox + in-app workers; at-least-once; idempotent consumers; order per aggregate only | Proposed | First async feature |
+| 012 | Malware scanning with ClamAV in a separate worker container | Pending (cost check) | Before v0.4 |
+| 013 | REST + OpenAPI generated from code; RFC 9457 problem details with correlation ID; 404 for other tenants' records | Proposed | FND-03 |
+| 014 | Web app reaches the API through a server-side layer; tokens only in httpOnly cookies | Proposed | FND-04 |
+| 015 | Testing stack: JUnit 5, Mockito, Testcontainers PostgreSQL, REST Assured, Playwright, k6; test names start with requirement IDs | Proposed | FND-03 |
+| 016 | One coding agent per branch; every change by pull request with CI and founder review; no agent approves its own work | Accepted | `AGENTS.md`, `CONTRIBUTING.md` |

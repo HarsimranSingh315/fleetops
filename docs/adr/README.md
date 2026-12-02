@@ -12,7 +12,7 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | ADR | Decision | Status | Waits for / implemented by |
 | --- | --- | --- | --- |
 | 001 | One modular monolith: Spring Boot API + Next.js web app; no microservices, Kafka, Kubernetes or Redis until a measured need | Proposed | FND-03, FND-04 |
-| 002 | Java 21, Spring Boot (latest stable line supporting Java 21, pinned exactly), Maven wrapper; Next.js + TypeScript + Tailwind + accessible primitives + TanStack Table | Proposed | FND-03, FND-04 pin the exact versions |
+| 002 | Java 21, Spring Boot (latest stable line supporting Java 21, pinned exactly), Maven wrapper; Next.js + TypeScript + Tailwind + accessible primitives + TanStack Table | Accepted for the API ([0002](0002-technology-versions.md)); web part with FND-04 | FND-03 (#7), FND-04 (#8) |
 | 003 | PostgreSQL + Flyway; UUID keys; tenant-scoped business numbers; `NUMERIC(19,4)` money + currency; `timestamptz` UTC + IANA facility zone; optimistic locking | Proposed | FND-08 |
 | 004 | Tenant isolation: owner / app / read-only database roles; RLS enabled and forced; deny when tenant unset; `SET LOCAL` per transaction; composite foreign keys | Proposed | FND-07 to FND-09 |
 | 005 | Managed OIDC identity service for sign-in, MFA, reset, lockout; the app keeps memberships and roles | Pending (F-03) | Vendor choice before B4 |

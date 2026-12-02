@@ -1,6 +1,14 @@
 version: 2
 updates:
-  # Maven (services/api) and npm (apps/web) entries are added in B2 when those folders exist.
+  # The npm (apps/web) entry is added with FND-04.
+  - package-ecosystem: maven
+    directory: /services/api
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+    labels:
+      - dependencies
   - package-ecosystem: github-actions
     directory: /
     schedule:

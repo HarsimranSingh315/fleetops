@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+/* Interim tokens until the design system (FND-18, UX-02). Light theme only. */
+@theme {
+  --color-ink: #13212e;
+  --color-muted: #536273;
+  --color-paper: #f5f7f9;
+  --color-surface: #ffffff;
+  --color-rule: #d8dee5;
+  --color-brand: #1b3a5c;
+  --color-good: #1f6f43;
+  --color-bad: #a32a1f;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}

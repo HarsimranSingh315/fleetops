@@ -12,7 +12,7 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | ADR | Decision | Status | Waits for / implemented by |
 | --- | --- | --- | --- |
 | 001 | One modular monolith: Spring Boot API + Next.js web app; no microservices, Kafka, Kubernetes or Redis until a measured need | Proposed | FND-03, FND-04 |
-| 002 | Java 21, Spring Boot (latest stable line supporting Java 21, pinned exactly), Maven wrapper; Next.js + TypeScript + Tailwind + accessible primitives + TanStack Table | Accepted for the API ([0002](0002-technology-versions.md)); web part with FND-04 | FND-03 (#7), FND-04 (#8) |
+| 002 | Java 21, Spring Boot (latest stable line supporting Java 21, pinned exactly), Maven wrapper; Next.js + TypeScript + Tailwind + accessible primitives + TanStack Table | Accepted ([0002](0002-technology-versions.md)) | FND-03 (#7), FND-04 (#8) |
 | 003 | PostgreSQL + Flyway; UUID keys; tenant-scoped business numbers; `NUMERIC(19,4)` money + currency; `timestamptz` UTC + IANA facility zone; optimistic locking | Proposed | FND-08 |
 | 004 | Tenant isolation: owner / app / read-only database roles; RLS enabled and forced; deny when tenant unset; `SET LOCAL` per transaction; composite foreign keys | Proposed | FND-07 to FND-09 |
 | 005 | Managed OIDC identity service for sign-in, MFA, reset, lockout; the app keeps memberships and roles | Pending (F-03) | Vendor choice before B4 |
@@ -24,6 +24,6 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | 011 | Transactional outbox + in-app workers; at-least-once; idempotent consumers; order per aggregate only | Proposed | First async feature |
 | 012 | Malware scanning with ClamAV in a separate worker container | Pending (cost check) | Before v0.4 |
 | 013 | REST + OpenAPI generated from code; RFC 9457 problem details with correlation ID; 404 for other tenants' records | Proposed | FND-03 |
-| 014 | Web app reaches the API through a server-side layer; tokens only in httpOnly cookies | Proposed | FND-04 |
+| 014 | Web app reaches the API through a server-side layer; tokens only in httpOnly cookies | Proposed (server-side layer in place since FND-04; cookies arrive with sign-in, FND-12) | FND-04, FND-12 |
 | 015 | Testing stack: JUnit 5, Mockito, Testcontainers PostgreSQL, REST Assured, Playwright, k6; test names start with requirement IDs | Proposed | FND-03 |
 | 016 | One coding agent per branch; every change by pull request with CI and founder review; no agent approves its own work | Accepted | `AGENTS.md`, `CONTRIBUTING.md` |

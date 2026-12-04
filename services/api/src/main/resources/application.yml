@@ -26,6 +26,15 @@ spring:
     virtual:
       enabled: true
 
+fleetops:
+  security:
+    # ADR-0005. Each environment has its own Auth0 tenant. Blank issuer = sign-in not configured:
+    # every token is refused (allowed only locally). Staging and production refuse unsafe values.
+    environment: ${FLEETOPS_ENVIRONMENT:local}
+    issuer: ${FLEETOPS_AUTH_ISSUER:}
+    audience: ${FLEETOPS_AUTH_AUDIENCE:}
+    jwk-set-uri: ${FLEETOPS_AUTH_JWK_SET_URI:}
+
 server:
   port: ${FLEETOPS_API_PORT:8080}
   error:

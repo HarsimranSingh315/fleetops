@@ -1,0 +1,116 @@
+package ca.fleetops.platform.security;
+
+import java.util.List;
+import java.util.Locale;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.web.SecurityFilterChain;
+
+import com.nimbusds.jose.JOSEObjectType;
+import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
+
+import ca.fleetops.platform.tenancy.application.IdentityResolver;
+import ca.fleetops.platform.tenancy.application.MembershipGate;
+
+/**
+ * The API as an OAuth 2.0 resource server (ADR-0005, ID-1). Deny by default: only health/info are
+ * public and only {@code GET /api/v1/me} is open to any signed-in person. Every later business route is
+ * added here with its role rule and negative tests (SEC-07, ID-4).
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(SecurityProperties.class)
+public class SecurityConfiguration {
+
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfiguration.class);
+
+    @Bean
+    JwtDecoder jwtDecoder(SecurityProperties properties) {
+        List<String> problems = properties.problems();
+        if (!problems.isEmpty()) {
+            throw new IllegalStateException("Unsafe identity configuration: " + String.join("; ", problems));
+        }
+        if (!properties.configured()) {
+            log.warn("Sign-in is not configured (FLEETOPS_AUTH_ISSUER empty): every access token is refused");
+            return FailClosedJwtDecoder.refuseAll();
+        }
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(properties.effectiveJwkSetUri())
+                .jwsAlgorithm(SignatureAlgorithm.RS256)
+                // RFC 9068 access tokens only: an ID token (typ JWT) is refused here.
+                .jwtProcessorCustomizer(processor -> processor.setJWSTypeVerifier(
+                        new DefaultJOSEObjectTypeVerifier<>(new JOSEObjectType("at+jwt"), new JOSEObjectType("application/at+jwt"))))
+                .build();
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                new JwtTimestampValidator(),
+                new JwtIssuerValidator(properties.issuer()),
+                required(JwtClaimNames.EXP), required(JwtClaimNames.SUB),
+                audience(properties.audience()),
+                accessTokenType()));
+        return new FailClosedJwtDecoder(decoder);
+    }
+
+    @Bean
+    SecurityFilterChain apiSecurity(HttpSecurity http, JwtDecoder jwtDecoder, IdentityResolver identities,
+            MembershipGate gate) throws Exception {
+        http
+            .authorizeHttpRequests(routes -> routes
+                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/me").authenticated()
+                .anyRequest().denyAll())
+            .oauth2ResourceServer(resource -> resource
+                .jwt(jwt -> jwt.decoder(jwtDecoder))
+                .authenticationEntryPoint((request, response, e) -> ProblemResponses.unauthorized(response))
+                .accessDeniedHandler((request, response, e) -> ProblemResponses.forbidden(response)))
+            .exceptionHandling(errors -> errors
+                .authenticationEntryPoint((request, response, e) -> ProblemResponses.unauthorized(response))
+                .accessDeniedHandler((request, response, e) -> ProblemResponses.forbidden(response)))
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            // Bearer tokens only (sent by the web server, never a browser cookie), so CSRF doesn't apply here;
+            // the web app protects its own cookie-based routes (ID-2).
+            .csrf(csrf -> csrf.disable())
+            .httpBasic(basic -> basic.disable())
+            .formLogin(form -> form.disable())
+            .addFilterAfter(new TenantRequestFilter(identities, gate), BearerTokenAuthenticationFilter.class);
+        return http.build();
+    }
+
+    private static OAuth2TokenValidator<Jwt> required(String claim) {
+        return jwt -> jwt.getClaims().get(claim) != null
+                ? OAuth2TokenValidatorResult.success()
+                : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "missing " + claim, null));
+    }
+
+    private static OAuth2TokenValidator<Jwt> audience(String audience) {
+        return jwt -> jwt.getAudience() != null && jwt.getAudience().contains(audience)
+                ? OAuth2TokenValidatorResult.success()
+                : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "wrong audience", null));
+    }
+
+    private static OAuth2TokenValidator<Jwt> accessTokenType() {
+        return jwt -> {
+            Object typ = jwt.getHeaders().get("typ");
+            String type = typ == null ? "" : typ.toString().toLowerCase(Locale.ROOT);
+            return type.equals("at+jwt") || type.equals("application/at+jwt")
+                    ? OAuth2TokenValidatorResult.success()
+                    : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "not an access token", null));
+        };
+    }
+}

@@ -7,7 +7,9 @@
 --
 --   fleetops_owner     owns the schema and every table; used only by migrations (Flyway)
 --   fleetops_app       the running API: reads and writes rows, owns nothing, can't bypass RLS
---   fleetops_readonly  reports: read only, also subject to RLS
+--   fleetops_readonly  reports: read only, also subject to RLS. NOLOGIN until reporting is designed:
+--                      like any role it could set app.org_id to any tenant itself, so it must not be
+--                      usable by anything that isn't trusted to choose the tenant (follow-up issue).
 --
 -- No role here is a superuser, can create roles or databases, or has BYPASSRLS. Table privileges
 -- for fleetops_app and fleetops_readonly are granted by the first migration (default privileges),
@@ -22,14 +24,14 @@ BEGIN
         CREATE ROLE fleetops_app LOGIN;
     END IF;
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fleetops_readonly') THEN
-        CREATE ROLE fleetops_readonly LOGIN;
+        CREATE ROLE fleetops_readonly NOLOGIN;
     END IF;
 END
 $$;
 
 ALTER ROLE fleetops_owner    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS LOGIN;
 ALTER ROLE fleetops_app      NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS LOGIN NOINHERIT;
-ALTER ROLE fleetops_readonly NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS LOGIN NOINHERIT;
+ALTER ROLE fleetops_readonly NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOLOGIN NOINHERIT;
 
 -- One schema for all FleetOps tables, owned by the owner role.
 CREATE SCHEMA IF NOT EXISTS fleetops AUTHORIZATION fleetops_owner;

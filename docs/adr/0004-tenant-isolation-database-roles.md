@@ -1,4 +1,4 @@
-# ADR-0004: Tenant isolation — database roles (part 1 of 3)
+# ADR-0004: Tenant isolation — roles, tenant tables and tenant context
 
 - **Status:** Accepted for the role part (FND-07) when the founder merges the pull request;
   row-level security tables (FND-08) and per-transaction tenant context (FND-09) extend this file
@@ -80,3 +80,19 @@ must stay impossible (parameterised queries only) and why FND-10 tests cross-ten
   `membership (organization_id, id)`), so a row can never point at another tenant's row.
 - `TenantIsolationTest` also checks the catalog: any **future** table without forced RLS and a policy, or any
   foreign key between tenant tables without `organization_id`, fails the build.
+
+## Part 3: tenant context per transaction (FND-09, #13)
+
+- `MembershipGate.asMember(user, organization, work)` is the only way application code gets a tenant. It
+  checks for an **active** membership (with RLS already limited to that organization) and otherwise
+  throws `TenantAccessDenied` with no detail, so a non-member, a removed member and an unknown
+  organization look the same (SEC-01; the API maps it to 404 once sign-in exists, FND-12).
+- `TenantContext` holds the organization and person for the current thread. It refuses to change tenant
+  inside a transaction or to switch from one tenant to another, and always clears itself afterwards.
+- `TenantAwareTransactionManager` (the application's only transaction manager) runs
+  `set_config('app.org_id', …, true)` and `set_config('app.user_id', …, true)` at the start of **every**
+  transaction, writing an empty value when there is no tenant. These are transaction-local (`SET LOCAL`),
+  so a pooled connection never carries a tenant into other work.
+- Queries outside a transaction get no tenant and therefore no tenant rows.
+- `TenantContextTest`: 1,000 interleaved units of work for two tenants and for no tenant, some rolled back
+  on purpose, over a 2-connection pool, with no leak.

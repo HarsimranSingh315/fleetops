@@ -4,8 +4,8 @@ PLT-02,v0.1,4,FND-08;FND-19,PLT02_memberHasOneOrMoreKnownRoles;PLT02_personIsMem
 PLT-03,v0.1,4,FND-12,,,planned,Sign-in and MFA; needs identity vendor (F-03)
 PLT-04,v0.1,4,FND-13,,,planned,Invitations and last-owner rule
 PLT-05,v0.1,4,FND-14,,,planned,Tenant lifecycle
-SEC-01,v0.1,5,FND-09,,,planned,Tenant from membership only
-SEC-02,v0.1,5,FND-08;FND-09,SEC02_queryWithoutTenantReturnsNoRows;SEC02_tenantSeesOnlyItsOwnRows;SEC02_cannotWriteOrMoveRowsIntoAnotherTenant;SEC02_everyTenantTableHasRowLevelSecurityEnabledAndForced,,in_progress,Row-level security forced; deny when unset; FND-08 tables done; per-transaction tenant and pool-leak test in FND-09
+SEC-01,v0.1,5,FND-09,SEC01_personWhoIsNotAMemberIsRefused;SEC01_removedMemberIsRefused;SEC01_unknownOrganizationIsRefusedLikeANonMember,,in_progress,"Tenant from verified membership only (MembershipGate, FND-09); HTTP binding and 404 mapping with sign-in (FND-12)"
+SEC-02,v0.1,5,FND-08;FND-09,SEC02_queryWithoutTenantReturnsNoRows;SEC02_tenantSeesOnlyItsOwnRows;SEC02_cannotWriteOrMoveRowsIntoAnotherTenant;SEC02_everyTenantTableHasRowLevelSecurityEnabledAndForced;SEC02_poolDoesNotLeakTenant;SEC02_queryOutsideATransactionAfterTenantWorkSeesNothing;SEC02_tenantMustBeSetBeforeTheTransactionStarts;SEC02_workForOneTenantCannotSwitchToAnother;SEC02_personWithNoOrganizationSeesOnlyTheirOwnAccount;SEC02_contextIsClearedAfterWorkEndsOrFails,,in_progress,"Row-level security forced; deny when unset (FND-08); tenant set per transaction, 1,000 interleaved units over 2 connections without a leak (FND-09)"
 SEC-03,v0.1,5,FND-08,SEC03_crossTenantForeignKeyInsertFails;SEC03_everyForeignKeyBetweenTenantTablesIncludesOrganization,,in_progress,Composite foreign keys; FND-08 (TenantIsolationTest)
 SEC-04,v0.4,21,,,,planned,File isolation; no file storage exists before v0.4 (CR-23 dependency rule)
 SEC-05,v0.1,5,FND-09,,,planned,Tenant context in jobs and exports

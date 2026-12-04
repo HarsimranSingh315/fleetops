@@ -38,13 +38,14 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## In progress (waiting for founder review)
 
-- FND-08 (#12) — organizations, users, memberships and roles with forced RLS and composite keys; this pull request.
+- FND-08 (#12) — organizations, users, memberships and roles with forced RLS and composite keys.
+- FND-09 (#13) — tenant set per transaction from a verified membership; stacked on FND-08 (merge #56 first); this pull request.
 
 ## Next 3 tasks
 
-1. FND-09 (#13): tenant context per transaction (`SET LOCAL`) from the signed-in membership.
-2. FND-10 (#14): cross-tenant test framework covering every endpoint and role.
-3. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
+1. FND-10 (#14): cross-tenant test framework covering every endpoint and role.
+2. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
+3. F-03 decision (identity vendor), which unblocks sign-in (FND-12) and the HTTP side of FND-09/FND-10.
 
 ## Handover / known issues
 

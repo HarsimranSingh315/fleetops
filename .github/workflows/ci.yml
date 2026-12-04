@@ -73,6 +73,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
 
   e2e-smoke:
@@ -100,7 +101,19 @@ jobs:
       FLEETOPS_DB_MIGRATION_USER: fleetops_owner
       FLEETOPS_DB_MIGRATION_PASSWORD: ci-only-owner
       FLEETOPS_DB_READONLY_PASSWORD: ci-only-readonly
+      FLEETOPS_WEB_DB_PASSWORD: ci-only-web
       FLEETOPS_API_URL: http://localhost:8080
+      # ID-2: a test-only sign-in server stands in for Auth0 (ADR-0005 decision 7). Synthetic data only.
+      TEST_OIDC_ISSUER: https://oidc.fleetops.test/
+      FLEETOPS_AUTH_ISSUER: https://oidc.fleetops.test/
+      FLEETOPS_AUTH_AUDIENCE: https://api.fleetops.test
+      FLEETOPS_AUTH_JWK_SET_URI: http://localhost:4000/jwks
+      AUTH0_DOMAIN: oidc.fleetops.test
+      AUTH0_CLIENT_ID: fleetops-web-e2e
+      AUTH0_CLIENT_SECRET: e2e-only-client-secret
+      AUTH0_AUDIENCE: https://api.fleetops.test
+      APP_BASE_URL: http://localhost:3000
+      E2E_CERT: ${{ github.workspace }}/e2e-cert.pem
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -119,6 +132,22 @@ jobs:
           PGPASSWORD: ci-only-admin
           FLEETOPS_DB_ADMIN_PSQL: psql -h localhost -U fleetops -d fleetops
         run: bash scripts/db-roles.sh
+      - name: Start the test sign-in server (oidc.fleetops.test on port 443)
+        working-directory: apps/web
+        run: |
+          npm ci
+          echo "127.0.0.1 oidc.fleetops.test" | sudo tee -a /etc/hosts
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=oidc.fleetops.test" \
+            -addext "subjectAltName=DNS:oidc.fleetops.test" \
+            -keyout "$RUNNER_TEMP/e2e-key.pem" -out "$E2E_CERT"
+          sudo -E env "PATH=$PATH" TEST_OIDC_KEY="$RUNNER_TEMP/e2e-key.pem" TEST_OIDC_CERT="$E2E_CERT" \
+            nohup node e2e/oidc/test-provider.mjs > "$GITHUB_WORKSPACE/oidc.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf --cacert "$E2E_CERT" https://oidc.fleetops.test/.well-known/openid-configuration > /dev/null && break; sleep 1; done
+          curl -sf --cacert "$E2E_CERT" https://oidc.fleetops.test/.well-known/openid-configuration | jq -e '.issuer == "https://oidc.fleetops.test/"'
+          curl -sf http://localhost:4000/jwks | jq -e '.keys | length == 1'
+          echo "NODE_EXTRA_CA_CERTS=$E2E_CERT" >> "$GITHUB_ENV"
+          echo "AUTH0_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "WEB_SESSION_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - name: Start the API
         working-directory: services/api
         run: |
@@ -126,16 +155,30 @@ jobs:
           nohup java -jar target/fleetops-api-*.jar --spring.profiles.active=dev > api.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8080/actuator/health && break; sleep 2; done
           curl -sf http://localhost:8080/actuator/health
+      - name: Provision two synthetic test organizations
+        env:
+          PGPASSWORD: ci-only-admin
+          FLEETOPS_DB_ADMIN_PSQL: psql -h localhost -U fleetops -d fleetops
+        run: |
+          bash scripts/provision-organization.sh e2e-carrier-a "E2E Carrier A" https://oidc.fleetops.test/ "auth0|e2e-owner" owner-a@example.test "E2E Owner A"
+          bash scripts/provision-organization.sh e2e-carrier-b "E2E Carrier B" https://oidc.fleetops.test/ "auth0|e2e-owner-b" owner-b@example.test "E2E Owner B"
+          echo "E2E_FOREIGN_ORG_ID=$(psql -h localhost -U fleetops -d fleetops -tAc "select id from fleetops.organization where slug = 'e2e-carrier-b'")" >> "$GITHUB_ENV"
+      - name: Session store tests against PostgreSQL as fleetops_web (ID-2)
+        working-directory: apps/web
+        env:
+          WEB_SESSION_TEST_DATABASE_URL: postgres://fleetops_web:ci-only-web@localhost:5432/fleetops
+          REQUIRE_DB_TESTS: "1"
+        run: npm test
       - name: Build the web app and install the test browser
         working-directory: apps/web
         run: |
-          npm ci
           npm run build
           npx playwright install --with-deps chromium
       - name: Playwright smoke tests (desktop and phone)
         working-directory: apps/web
         env:
           EXPECT_API_UP: "1"
+          E2E_SIGN_IN: "1"
         run: npm run test:e2e
       - name: Keep reports and logs
         if: always()
@@ -146,6 +189,7 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
             services/api/api.log
+            oidc.log
           if-no-files-found: ignore
 
   local-env:

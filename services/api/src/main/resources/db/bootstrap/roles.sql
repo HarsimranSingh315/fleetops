@@ -7,6 +7,8 @@
 --
 --   fleetops_owner     owns the schema and every table; used only by migrations (Flyway)
 --   fleetops_app       the running API: reads and writes rows, owns nothing, can't bypass RLS
+--   fleetops_web       the website's own login (ID-2, ADR-0018): ONLY its session table in schema
+--                      web_session; no access to any business, tenant or membership table
 --   fleetops_operator  NOLOGIN group for people who provision carriers (provision_organization);
 --                      grant it to a named operator login. Has no table privileges of its own.
 --   fleetops_readonly  reports: read only, also subject to RLS. NOLOGIN until reporting is designed:
@@ -25,6 +27,9 @@ BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fleetops_app') THEN
         CREATE ROLE fleetops_app LOGIN;
     END IF;
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fleetops_web') THEN
+        CREATE ROLE fleetops_web LOGIN;
+    END IF;
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fleetops_operator') THEN
         CREATE ROLE fleetops_operator NOLOGIN;
     END IF;
@@ -36,6 +41,7 @@ $$;
 
 ALTER ROLE fleetops_owner    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS LOGIN;
 ALTER ROLE fleetops_app      NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS LOGIN NOINHERIT;
+ALTER ROLE fleetops_web      NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS LOGIN NOINHERIT;
 ALTER ROLE fleetops_operator NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOLOGIN NOINHERIT;
 ALTER ROLE fleetops_readonly NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOLOGIN NOINHERIT;
 
@@ -45,6 +51,14 @@ ALTER SCHEMA fleetops OWNER TO fleetops_owner;
 REVOKE ALL ON SCHEMA fleetops FROM PUBLIC;
 GRANT USAGE ON SCHEMA fleetops TO fleetops_app, fleetops_readonly, fleetops_operator;
 
+-- The website's session store lives in its own schema (ID-2, ADR-0018). Owned by the owner role so
+-- migrations create its table; only fleetops_web may use it, and fleetops_web may use nothing else.
+CREATE SCHEMA IF NOT EXISTS web_session AUTHORIZATION fleetops_owner;
+ALTER SCHEMA web_session OWNER TO fleetops_owner;
+REVOKE ALL ON SCHEMA web_session FROM PUBLIC;
+GRANT USAGE ON SCHEMA web_session TO fleetops_web;
+REVOKE ALL ON SCHEMA fleetops FROM fleetops_web;
+
 -- Nobody but the administrator creates objects in the public schema (already the default since
 -- PostgreSQL 15; repeated so older or hand-made databases end up the same).
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
@@ -52,12 +66,13 @@ REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 ALTER ROLE fleetops_owner    SET search_path = fleetops;
 ALTER ROLE fleetops_app      SET search_path = fleetops;
 ALTER ROLE fleetops_readonly SET search_path = fleetops;
+ALTER ROLE fleetops_web      SET search_path = web_session;
 
 -- Only these roles may connect; none of them may create temporary tables or schemas.
 DO $$
 BEGIN
     EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
-    EXECUTE format('GRANT CONNECT ON DATABASE %I TO fleetops_owner, fleetops_app, fleetops_readonly',
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO fleetops_owner, fleetops_app, fleetops_readonly, fleetops_web',
                    current_database());
 END
 $$;

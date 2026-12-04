@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+
+import { getAuth } from "@/lib/auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -7,7 +9,9 @@ export const metadata: Metadata = {
   description: "Transportation management for Canada–US carriers (working name)",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const auth = getAuth();
+  const session = auth ? await auth.client.getSession() : null;
   return (
     <html lang="en-CA">
       <body className="min-h-screen font-sans antialiased">
@@ -23,10 +27,32 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <nav aria-label="Main">
               <ul className="flex gap-6 text-sm">
                 <li>
-                  <Link href="/" aria-current="page" className="font-medium text-ink underline underline-offset-4">
+                  <Link href="/" className="font-medium text-ink underline underline-offset-4">
                     System status
                   </Link>
                 </li>
+                {auth ? (
+                  session ? (
+                    <>
+                      <li>
+                        <Link href="/account" className="font-medium text-ink underline underline-offset-4">
+                          Account
+                        </Link>
+                      </li>
+                      <li>
+                        <a href="/auth/logout" className="font-medium text-ink underline underline-offset-4">
+                          Sign out
+                        </a>
+                      </li>
+                    </>
+                  ) : (
+                    <li>
+                      <a href="/auth/login?returnTo=/account" className="font-medium text-ink underline underline-offset-4">
+                        Sign in
+                      </a>
+                    </li>
+                  )
+                ) : null}
               </ul>
             </nav>
           </div>

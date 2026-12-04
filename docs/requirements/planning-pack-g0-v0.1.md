@@ -24,6 +24,8 @@ If discovery picks delivery-to-payment as the first workflow (CR-12), the order 
 
 ## Change-request register
 
+Market research and the founder's decisions of 4 Dec 2026 added CR-24 to CR-27 at the end of the table. Strategy: FleetOps is an independent transportation SaaS platform that works with Samsara, Motive, Geotab, other providers, or manual workflows; the first carrier is a design partner, not the boundary of the product, and market research does not replace customer validation; the research is in [FleetOps market research: Samsara and carrier problems](https://claude.ai/artifact/15Vgazk4TxTpW7FDJvVttM).
+
 All 12 audit findings are accepted. Two of them, CR-12 and CR-20, accept the finding but leave its outcome to evidence: discovery for CR-12, an experiment for CR-20. Details for each are in the sections below.
 
 | CR | Change | SRS IDs affected | Blocks | Resolution |
@@ -40,6 +42,10 @@ All 12 audit findings are accepted. Two of them, CR-12 and CR-20, accept the fin
 | CR-21 | Settlement integrity: pay-rule snapshots, duplicate prevention, corrections linked to the original line, mileage units, payroll export IDs and provider acceptance | SET-01–SET-07 | v0.6 | Financial rules section |
 | CR-22 | Realistic support for a one-person company: fallback per failure, no 24/7 promise | REL-11, COM-06, PRV-07 | G0 (terms), first real data (rehearsal) | Support section |
 | CR-23 | Full traceability matrix; fix release dependency conflicts; map new requirements to epics | All | v0.1 | Traceability section; matrix kept as `docs/requirements/traceability.csv` |
+| CR-24 | **Approved with conditions, 4 Dec 2026.** Samsara is the first fleet-management/ELD integration, built behind a provider-independent integration boundary. No Samsara-specific data models in core business modules; FleetOps stays the system of record for its orders, loads, money and customer workflows, and keeps working without Samsara (manual workflow). Implementation waits until API access is verified and the integration contract is approved | Dispatch, documents, execution, settlement epics | v0.2 onward | ADR-017 (Proposed); INT-01 (#51) verify access; INT-02 (#52) approve contract |
+| CR-25 | **Approved with modification, 4 Dec 2026.** The FleetOps driver app moves to a later release and stays on the roadmap. It will support load management, documents, expenses, settlements, communication and carriers on different ELD providers. Samsara fleets use the Samsara Driver App first | DSP-10, DOC-06, DSP-15 (via CR-20) | Later release (to be set) | ADR-010 and CR-20 move later; DRV-01 (#54) |
+| CR-26 | **Approved for synthetic-data development only, 4 Dec 2026.** Business features may be built and tested with synthetic data under the founder's mutual understanding with the design partner. Before any real company or driver data is processed: written authorization covering data handling, integration access, confidentiality, intellectual property and pilot responsibilities | COM-01–COM-04 | v0.2 start (synthetic); real data (written authorization) | AGENTS.md section 8 updated |
+| CR-27 | **Approved in principle, 4 Dec 2026.** Support Canada–US cross-border workflows and shipment references. Validate the actual required fields and filing responsibilities before implementation. FleetOps is never represented as a certified customs filing system | Execution, billing epics | v0.2 data model, after validation | XB-01 (#53) |
 
 ## Release dependencies and traceability (CR-23)
 
@@ -294,7 +300,7 @@ There are 16 decisions: 12 proposed for approval now and 4 that wait for evidenc
 | ADR-007 | Idempotency contract as in the idempotency section, implemented once as shared infrastructure | Proposed | CR-14 |
 | ADR-008 | Separate state machines per object, each with an explicit transition table in code and tests (see diagram) | Proposed | CR-15 |
 | ADR-009 | Freight order and load are separate entities; 1 order → 1 load enforced until A-04 shows splits or consolidation are needed | Proposed | CR-16 |
-| ADR-010 | Driver app as a PWA with an IndexedDB queue; at-least-once sending + idempotent processing; foreground sync with a visible queue | Pending experiment (F-05) | CR-20: test on Android and iPhone; fallback is a thin native wrapper (e.g. Capacitor) |
+| ADR-010 | Driver app as a PWA with an IndexedDB queue; at-least-once sending + idempotent processing; foreground sync with a visible queue | Moved later by CR-25 (Samsara Driver App first); experiment F-05 when it comes back | CR-20: test on Android and iPhone; fallback is a thin native wrapper (e.g. Capacitor) |
 | ADR-011 | Transactional outbox + in-app workers; at-least-once; consumers idempotent by event ID; order guaranteed per aggregate only; versioned payloads | Proposed | Simple and reliable without a broker |
 | ADR-012 | Malware scanning with ClamAV in a separate worker container | Pending cost check | Running cost and memory need measuring; a managed scanning service is the alternative |
 | ADR-013 | API style: REST + OpenAPI generated from code; problem-details error format with a correlation ID; 404 for other tenants' records | Proposed | Predictable contracts for tests |

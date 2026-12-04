@@ -12,8 +12,10 @@ _Update this file at the end of every session that changes something. Keep it sh
 | --- | --- | --- |
 | Engineering plan approved (E-01) | Done | 2 Dec 2026; free GitHub plan, personal account, cloud + Mac agents |
 | Platform work (B1–B5) may start | Yes | Uses no customer data |
-| A-01 Current carrier software known | **Open** | Ask the carrier owner |
-| A-02 Top carrier problems known | **Open** | Discovery sessions (planning pack, G0 guide) |
+| Business features (v0.2) | **Synthetic data only** | CR-26 approved 4 Dec 2026; real data needs written authorization |
+| Provider integration (Samsara) | **Blocked** | Needs INT-01 (#51) verified access and INT-02 (#52) approved contract |
+| A-01 Current carrier software known | **Partly answered** | Samsara (founder, 4 Dec 2026). Still unknown: what they use for loads, invoices and factoring |
+| A-02 Top carrier problems known | **Open** | Desk research done (link in `docs/discovery/2026-12-04-founder-samsara-decision.md`); confirm top three with the dispatcher |
 | Design-partner agreement signed (COM-01–04) | **Open** | Blocks any real carrier data |
 | Identity vendor chosen (F-03) | Open | Needed by B4 (#16 is labelled `blocked`) |
 | Hosting provider chosen (F-04) | Open | Needed by B5 (#25 is labelled `blocked`); no spend without approval |

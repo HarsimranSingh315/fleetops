@@ -26,5 +26,5 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | 013 | REST + OpenAPI generated from code; RFC 9457 problem details with correlation ID; 404 for other tenants' records | Proposed | FND-03 |
 | 014 | Web app reaches the API through a server-side layer; tokens only in httpOnly cookies | Proposed (server-side layer in place since FND-04; cookies arrive with sign-in, FND-12) | FND-04, FND-12 |
 | 015 | Testing stack: JUnit 5, Mockito, Testcontainers PostgreSQL, REST Assured, Playwright, k6; test names start with requirement IDs | Proposed | FND-03 |
-| 017 | ELD integration layer, Samsara first: loads as Samsara routes, GPS/HOS/stop events and form documents back, OAuth per carrier, Samsara IDs stored on our records | Proposed (CR-24) | First Samsara integration issue (v0.2) |
+| 017 | Provider-independent fleet/ELD integration boundary; Samsara first; FleetOps is the system of record; works without a provider | Proposed ([0017](0017-fleet-provider-integration-boundary.md)); implementation blocked | INT-01 (#51) verify access; INT-02 (#52) approve |
 | 016 | One coding agent per branch; every change by pull request with CI and founder review; no agent approves its own work | Accepted | `AGENTS.md`, `CONTRIBUTING.md` |

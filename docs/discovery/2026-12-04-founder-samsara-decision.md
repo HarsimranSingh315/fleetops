@@ -19,9 +19,16 @@ Source: the founder, in a planning conversation. No carrier documents or data we
 
 ## Decisions
 
-- **Approved:** CR-24 (Samsara integration is core scope), CR-25 (our own driver app moves later).
-- **Proposed:** CR-26 (verbal agreement allows synthetic-data work; written confirmation before real
-  data), CR-27 (cross-border data on every load).
+Founder's written decisions, 4 Dec 2026 (full wording in the change-request register):
+
+- **CR-24 approved with conditions:** Samsara first, behind a provider-independent boundary; no
+  Samsara models in core modules; implementation waits for verified access and an approved contract.
+- **CR-25 approved with modification:** FleetOps driver app moves later and stays on the roadmap.
+- **CR-26 approved for synthetic-data development only:** written authorization before real data.
+- **CR-27 approved in principle:** validate fields and filing responsibilities first; never a
+  certified customs filing system.
+- Strategy: FleetOps is an independent product for the North American market; this carrier is a
+  design partner, and market research does not replace customer validation.
 
 ## Still to ask the carrier (dispatcher call, about 30 minutes)
 

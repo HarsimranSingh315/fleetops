@@ -102,6 +102,15 @@ has approved it.
 ## 8. Gates that still apply
 
 Infrastructure and platform work (releases B1–B5 / v0.1) may proceed. **Business features (v0.2
-onward) and any real carrier data wait for:** the written design-partner agreement (COM-01 to
-COM-04), answers to A-01 and A-02, and, before the pilot, the fallback plan (CR-22). See
-`PROJECT_STATUS.md` for the current state of each gate.
+onward) may be built and tested with synthetic data only** (CR-26, approved 4 Dec 2026).
+
+- **Any real company or driver data** waits for written authorization from the design partner covering
+  data handling, integration access, confidentiality, intellectual property and pilot responsibilities
+  (COM-01 to COM-04).
+- **Samsara (or any provider) integration code** waits for verified API access (INT-01) and an approved
+  integration contract (ADR-017, INT-02). Core modules never depend on a provider's data model.
+- **Cross-border fields** wait for validation (XB-01). FleetOps is never described as a certified
+  customs filing system.
+- **The pilot** waits for the fallback plan (CR-22).
+
+See `PROJECT_STATUS.md` for the current state of each gate.

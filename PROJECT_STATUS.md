@@ -45,10 +45,10 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## In progress (waiting for founder review)
 
-- ID-2 (#65, PR #66): website sign-in with server-side PostgreSQL sessions (ADR-0018, `fleetops_web` role).
-  First independent review asked for changes (concurrent refresh-token rotation, lock connections, logout
-  ID token, sign-out-everywhere revocation, cleanup trigger); all fixed in the second round, back in
-  review. Founder decision 4 Dec 2026: "sign out on every device" revokes the refresh tokens of FleetOps
+- ID-2 (#65): website sign-in with server-side PostgreSQL sessions (ADR-0018, `fleetops_web` role). PR #66
+  was merged (4 Dec 2026) before its review fixes landed, so `main` still has the concurrent refresh-token
+  race and lock-pool problem found in review. **PR #67 fixes them** (plus logout ID token,
+  sign-out-everywhere revocation, cleanup trigger) and needs independent review before merging. Founder decision 4 Dec 2026: "sign out on every device" revokes the refresh tokens of FleetOps
   sessions only. ID-3 does not start before ID-2 is merged.
 
 ## Next 3 tasks

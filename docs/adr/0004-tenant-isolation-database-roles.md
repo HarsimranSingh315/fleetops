@@ -96,3 +96,17 @@ must stay impossible (parameterised queries only) and why FND-10 tests cross-ten
 - Queries outside a transaction get no tenant and therefore no tenant rows.
 - `TenantContextTest`: 1,000 interleaved units of work for two tenants and for no tenant, some rolled back
   on purpose, over a 2-connection pool, with no leak.
+
+### Part 3 addendum: CR-28 and concurrent revocation (approved 4 Dec 2026, built in ID-1, #60)
+
+- The organization-selection header is **untrusted input**. The user comes only from a validated access
+  token; account status, active membership and organization lifecycle (closed → refused) are checked before
+  any tenant work, and a direct API call with another organization's ID gets the same 404 as an unknown one.
+- `MembershipGate` checks once when work starts; ID-1 also re-checks the membership **inside every business
+  transaction** (`SELECT … FOR SHARE` on the membership row, in the same transaction that sets
+  `app.org_id`). A revocation committed before the transaction starts is seen; one attempted during the
+  transaction waits until it ends. So no business change commits after a revocation has committed.
+- `TenantContext` already refuses switching organization; ID-1 extends this so nested calls can't change
+  the user either.
+- `external_identity` lookups use their own transaction-local settings (`app.idp_issuer`,
+  `app.idp_subject`) with RLS, and get the same pool-leak test as FND-09.

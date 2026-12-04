@@ -3,7 +3,7 @@
 _Update this file at the end of every session that changes something. Keep it short; link to issues._
 
 **Last updated:** 2026-12-03 by Claude (cloud workspace)
-**Current phase:** B3 (data and tenant foundation) in progress: FND-07 done; FND-08 in review
+**Current phase:** B3 (data and tenant foundation): FND-07, FND-08, FND-09 done; identity (ADR-0005) next
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -31,6 +31,9 @@ _Update this file at the end of every session that changes something. Keep it sh
 - FND-07 review (#50): read-only role can't log in until reporting is designed (#55); 14 role tests.
 - Founder decisions (#49): CR-24 to CR-27, ADR-017 (Proposed), AGENTS.md gates (synthetic data only;
   no provider integration code before INT-01 and INT-02).
+- FND-08 (#12, #56): organizations, users, memberships and roles; RLS enabled and forced; composite keys;
+  catalog guards for future tables. FND-09 (#13, #57): tenant set per transaction from a verified
+  membership; 1,000 interleaved units over 2 connections without a leak. Main CI green after both merged.
 - FND-06 (#10, #46): dependency scan (OSV-Scanner, all 69 Java + 450 npm packages) and static analysis
   (Semgrep CE) in CI, each with a canary; SEC-09 verified.
 - **First run on the founder's Mac (2026-12-03):** `make doctor` all green, `make up`, `make api`
@@ -38,14 +41,13 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## In progress (waiting for founder review)
 
-- FND-08 (#12) — organizations, users, memberships and roles with forced RLS and composite keys.
-- FND-09 (#13) — tenant set per transaction from a verified membership; stacked on FND-08 (merge #56 first); this pull request.
+- F-03 identity (#58) — Auth0 decision, ADR-0005, identity plan approved with conditions, CR-28 approved; docs only; this pull request.
 
 ## Next 3 tasks
 
-1. FND-10 (#14): cross-tenant test framework covering every endpoint and role.
+1. ID-1 (#60): API token validation and identity mapping (authorized once #59 merges).
 2. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
-3. F-03 decision (identity vendor), which unblocks sign-in (FND-12) and the HTTP side of FND-09/FND-10.
+3. Founder: create the Auth0 dev tenant (identity plan, section 6); needed for ID-2, not for ID-1.
 
 ## Handover / known issues
 

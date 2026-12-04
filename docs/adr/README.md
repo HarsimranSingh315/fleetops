@@ -15,7 +15,7 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | 002 | Java 21, Spring Boot (latest stable line supporting Java 21, pinned exactly), Maven wrapper; Next.js + TypeScript + Tailwind + accessible primitives + TanStack Table | Accepted ([0002](0002-technology-versions.md)) | FND-03 (#7), FND-04 (#8) |
 | 003 | PostgreSQL + Flyway; UUID keys; tenant-scoped business numbers; `NUMERIC(19,4)` money + currency; `timestamptz` UTC + IANA facility zone; optimistic locking | Proposed; first applied in FND-08 (UUID keys, `timestamptz`, `version` column) | FND-08 (#12); money and business numbers with v0.2 |
 | 004 | Tenant isolation: owner / app / read-only database roles; RLS enabled and forced; deny when tenant unset; `SET LOCAL` per transaction; composite foreign keys | Accepted for roles ([0004](0004-tenant-isolation-database-roles.md)); RLS and tenant context Proposed | FND-07 (#11); FND-08, FND-09 |
-| 005 | Managed OIDC identity service for sign-in, MFA, reset, lockout; the app keeps memberships and roles | Pending (F-03) | Vendor choice before B4 |
+| 005 | Managed OIDC identity service for sign-in, MFA, reset, lockout; the app keeps memberships and roles | Accepted: Auth0 ([0005](0005-managed-identity-auth0.md)) | ID-1 to ID-6 ([identity plan](../engineering/identity-plan.md)) |
 | 006 | Managed containers + managed PostgreSQL with point-in-time recovery + S3-compatible storage, Canadian region preferred | Pending (F-04) | Priced comparison at FND-21 |
 | 007 | One idempotency contract (planning pack, CR-14) as shared infrastructure | Proposed | FND-11 |
 | 008 | Separate state machine per object, each with a transition table in code and tests | Proposed | v0.2 |

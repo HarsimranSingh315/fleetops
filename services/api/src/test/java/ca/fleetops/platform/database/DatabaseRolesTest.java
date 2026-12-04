@@ -71,11 +71,11 @@ class DatabaseRolesTest extends PostgresIntegrationTest {
         try (Connection app = apiDataSource.getConnection()) {
             List<String> powerful = column(app, """
                     SELECT rolname FROM pg_roles
-                    WHERE rolname IN ('fleetops_owner', 'fleetops_app', 'fleetops_readonly', 'fleetops_operator')
+                    WHERE rolname IN ('fleetops_owner', 'fleetops_app', 'fleetops_readonly', 'fleetops_operator', 'fleetops_web')
                       AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)""");
             assertThat(powerful).isEmpty();
             assertThat(column(app, "SELECT rolname FROM pg_roles WHERE rolname LIKE 'fleetops\\_%' ORDER BY 1"))
-                    .containsExactly(APP, "fleetops_operator", OWNER, READONLY);
+                    .containsExactly(APP, "fleetops_operator", OWNER, READONLY, WEB);
         }
     }
 

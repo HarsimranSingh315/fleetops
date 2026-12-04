@@ -2,8 +2,8 @@
 
 _Update this file at the end of every session that changes something. Keep it short; link to issues._
 
-**Last updated:** 2026-12-03 by Claude (cloud workspace)
-**Current phase:** B3 (data and tenant foundation): FND-07, FND-08, FND-09 done; identity (ADR-0005) next
+**Last updated:** 2026-12-04 by Claude (cloud workspace)
+**Current phase:** B3 (data and tenant foundation): FND-07, FND-08, FND-09, ID-1 done; ID-2 (website sign-in) in review
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -17,7 +17,7 @@ _Update this file at the end of every session that changes something. Keep it sh
 | A-01 Current carrier software known | **Partly answered** | Samsara (founder, 4 Dec 2026). Still unknown: what they use for loads, invoices and factoring |
 | A-02 Top carrier problems known | **Open** | Desk research done (link in `docs/discovery/2026-12-04-founder-samsara-decision.md`); confirm top three with the dispatcher |
 | Design-partner agreement signed (COM-01–04) | **Open** | Blocks any real carrier data |
-| Identity vendor chosen (F-03) | Open | Needed by B4 (#16 is labelled `blocked`) |
+| Identity vendor chosen (F-03) | Done | Auth0 (ADR-0005). Free dev tenant exists; no paid plan without approval |
 | Hosting provider chosen (F-04) | Open | Needed by B5 (#25 is labelled `blocked`); no spend without approval |
 
 ## Done
@@ -28,6 +28,7 @@ _Update this file at the end of every session that changes something. Keep it sh
   Next.js fixes (#44), TypeScript 6.0.3 (#42, Dependabot), VS Code tasks and debug settings (#45).
 - FND-07 (#11, #47): database roles `fleetops_owner` / `fleetops_app` / `fleetops_readonly` (ADR-0004).
   The founder recreates `.env` once after pulling (README).
+- Provisioning (#63, #64): operator-only `provision_organization` and `fleetops_operator`.
 - FND-07 review (#50): read-only role can't log in until reporting is designed (#55); 14 role tests.
 - Founder decisions (#49): CR-24 to CR-27, ADR-017 (Proposed), AGENTS.md gates (synthetic data only;
   no provider integration code before INT-01 and INT-02).
@@ -44,18 +45,25 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## In progress (waiting for founder review)
 
-- #63 — operator-only carrier provisioning (`provision_organization`, `fleetops_operator`); this pull request.
-- ID-2 (web sign-in, server-side sessions) — next, on its own issue and branch, after this.
+- ID-2 (#65): website sign-in with server-side PostgreSQL sessions (ADR-0018, `fleetops_web` role). Needs
+  CI evidence, independent review and founder merge. ID-3 does not start before that.
 
 ## Next 3 tasks
 
-1. ID-2: web sign-in with a server-side PostgreSQL session store (founder-approved design, 4 Dec 2026).
-2. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
-3. Founder: create the Auth0 dev tenant (identity plan, section 6); needed for ID-2, not for ID-1.
+1. Founder: independent review of the ID-2 pull request; then add the new `.env` lines (README) and sign in
+   on the Mac with the Auth0 dev tenant.
+2. ID-3 (invitations), only after ID-2 is merged and the founder approves.
+3. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues
 
 - **4 Dec 2026, main CI run 47297814538:** the backend job failed once because Maven Central answered "not found" for `spring-boot-starter-parent:4.2.0` while other jobs in the same run downloaded it. Re-run passed (8/8, 71 tests). Cause: transient repository/CDN miss on a job with an empty Maven cache. If it repeats, re-run the job first; Spring Boot is not downgraded for it.
+
+- **ID-2 known limits (ADR-0018):** logout is a `GET`; disabling a FleetOps account does not revoke Auth0
+  refresh tokens; back-channel logout is not on the free Auth0 plan. Staging and production need their own
+  Auth0 tenants, and the free plan allows only one: a plan decision for the founder before staging.
+- In the cloud workspace the e2e sign-in server runs as `oidc.fleetops.test` on port 443 (the Auth0 SDK
+  refuses ports and `localhost`); CI adds the hosts entry and a throwaway certificate.
 
 - The repo is on the free plan: `main` is not technically protected. Follow AGENTS.md §4.
 - The cloud workspace cannot reach Maven Central; Java builds are verified in GitHub Actions.

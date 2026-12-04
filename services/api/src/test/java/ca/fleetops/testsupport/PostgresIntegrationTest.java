@@ -27,10 +27,12 @@ public abstract class PostgresIntegrationTest {
     public static final String OWNER = "fleetops_owner";
     public static final String APP = "fleetops_app";
     public static final String READONLY = "fleetops_readonly";
+    public static final String WEB = "fleetops_web";
 
     protected static final String OWNER_PASSWORD = "owner-test-only";
     protected static final String APP_PASSWORD = "app-test-only";
     protected static final String READONLY_PASSWORD = "readonly-test-only";
+    protected static final String WEB_PASSWORD = "web-test-only";
 
     // Same major version locally (compose), in CI and in tests; see ADR-0002.
     protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
@@ -71,6 +73,7 @@ public abstract class PostgresIntegrationTest {
             statement.execute("ALTER ROLE " + OWNER + " PASSWORD '" + OWNER_PASSWORD + "'");
             statement.execute("ALTER ROLE " + APP + " PASSWORD '" + APP_PASSWORD + "'");
             statement.execute("ALTER ROLE " + READONLY + " PASSWORD '" + READONLY_PASSWORD + "'");
+            statement.execute("ALTER ROLE " + WEB + " PASSWORD '" + WEB_PASSWORD + "'");
         } catch (IOException | SQLException e) {
             throw new IllegalStateException("Could not create the FleetOps database roles", e);
         }

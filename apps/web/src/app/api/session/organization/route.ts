@@ -1,0 +1,49 @@
+import { NextResponse } from "next/server";
+
+import { fleetopsOf, getAuth } from "@/lib/auth";
+import { isSameOriginPost } from "@/lib/csrf";
+import { callApi, NotSignedIn, type Me } from "@/lib/fleetops-api";
+import { isPrivileged } from "@/lib/session/policy.ts";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Switches the organization for this session (PLT-02). The API decides: the choice is kept only if
+ * the API accepts it with the person's own token (active membership, organization not closed).
+ * CSRF-protected; never trusts the form value on its own.
+ */
+export async function POST(request: Request) {
+  if (!isSameOriginPost(request)) {
+    return new NextResponse("Forbidden", { status: 403 });
+  }
+  const auth = getAuth();
+  const session = auth ? await auth.client.getSession() : null;
+  if (!auth || !session) {
+    return new NextResponse("Sign in first", { status: 401 });
+  }
+  const form = await request.formData();
+  const organizationId = String(form.get("organizationId") ?? "");
+  const back = (error?: string) =>
+    NextResponse.redirect(new URL(error ? `/account?error=${error}` : "/account", process.env.APP_BASE_URL), 303);
+  if (!UUID.test(organizationId)) {
+    return back("organization");
+  }
+  try {
+    const check = await callApi<Me>("/api/v1/me", { organizationId });
+    if (check.kind !== "ok" || check.data.selectedOrganizationId !== organizationId) {
+      return back("organization");
+    }
+    const all = await callApi<Me>("/api/v1/me", { organizationId: null });
+    const privileged =
+      fleetopsOf(session).privileged === true ||
+      all.kind !== "ok" ||
+      all.data.memberships.some((m) => isPrivileged(m.roles));
+    await auth.client.updateSession({ ...session, fleetops: { ...fleetopsOf(session), organizationId, privileged } });
+  } catch (error) {
+    if (error instanceof NotSignedIn) {
+      return NextResponse.redirect(new URL("/auth/login?returnTo=/account", process.env.APP_BASE_URL), 303);
+    }
+    throw error;
+  }
+  return back();
+}

@@ -24,7 +24,8 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | 011 | Transactional outbox + in-app workers; at-least-once; idempotent consumers; order per aggregate only | Proposed | First async feature |
 | 012 | Malware scanning with ClamAV in a separate worker container | Pending (cost check) | Before v0.4 |
 | 013 | REST + OpenAPI generated from code; RFC 9457 problem details with correlation ID; 404 for other tenants' records | Proposed | FND-03 |
-| 014 | Web app reaches the API through a server-side layer; tokens only in httpOnly cookies | Proposed (server-side layer in place since FND-04; cookies arrive with sign-in, FND-12) | FND-04, FND-12 |
+| 014 | Web app reaches the API through a server-side layer; tokens only in httpOnly cookies | Proposed (server-side layer since FND-04; sign-in cookie since ID-2). One narrow exception: [0018](0018-web-session-store.md) | FND-04, FND-12 |
 | 015 | Testing stack: JUnit 5, Mockito, Testcontainers PostgreSQL, REST Assured, Playwright, k6; test names start with requirement IDs | Proposed | FND-03 |
 | 017 | Provider-independent fleet/ELD integration boundary; Samsara first; FleetOps is the system of record; works without a provider | Proposed ([0017](0017-fleet-provider-integration-boundary.md)); implementation blocked | INT-01 (#51) verify access; INT-02 (#52) approve |
+| 018 | Server-side web sessions in PostgreSQL (`web_session` schema, `fleetops_web` role); the only direct database access from Next.js | Accepted ([0018](0018-web-session-store.md)); pending independent review of ID-2 | ID-2 (#65) |
 | 016 | One coding agent per branch; every change by pull request with CI and founder review; no agent approves its own work | Accepted | `AGENTS.md`, `CONTRIBUTING.md` |

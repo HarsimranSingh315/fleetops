@@ -11,6 +11,15 @@ updates:
     groups:
       next-react:
         patterns: ["next", "react", "react-dom", "eslint-config-next", "@types/react", "@types/react-dom"]
+    ignore:
+      # eslint-config-next 16.5 supports TypeScript < 6.1 and ESLint 9 only (ADR-0002).
+      - dependency-name: "typescript"
+        versions: [">=6.1.0"]
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
+      # Types must match the Node version we run (.nvmrc = 24); move both together.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: maven
     directory: /services/api
     schedule:
@@ -19,6 +28,10 @@ updates:
       prefix: build
     labels:
       - dependencies
+    ignore:
+      # REST Assured 7 breaks the backend build; upgrade tracked as its own issue.
+      - dependency-name: "io.rest-assured:rest-assured"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

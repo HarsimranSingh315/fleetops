@@ -113,7 +113,7 @@ jobs:
       AUTH0_CLIENT_SECRET: e2e-only-client-secret
       AUTH0_AUDIENCE: https://api.fleetops.test
       APP_BASE_URL: http://localhost:3000
-      NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/e2e-cert.pem
+      E2E_CERT: ${{ github.workspace }}/e2e-cert.pem
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -139,12 +139,13 @@ jobs:
           echo "127.0.0.1 oidc.fleetops.test" | sudo tee -a /etc/hosts
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=oidc.fleetops.test" \
             -addext "subjectAltName=DNS:oidc.fleetops.test" \
-            -keyout "$RUNNER_TEMP/e2e-key.pem" -out "$NODE_EXTRA_CA_CERTS"
-          sudo -E env "PATH=$PATH" TEST_OIDC_KEY="$RUNNER_TEMP/e2e-key.pem" TEST_OIDC_CERT="$NODE_EXTRA_CA_CERTS" \
+            -keyout "$RUNNER_TEMP/e2e-key.pem" -out "$E2E_CERT"
+          sudo -E env "PATH=$PATH" TEST_OIDC_KEY="$RUNNER_TEMP/e2e-key.pem" TEST_OIDC_CERT="$E2E_CERT" \
             nohup node e2e/oidc/test-provider.mjs > "$GITHUB_WORKSPACE/oidc.log" 2>&1 &
-          for i in $(seq 1 30); do curl -sf --cacert "$NODE_EXTRA_CA_CERTS" https://oidc.fleetops.test/.well-known/openid-configuration > /dev/null && break; sleep 1; done
-          curl -sf --cacert "$NODE_EXTRA_CA_CERTS" https://oidc.fleetops.test/.well-known/openid-configuration | jq -e '.issuer == "https://oidc.fleetops.test/"'
+          for i in $(seq 1 30); do curl -sf --cacert "$E2E_CERT" https://oidc.fleetops.test/.well-known/openid-configuration > /dev/null && break; sleep 1; done
+          curl -sf --cacert "$E2E_CERT" https://oidc.fleetops.test/.well-known/openid-configuration | jq -e '.issuer == "https://oidc.fleetops.test/"'
           curl -sf http://localhost:4000/jwks | jq -e '.keys | length == 1'
+          echo "NODE_EXTRA_CA_CERTS=$E2E_CERT" >> "$GITHUB_ENV"
           echo "AUTH0_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
           echo "WEB_SESSION_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - name: Start the API

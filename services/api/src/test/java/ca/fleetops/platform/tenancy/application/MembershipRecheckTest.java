@@ -152,7 +152,8 @@ class MembershipRecheckTest extends PostgresIntegrationTest {
         }
         assertThat(problems).isEmpty();
         // Outside a lookup, no identity row is visible at all.
-        assertThat(transactions.execute(s -> jdbc.queryForObject("SELECT count(*) FROM fleetops.external_identity", Long.class))).isZero();
+        Long visible = transactions.execute(s -> jdbc.queryForObject("SELECT count(*) FROM fleetops.external_identity", Long.class));
+        assertThat(visible).isZero();
     }
 
     @Test

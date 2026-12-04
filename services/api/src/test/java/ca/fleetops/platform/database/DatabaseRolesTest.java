@@ -173,10 +173,53 @@ class DatabaseRolesTest extends PostgresIntegrationTest {
 
     @Test
     void CR13_readonlyRoleCanReadButNotWrite() throws SQLException {
-        try (Connection readonly = connectAs(READONLY, READONLY_PASSWORD)) {
-            assertThat(single(readonly, "SELECT count(*) FROM fleetops.role_probe")).isEqualTo("0");
-            expectDenied(readonly, "INSERT INTO fleetops.role_probe VALUES (5, '" + ORG_A + "')");
-            expectDenied(readonly, "DELETE FROM fleetops.role_probe");
+        // It can't log in (next test), so act as it from an administrator session.
+        try (Connection admin = connectAsAdministrator(); Statement s = admin.createStatement()) {
+            s.execute("SET ROLE " + READONLY);
+            assertThat(single(admin, "SELECT count(*) FROM fleetops.role_probe")).isEqualTo("0");
+            expectDenied(admin, "INSERT INTO fleetops.role_probe VALUES (5, '" + ORG_A + "')");
+            expectDenied(admin, "DELETE FROM fleetops.role_probe");
+            expectDenied(admin, "TRUNCATE fleetops.role_probe");
+        }
+    }
+
+    @Test
+    void CR13_readonlyRoleCannotLogInUntilReportingIsDesigned() {
+        // Any role can choose its own app.org_id, so a login for reports would read every tenant.
+        SQLException error = assertThrows(SQLException.class, () -> connectAs(READONLY, READONLY_PASSWORD).close());
+        assertThat(error.getSQLState()).as(error.getMessage()).isEqualTo("28000");
+    }
+
+    @Test
+    void CR13_appRoleCannotSetItsOwnDefaultTenant() throws SQLException {
+        // A role-level default for app.org_id would make "no tenant set" see that tenant.
+        try (Connection app = apiDataSource.getConnection()) {
+            expectDenied(app, "ALTER ROLE fleetops_app SET app.org_id = '" + ORG_A + "'");
+        }
+        try (Connection admin = connectAsAdministrator()) {
+            assertThat(column(admin, "SELECT setconfig::text FROM pg_db_role_setting s "
+                    + "JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = 'fleetops_app'"))
+                    .allSatisfy(config -> assertThat(config).doesNotContain("app.org_id"));
+        }
+    }
+
+    @Test
+    void CR13_appRoleCannotCreateFunctionsOrChangeIdentity() throws SQLException {
+        try (Connection app = apiDataSource.getConnection()) {
+            expectDenied(app, "CREATE FUNCTION fleetops.sneaky() RETURNS int LANGUAGE sql AS 'SELECT 1'");
+            expectDenied(app, "SET SESSION AUTHORIZATION fleetops_owner");
+            assertThat(column(app, "SELECT roleid::regrole::text FROM pg_auth_members "
+                    + "WHERE member = 'fleetops_app'::regrole")).isEmpty();
+        }
+    }
+
+    @Test
+    void CR13_newTablesGiveAppRowAccessOnly() throws SQLException {
+        try (Connection app = apiDataSource.getConnection()) {
+            assertThat(column(app, "SELECT privilege_type FROM information_schema.role_table_grants "
+                    + "WHERE grantee = 'fleetops_app' AND table_schema = 'fleetops' AND table_name = 'role_probe' "
+                    + "ORDER BY 1"))
+                    .containsExactly("DELETE", "INSERT", "SELECT", "UPDATE");
         }
     }
 

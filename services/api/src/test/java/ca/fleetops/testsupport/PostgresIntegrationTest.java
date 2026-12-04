@@ -49,6 +49,11 @@ public abstract class PostgresIntegrationTest {
         registry.add("spring.flyway.password", () -> OWNER_PASSWORD);
     }
 
+    /** A new connection as the container's superuser: only for checks a FleetOps role can't make. */
+    protected static Connection connectAsAdministrator() throws SQLException {
+        return DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    }
+
     /** A new connection to the test database as one of the FleetOps roles. Close it after use. */
     protected static Connection connectAs(String role, String password) throws SQLException {
         return DriverManager.getConnection(POSTGRES.getJdbcUrl(), role, password);

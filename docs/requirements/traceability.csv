@@ -35,3 +35,7 @@ REL-11,v0.1,7,FND-21,,,planned,Monitoring and alerts
 CR-13,v0.1,5,FND-07;FND-08;FND-09;FND-10,CR13_apiConnectsAsAppRole;CR13_noFleetOpsRoleIsSuperuserOrCanBypassRls;CR13_appRoleOwnsNoTableAndOwnerOwnsEveryTable;CR13_migrationsRunAsOwnerAndAppCannotReadTheirHistory;CR13_appRoleCannotAlterTable;CR13_appRoleCannotDropOrTruncateTable;CR13_appRoleCannotCreateTablesAnywhere;CR13_appRoleCannotBypassRowLevelSecurity;CR13_appRoleWorksOnlyInsideItsTenantThroughDefaultPrivileges;CR13_readonlyRoleCanReadButNotWrite,,in_progress,Database isolation hardening; roles done in FND-07 (DatabaseRolesTest); RLS tables FND-08; tenant context FND-09
 CR-14,v0.1,,FND-11,,,planned,Idempotency contract
 CR-23,v0.1,,FND-02,,,in_progress,This file and its CI check
+CR-24,v0.2,,#51;#52,,,planned,Provider-independent integration boundary; Samsara first (ADR-017)
+CR-25,2.x,,#54,,,planned,FleetOps driver app moved to a later release (2.x is provisional; set when the roadmap is re-planned)
+CR-26,v0.2,,,,,planned,Synthetic data only until written authorization (gate)
+CR-27,v0.2,,#53,,,planned,Cross-border references after validation; not a filing system

@@ -90,7 +90,7 @@ class TenantContextTest extends PostgresIntegrationTest {
 
     @Test
     void SEC02_queryOutsideATransactionAfterTenantWorkSeesNothing() {
-        gate.asMember(memberA, orgA, () -> expectTenant(orgA, 3, 0, new ConcurrentLinkedQueue<>()));
+        gate.asMember(memberA, orgA, () -> expectTenant(orgA, 3, 1, new ConcurrentLinkedQueue<>())); // 1: not a rollback unit
         for (int i = 0; i < 10; i++) {   // both pooled connections, in auto-commit mode
             assertThat(jdbc.queryForObject("SELECT count(*) FROM fleetops.organization", Long.class)).isZero();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM fleetops.membership", Long.class)).isZero();

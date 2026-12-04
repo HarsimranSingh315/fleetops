@@ -28,6 +28,9 @@ _Update this file at the end of every session that changes something. Keep it sh
   Next.js fixes (#44), TypeScript 6.0.3 (#42, Dependabot), VS Code tasks and debug settings (#45).
 - FND-07 (#11, #47): database roles `fleetops_owner` / `fleetops_app` / `fleetops_readonly` (ADR-0004).
   The founder recreates `.env` once after pulling (README).
+- FND-07 review (#50): read-only role can't log in until reporting is designed (#55); 14 role tests.
+- Founder decisions (#49): CR-24 to CR-27, ADR-017 (Proposed), AGENTS.md gates (synthetic data only;
+  no provider integration code before INT-01 and INT-02).
 - FND-06 (#10, #46): dependency scan (OSV-Scanner, all 69 Java + 450 npm packages) and static analysis
   (Semgrep CE) in CI, each with a canary; SEC-09 verified.
 - **First run on the founder's Mac (2026-12-03):** `make doctor` all green, `make up`, `make api`
@@ -35,8 +38,6 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## In progress (waiting for founder review)
 
-- #49 — founder decisions CR-24 to CR-27, ADR-017 (Proposed), AGENTS.md gates.
-- #50 — FND-07 review follow-up: read-only role can't log in; 4 more role tests.
 - FND-08 (#12) — organizations, users, memberships and roles with forced RLS and composite keys; this pull request.
 
 ## Next 3 tasks

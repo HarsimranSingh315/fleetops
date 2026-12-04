@@ -67,3 +67,16 @@ administrator; `make up` runs it locally through `scripts/db-roles.sh`):
 The same "any role can choose `app.org_id`" property applies to `fleetops_app`. That is by design: the API
 is the trusted code that chooses the tenant from the signed-in membership (FND-09). It is why SQL injection
 must stay impossible (parameterised queries only) and why FND-10 tests cross-tenant access on every endpoint.
+
+## Part 2: tenant tables (FND-08, #12)
+
+- Every table with `organization_id` has row-level security **enabled and forced** and a policy
+  `organization_id = fleetops.current_org_id()`. `current_org_id()` reads `app.org_id` and returns NULL when
+  it is unset or empty (what a pooled connection holds after a transaction), so no tenant means no rows.
+- `organization` uses its own `id` as the tenant key. `user_account` has no `organization_id` because one
+  person can belong to several carriers: a row is visible to the person (`app.user_id`) and to organizations
+  where they have an active membership.
+- Foreign keys between tenant tables include `organization_id` (e.g. `membership_role` →
+  `membership (organization_id, id)`), so a row can never point at another tenant's row.
+- `TenantIsolationTest` also checks the catalog: any **future** table without forced RLS and a policy, or any
+  foreign key between tenant tables without `organization_id`, fails the build.

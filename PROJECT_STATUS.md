@@ -3,7 +3,7 @@
 _Update this file at the end of every session that changes something. Keep it short; link to issues._
 
 **Last updated:** 2026-12-03 by Claude (cloud workspace)
-**Current phase:** B3 (data and tenant foundation) in progress
+**Current phase:** B3 (data and tenant foundation) in progress: FND-07 done; FND-08 in review
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -26,6 +26,11 @@ _Update this file at the end of every session that changes something. Keep it sh
 - B2 running skeleton: FND-03 API (#29), FND-04 web shell (#32), FND-05 + FND-24 local environment (#33),
   CI actions on newest versions (#40), clone line-ending fix (#43), friendlier `make api` and
   Next.js fixes (#44), TypeScript 6.0.3 (#42, Dependabot), VS Code tasks and debug settings (#45).
+- FND-07 (#11, #47): database roles `fleetops_owner` / `fleetops_app` / `fleetops_readonly` (ADR-0004).
+  The founder recreates `.env` once after pulling (README).
+- FND-07 review (#50): read-only role can't log in until reporting is designed (#55); 14 role tests.
+- Founder decisions (#49): CR-24 to CR-27, ADR-017 (Proposed), AGENTS.md gates (synthetic data only;
+  no provider integration code before INT-01 and INT-02).
 - FND-06 (#10, #46): dependency scan (OSV-Scanner, all 69 Java + 450 npm packages) and static analysis
   (Semgrep CE) in CI, each with a canary; SEC-09 verified.
 - **First run on the founder's Mac (2026-12-03):** `make doctor` all green, `make up`, `make api`
@@ -33,14 +38,13 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## In progress (waiting for founder review)
 
-- FND-07 (#11) — database roles `fleetops_owner` / `fleetops_app` / `fleetops_readonly` (ADR-0004); this pull request.
-  After merging, the founder recreates `.env` once (README, "Run it on your Mac").
+- FND-08 (#12) — organizations, users, memberships and roles with forced RLS and composite keys; this pull request.
 
 ## Next 3 tasks
 
-1. FND-08 (#12): organizations and memberships with forced row-level security.
-2. FND-09 (#13): tenant context per transaction (`SET LOCAL`) from the signed-in membership.
-3. FND-10 (#14): cross-tenant test framework covering every endpoint and role.
+1. FND-09 (#13): tenant context per transaction (`SET LOCAL`) from the signed-in membership.
+2. FND-10 (#14): cross-tenant test framework covering every endpoint and role.
+3. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues
 

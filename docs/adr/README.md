@@ -13,7 +13,7 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | --- | --- | --- | --- |
 | 001 | One modular monolith: Spring Boot API + Next.js web app; no microservices, Kafka, Kubernetes or Redis until a measured need | Proposed | FND-03, FND-04 |
 | 002 | Java 21, Spring Boot (latest stable line supporting Java 21, pinned exactly), Maven wrapper; Next.js + TypeScript + Tailwind + accessible primitives + TanStack Table | Accepted ([0002](0002-technology-versions.md)) | FND-03 (#7), FND-04 (#8) |
-| 003 | PostgreSQL + Flyway; UUID keys; tenant-scoped business numbers; `NUMERIC(19,4)` money + currency; `timestamptz` UTC + IANA facility zone; optimistic locking | Proposed | FND-08 |
+| 003 | PostgreSQL + Flyway; UUID keys; tenant-scoped business numbers; `NUMERIC(19,4)` money + currency; `timestamptz` UTC + IANA facility zone; optimistic locking | Proposed; first applied in FND-08 (UUID keys, `timestamptz`, `version` column) | FND-08 (#12); money and business numbers with v0.2 |
 | 004 | Tenant isolation: owner / app / read-only database roles; RLS enabled and forced; deny when tenant unset; `SET LOCAL` per transaction; composite foreign keys | Accepted for roles ([0004](0004-tenant-isolation-database-roles.md)); RLS and tenant context Proposed | FND-07 (#11); FND-08, FND-09 |
 | 005 | Managed OIDC identity service for sign-in, MFA, reset, lockout; the app keeps memberships and roles | Pending (F-03) | Vendor choice before B4 |
 | 006 | Managed containers + managed PostgreSQL with point-in-time recovery + S3-compatible storage, Canadian region preferred | Pending (F-04) | Priced comparison at FND-21 |

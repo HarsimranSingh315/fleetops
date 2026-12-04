@@ -25,10 +25,11 @@ doctor: ## Check that the required tools are installed and running
 
 env: ## Create .env from .env.example (keeps an existing .env)
 	@if [ -f .env ]; then echo ".env already exists; leaving it unchanged."; \
-	else cp .env.example .env && echo "Created .env. Change FLEETOPS_DB_PASSWORD to your own value."; fi
+	else cp .env.example .env && echo "Created .env. Change the passwords in it to your own values."; fi
 
-up: require-env ## Start PostgreSQL and Mailpit in Docker and wait until they are healthy
+up: require-env ## Start PostgreSQL and Mailpit, wait until healthy, and create the database roles
 	$(COMPOSE) up --detach --wait
+	@$(LOAD_ENV) bash scripts/db-roles.sh
 	@echo "PostgreSQL: localhost:5432   Mailpit (email viewer): http://localhost:8025"
 
 down: ## Stop the Docker services (data is kept)

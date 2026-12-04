@@ -1,0 +1,55 @@
+# ADR-0004: Tenant isolation — database roles (part 1 of 3)
+
+- **Status:** Accepted for the role part (FND-07) when the founder merges the pull request;
+  row-level security tables (FND-08) and per-transaction tenant context (FND-09) extend this file
+- **Date:** 2026-12-04
+- **Deciders:** Founder (approver); Claude (author)
+- **Requirements:** CR-13, SEC-02, SEC-08 (later); issue FND-07 (#11)
+
+## Context
+
+FleetOps keeps many carriers' data in one PostgreSQL database. Row-level security (RLS) is what stops
+one carrier seeing another's rows, but RLS does nothing for a role that owns the table, is a superuser
+or has `BYPASSRLS`, and a role that owns tables can switch RLS off. If the running API logged in with
+the same role that creates the tables, a single code bug or injected SQL could read every tenant.
+
+## Decision
+
+Three login roles, created by `services/api/src/main/resources/db/bootstrap/roles.sql` (run by an
+administrator; `make up` runs it locally through `scripts/db-roles.sh`):
+
+| Role | Used by | Can | Cannot |
+| --- | --- | --- | --- |
+| `fleetops_owner` | Flyway migrations only | Own the `fleetops` schema and every table in it | Superuser, create roles or databases, bypass RLS |
+| `fleetops_app` | The running API | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on rows, use sequences | Own anything, `ALTER`, `DROP`, `TRUNCATE`, create tables/schemas/temp tables, turn RLS off, `SET ROLE` to the owner, read the migration history |
+| `fleetops_readonly` | Reports (later) | `SELECT` | Write anything; also subject to RLS |
+
+- All FleetOps tables live in one schema, `fleetops`, owned by `fleetops_owner`. Nobody else can
+  create objects in it or in `public`.
+- Row privileges come from `ALTER DEFAULT PRIVILEGES` in the first migration, so every future table
+  gets them automatically. Insert-only tables (audit, SEC-08) revoke `UPDATE` and `DELETE` in their
+  own migration.
+- The API has two sets of credentials in configuration: `FLEETOPS_DB_USER`/`PASSWORD` (app role) and
+  `FLEETOPS_DB_MIGRATION_USER`/`PASSWORD` (owner). Locally and in CI, Flyway runs at API start-up.
+  **In staging and production** `FLEETOPS_DB_MIGRATE_ON_START=false`: migrations run as a separate
+  deploy step and the running API never receives the owner password (engineering plan, deploy step 2).
+- Each environment gets its own passwords from its secret store. The database administrator
+  (superuser) password is used only to run `roles.sql`.
+
+## Options rejected
+
+- **One role for everything** (what we had in B2): simplest, but the API could alter or drop tables
+  and RLS would not apply to it.
+- **Owner role with `SET ROLE` to the app role per request:** a bug that skips `SET ROLE` runs as owner.
+- **Roles created by a Flyway migration:** the owner would need `CREATEROLE`, which is close to
+  superuser. Creating roles stays an administrator step.
+
+## Consequences
+
+- `make up` now also creates the roles. Developers with a `.env` from before this change recreate it
+  (`mv .env .env.old`, `make env`, `make db-reset`); `scripts/db-roles.sh` explains this if it detects
+  an old file.
+- Tests run the same `roles.sql` and connect exactly like production (`PostgresIntegrationTest`).
+- `DatabaseRolesTest` (`CR13_*`) proves each "cannot" above against real PostgreSQL 17.
+- The hosting choice (F-04) must allow running `roles.sql` as an administrator on the managed
+  database; all three candidate hosts do (to be confirmed at FND-21).

@@ -3,7 +3,7 @@
 _Update this file at the end of every session that changes something. Keep it short; link to issues._
 
 **Last updated:** 2026-12-03 by Claude (cloud workspace)
-**Current phase:** bootstrap B2 done; B3 (data and tenant foundation) next
+**Current phase:** B3 (data and tenant foundation) in progress
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -24,18 +24,21 @@ _Update this file at the end of every session that changes something. Keep it sh
 - B2 running skeleton: FND-03 API (#29), FND-04 web shell (#32), FND-05 + FND-24 local environment (#33),
   CI actions on newest versions (#40), clone line-ending fix (#43), friendlier `make api` and
   Next.js fixes (#44), TypeScript 6.0.3 (#42, Dependabot), VS Code tasks and debug settings (#45).
+- FND-06 (#10, #46): dependency scan (OSV-Scanner, all 69 Java + 450 npm packages) and static analysis
+  (Semgrep CE) in CI, each with a canary; SEC-09 verified.
 - **First run on the founder's Mac (2026-12-03):** `make doctor` all green, `make up`, `make api`
   (Spring Boot 4.2.0 on Java 21 connected to PostgreSQL 17), `make web` served the status page.
 
 ## In progress (waiting for founder review)
 
-- FND-06 (#10) — dependency scan (OSV-Scanner) and static analysis (Semgrep CE) in CI; this pull request.
+- FND-07 (#11) — database roles `fleetops_owner` / `fleetops_app` / `fleetops_readonly` (ADR-0004); this pull request.
+  After merging, the founder recreates `.env` once (README, "Run it on your Mac").
 
 ## Next 3 tasks
 
-1. FND-07 (#11): database roles; Flyway runs as owner, the app as `fleetops_app`.
-2. FND-08 (#12): organizations and memberships with forced row-level security.
-3. Next item from the v0.1 list in the planning pack (re-plan estimates now that FND-06 is done).
+1. FND-08 (#12): organizations and memberships with forced row-level security.
+2. FND-09 (#13): tenant context per transaction (`SET LOCAL`) from the signed-in membership.
+3. FND-10 (#14): cross-tenant test framework covering every endpoint and role.
 
 ## Handover / known issues
 

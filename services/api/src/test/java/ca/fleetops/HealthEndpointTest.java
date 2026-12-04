@@ -9,28 +9,20 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.ActiveProfiles;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import ca.fleetops.testsupport.PostgresIntegrationTest;
 import io.restassured.RestAssured;
 
 /**
- * FND-03 acceptance: the API starts against a real PostgreSQL (Testcontainers) and reports healthy.
+ * FND-03 acceptance: the API starts against a real PostgreSQL (Testcontainers) and reports healthy,
+ * connected as the {@code fleetops_app} role since FND-07.
  * Requirement IDs for later tests follow the {@code <REQ>_<behaviour>} convention; this skeleton test
  * covers ADR-001/ADR-013 and has no SRS requirement of its own.
  */
-@Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("dev")
-class HealthEndpointTest {
-
-    // Same major version locally (compose) and in tests; see ADR-003.
-    @Container
-    @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+class HealthEndpointTest extends PostgresIntegrationTest {
 
     @LocalServerPort
     int port;

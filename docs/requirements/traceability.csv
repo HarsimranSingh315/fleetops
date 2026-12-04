@@ -26,12 +26,12 @@ UX-06,v0.1,8,FND-18,,,planned,Time zone and currency always shown
 UX-07,v0.1,8,FND-18,,,planned,Global search shell
 UX-08,v0.1,8,FND-18,,,planned,Dense tables
 UX-09,v0.1,8,FND-04;FND-18,,,planned,Responsive breakpoints
-MIG-09,v0.1,3,FND-07;FND-21,,,planned,Migration forward and rollback paths
+MIG-09,v0.1,3,FND-07;FND-21,,,in_progress,Migration forward and rollback paths; FND-07: every CI test run applies all migrations to an empty database as the owner role; backup-copy rehearsal at FND-21
 REL-03,v0.1,,FND-20,,,planned,Synthetic data generator for load tests
 REL-06,v0.1,7,FND-21,,,planned,Backups and recovery point
 REL-07,v0.1,,FND-22,,,planned,Recovery time measured in a drill
 REL-08,v0.1,,FND-22,,,planned,Restore drill
 REL-11,v0.1,7,FND-21,,,planned,Monitoring and alerts
-CR-13,v0.1,5,FND-07;FND-08;FND-09;FND-10,,,planned,Database isolation hardening
+CR-13,v0.1,5,FND-07;FND-08;FND-09;FND-10,CR13_apiConnectsAsAppRole;CR13_noFleetOpsRoleIsSuperuserOrCanBypassRls;CR13_appRoleOwnsNoTableAndOwnerOwnsEveryTable;CR13_migrationsRunAsOwnerAndAppCannotReadTheirHistory;CR13_appRoleCannotAlterTable;CR13_appRoleCannotDropOrTruncateTable;CR13_appRoleCannotCreateTablesAnywhere;CR13_appRoleCannotBypassRowLevelSecurity;CR13_appRoleWorksOnlyInsideItsTenantThroughDefaultPrivileges;CR13_readonlyRoleCanReadButNotWrite,,in_progress,Database isolation hardening; roles done in FND-07 (DatabaseRolesTest); RLS tables FND-08; tenant context FND-09
 CR-14,v0.1,,FND-11,,,planned,Idempotency contract
 CR-23,v0.1,,FND-02,,,in_progress,This file and its CI check

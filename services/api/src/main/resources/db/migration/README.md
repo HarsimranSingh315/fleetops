@@ -4,6 +4,7 @@ Naming: `V<yyyyMMddHHmm>__<what>.sql` (UTC timestamp), for example `V20261215090
 
 - Never edit a migration after it is merged; add a new one.
 - Destructive changes happen in two steps: expand in one release, contract in a later one.
-- From FND-07, migrations run as the owner role; the application runs as `fleetops_app`.
-
-The first real migration arrives with FND-07 / FND-08.
+- Migrations run as `fleetops_owner` in the `fleetops` schema; the application runs as `fleetops_app`
+  (ADR-0004). New tables get row privileges for `fleetops_app` and `SELECT` for `fleetops_readonly`
+  automatically (default privileges, `V202612040600`). Don't add `GRANT`s unless a table needs less.
+- Roles and the schema themselves are created outside Flyway by `../bootstrap/roles.sql`.

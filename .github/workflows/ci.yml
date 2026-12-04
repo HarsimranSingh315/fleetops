@@ -167,11 +167,17 @@ jobs:
           for i in $(seq 1 90); do curl -sf http://localhost:8080/actuator/health > health.json && break; sleep 2; done
           jq . health.json
           jq -e '.status == "UP" and .components.db.status == "UP"' health.json
-      - name: make db-reset refuses a remote database
+      - name: make db-reset refuses a remote database (from the shell and from .env)
         run: |
           if FLEETOPS_DB_URL=jdbc:postgresql://db.example.com:5432/x FLEETOPS_RESET_CONFIRM=reset make db-reset; then
-            echo "db-reset should have refused"; exit 1
+            echo "db-reset should have refused the shell value"; exit 1
           fi
+          cp .env .env.bak
+          sed -i 's#^FLEETOPS_DB_URL=.*#FLEETOPS_DB_URL=jdbc:postgresql://staging.example.com:5432/fleetops#' .env
+          if FLEETOPS_RESET_CONFIRM=reset make db-reset; then
+            echo "db-reset should have refused the .env value"; exit 1
+          fi
+          mv .env.bak .env
       - name: make db-reset recreates the local database
         run: FLEETOPS_RESET_CONFIRM=reset make db-reset
       - name: make down

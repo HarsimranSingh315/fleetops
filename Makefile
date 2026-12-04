@@ -6,11 +6,8 @@ SHELL := /bin/bash
 
 COMPOSE := docker compose -f infrastructure/local/compose.yaml --env-file .env
 
-# Load local settings (.env is ignored by Git) and pass them to every command.
-ifneq ($(wildcard .env),)
-  include .env
-  export
-endif
+# Local settings come from .env (ignored by Git). Values typed in the shell win over .env.
+LOAD_ENV := source scripts/load-env.sh &&
 
 # Use Java 21 even when a newer Java is the default (common with Homebrew on macOS).
 JAVA21_HOME := $(shell /usr/libexec/java_home -v 21 2>/dev/null)
@@ -41,10 +38,10 @@ logs: ## Follow the Docker service logs
 	$(COMPOSE) logs --follow
 
 api: require-env ## Run the API on http://localhost:8080 with hot reload (needs make up)
-	cd services/api && ./mvnw -q spring-boot:run -Dspring-boot.run.profiles=dev
+	$(LOAD_ENV) cd services/api && ./mvnw -q spring-boot:run -Dspring-boot.run.profiles=dev
 
 web: require-env ## Run the web app on http://localhost:3000 (needs make api)
-	cd apps/web && { [ -d node_modules ] || npm ci; } && npm run dev
+	$(LOAD_ENV) cd apps/web && { [ -d node_modules ] || npm ci; } && npm run dev
 
 test: ## Run backend tests (Testcontainers) and web lint, types and build
 	cd services/api && ./mvnw -B -ntp verify
@@ -55,7 +52,7 @@ check: test ## Everything CI checks that can run locally (tests + traceability)
 	python3 scripts/check_traceability.py
 
 db-reset: require-env ## Delete and recreate the LOCAL database (asks you to type "reset")
-	@bash scripts/db-reset.sh
+	@$(LOAD_ENV) bash scripts/db-reset.sh
 
 require-env:
 	@[ -f .env ] || { echo "No .env file yet. Run: make env"; exit 1; }

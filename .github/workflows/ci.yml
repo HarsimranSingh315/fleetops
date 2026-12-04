@@ -213,7 +213,7 @@ jobs:
         run: |
           set +e
           docker run --rm -v "$PWD:/src:ro" -w /src "$OSV_IMAGE" scan source --recursive --format json \
-            services/api apps/web > osv.json
+            --data-source=native services/api apps/web > osv.json
           code=$?
           set -e
           echo "osv-scanner exit code: $code (0 = none found, 1 = some found)"

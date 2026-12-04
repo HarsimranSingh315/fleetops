@@ -28,6 +28,8 @@ __pycache__/
 *.iml
 .vscode/*
 !.vscode/extensions.json
+!.vscode/tasks.json
+!.vscode/launch.json
 .DS_Store
 
 # Local data

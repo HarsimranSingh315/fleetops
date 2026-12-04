@@ -92,7 +92,7 @@ const provider = new Provider(ISSUER, {
 });
 provider.on("server_error", (_ctx, error) => console.error("[test-oidc] server_error", error));
 
-const events = { refreshed: 0, refreshTokenReused: 0, grantRevoked: 0, refreshTokenRevoked: 0, tokenErrors: 0 };
+const events = { accessTokenTtl: ACCESS_TOKEN_TTL, refreshed: 0, refreshTokenReused: 0, grantRevoked: 0, refreshTokenRevoked: 0, tokenErrors: 0 };
 provider.on("grant.success", (ctx) => {
   if (ctx.oidc.params?.grant_type === "refresh_token") events.refreshed += 1;
 });
@@ -108,7 +108,7 @@ const httpsPort = Number(process.env.TEST_OIDC_HTTPS_PORT ?? 443);
 const httpPort = Number(process.env.TEST_OIDC_HTTP_PORT ?? 4000);
 https
   .createServer({ key: readFileSync(process.env.TEST_OIDC_KEY), cert: readFileSync(process.env.TEST_OIDC_CERT) }, provider.callback())
-  .listen(httpsPort, () => console.log(`[test-oidc] issuer ${ISSUER} on https port ${httpsPort}`));
+  .listen(httpsPort, () => console.log(`[test-oidc] issuer ${ISSUER} on https port ${httpsPort}, access tokens ${ACCESS_TOKEN_TTL} s`));
 const callback = provider.callback();
 http
   .createServer((req, res) => {

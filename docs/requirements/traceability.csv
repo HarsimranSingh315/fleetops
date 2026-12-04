@@ -1,8 +1,8 @@
 requirement_id,release,epic,issue,test_ids,evidence,status,notes
 PLT-01,v0.1,4,FND-08,PLT01_organizationIdCannotChange;PLT01_slugIsUniqueAndWellFormed;PLT01_statusIsActiveSuspendedOrClosed,,in_progress,Organizations with immutable ID and slug; FND-08 database layer (TenantIsolationTest); load-number uniqueness per tenant arrives with loads (v0.2)
 PLT-02,v0.1,4,FND-08;FND-19,PLT02_memberHasOneOrMoreKnownRoles;PLT02_personIsMemberOnlyOncePerOrganization;PLT02_personInTwoOrganizationsSeesOnlyTheSelectedOne;PLT02_organizationSeesOnlyItsOwnPeople,,in_progress,Memberships and roles; FND-08 database layer done; switching log and screens in FND-13/FND-19
-PLT-03,v0.1,4,FND-12,,,planned,Sign-in and MFA; needs identity vendor (F-03)
-PLT-04,v0.1,4,FND-13,,,planned,Invitations and last-owner rule
+PLT-03,v0.1,4,FND-12,,,planned,"Auth0 sign-in (F-03, ADR-0005); API validation ID-1; web ID-2; MFA for privileged roles ID-5 (paid plan)"
+PLT-04,v0.1,4,FND-13,,,planned,Invitations and last-owner rule; no self-registration (ADR-0005); ID-3
 PLT-05,v0.1,4,FND-14,,,planned,Tenant lifecycle
 SEC-01,v0.1,5,FND-09,SEC01_personWhoIsNotAMemberIsRefused;SEC01_removedMemberIsRefused;SEC01_unknownOrganizationIsRefusedLikeANonMember,,in_progress,"Tenant from verified membership only (MembershipGate, FND-09); HTTP binding and 404 mapping with sign-in (FND-12)"
 SEC-02,v0.1,5,FND-08;FND-09,SEC02_queryWithoutTenantReturnsNoRows;SEC02_tenantSeesOnlyItsOwnRows;SEC02_cannotWriteOrMoveRowsIntoAnotherTenant;SEC02_everyTenantTableHasRowLevelSecurityEnabledAndForced;SEC02_poolDoesNotLeakTenant;SEC02_queryOutsideATransactionAfterTenantWorkSeesNothing;SEC02_tenantMustBeSetBeforeTheTransactionStarts;SEC02_workForOneTenantCannotSwitchToAnother;SEC02_personWithNoOrganizationSeesOnlyTheirOwnAccount;SEC02_contextIsClearedAfterWorkEndsOrFails,,in_progress,"Row-level security forced; deny when unset (FND-08); tenant set per transaction, 1,000 interleaved units over 2 connections without a leak (FND-09)"
@@ -10,13 +10,13 @@ SEC-03,v0.1,5,FND-08,SEC03_crossTenantForeignKeyInsertFails;SEC03_everyForeignKe
 SEC-04,v0.4,21,,,,planned,File isolation; no file storage exists before v0.4 (CR-23 dependency rule)
 SEC-05,v0.1,5,FND-09,,,planned,Tenant context in jobs and exports
 SEC-06,v0.1,6,FND-10,,,planned,Cross-tenant test suite in CI
-SEC-07,v0.1,4,FND-15,,,planned,Permission matrix deny by default
+SEC-07,v0.1,4,FND-15,,,planned,Permission matrix deny by default; ID-4 with privilege-escalation tests
 SEC-08,v0.1,7,FND-16,,,planned,Append-only audit log
 SEC-09,v0.1,3,FND-01;FND-06,SEC09_criticalVulnerabilityFailsCi;SEC09_highVulnerabilityFailsCi;SEC09_mediumVulnerabilityIsReportedButPasses;SEC09_canaryWithNoFindingsFails;SEC09_errorFindingFailsCi;SEC09_scannerErrorFailsCi;SEC09_transitiveDependenciesAreListedForTheScanner;SEC09_tooFewMavenDependenciesFails,https://github.com/HarsimranSingh315/fleetops/actions/runs/47275516470,verified,gitleaks (#1) + OSV-Scanner and Semgrep CE with canaries (#10); tests in scripts/test_check_scan_results.py and test_maven_deps_to_osv.py
 SEC-10,v0.1,4,FND-17,,,planned,TLS cookies CSRF validation sign-in rate limits
 SEC-11,v0.1,3,FND-01,,,in_progress,No customer data in AI tools; written into AGENTS.md and SECURITY.md
 SEC-12,v1.0,32,,,,planned,External security review
-SEC-13,v0.1,4,FND-12;FND-17,,,planned,Sign-in abuse controls
+SEC-13,v0.1,4,FND-12;FND-17,,,planned,Sign-in abuse: Auth0 attack protection + MFA (ID-5); remaining controls FND-17
 SEC-14,v0.1,4,FND-17,,,planned,Security headers CSP reserved slugs
 UX-02,v0.1,8,FND-18,,,planned,Design system
 UX-03,v0.1,8,FND-18,,,planned,WCAG 2.2 AA
@@ -39,3 +39,4 @@ CR-24,v0.2,,#51;#52,,,planned,Provider-independent integration boundary; Samsara
 CR-25,2.x,,#54,,,planned,FleetOps driver app moved to a later release (2.x is provisional; set when the roadmap is re-planned)
 CR-26,v0.2,,,,,planned,Synthetic data only until written authorization (gate)
 CR-27,v0.2,,#53,,,planned,Cross-border references after validation; not a filing system
+CR-28,v0.1,,#58,,,planned,"Proposed: selected organization via server session header, verified by membership on every request"

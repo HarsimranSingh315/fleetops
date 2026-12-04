@@ -39,13 +39,14 @@ _Update this file at the end of every session that changes something. Keep it sh
 ## In progress (waiting for founder review)
 
 - FND-08 (#12) — organizations, users, memberships and roles with forced RLS and composite keys.
-- FND-09 (#13) — tenant set per transaction from a verified membership; stacked on FND-08 (merge #56 first); this pull request.
+- FND-09 (#13) — tenant set per transaction from a verified membership; stacked on FND-08 (merge #56 first).
+- F-03 identity (#58) — Auth0 decision recorded, ADR-0005, identity plan; docs only, stacked on #57; this pull request.
 
 ## Next 3 tasks
 
-1. FND-10 (#14): cross-tenant test framework covering every endpoint and role.
+1. Founder: approve the identity plan and CR-28; create the Auth0 dev tenant (identity plan, section 6).
 2. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
-3. F-03 decision (identity vendor), which unblocks sign-in (FND-12) and the HTTP side of FND-09/FND-10.
+3. ID-1 (after the founder approves the identity plan): API token validation and identity mapping.
 
 ## Handover / known issues
 

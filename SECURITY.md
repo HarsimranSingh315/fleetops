@@ -37,7 +37,7 @@ Every push and pull request runs three scans. A red scan blocks the merge.
 | Scan | Tool | Fails CI when |
 | --- | --- | --- |
 | Secrets, full Git history | gitleaks | Any secret is found |
-| Dependencies (Java `pom.xml`, npm `package-lock.json`) | OSV-Scanner | A HIGH or CRITICAL vulnerability (CVSS 7.0+) is found |
+| Dependencies (every Java library Maven resolves, npm `package-lock.json`) | OSV-Scanner | A HIGH or CRITICAL vulnerability (CVSS 7.0+) is found |
 | Our own code (Java, TypeScript/React, Python) | Semgrep CE | A rule of severity ERROR matches |
 
 Lower-severity findings are printed in the job log and kept as a download on the run page; read them
@@ -52,8 +52,8 @@ allows.
 yet, record an accepted risk in the same pull request, with the reason and a review date, and get the
 founder's approval:
 
-- Dependency: add an entry to `osv-scanner.toml` next to the affected `pom.xml` or `package-lock.json`:
-  `[[IgnoredVulns]]` with `id`, `ignoreUntil` (at most 90 days ahead) and `reason`.
+- Dependency: add an entry to `osv-scanner.toml` at the repository root (pass it to the scan with
+  `--config`): `[[IgnoredVulns]]` with `id`, `ignoreUntil` (at most 90 days ahead) and `reason`.
 - Code: put `// nosemgrep: <rule-id> -- <reason>` on the flagged line.
 
 ## Application security

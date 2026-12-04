@@ -201,6 +201,17 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: services/api/pom.xml
+      - name: List every Java dependency, including indirect ones (Maven)
+        working-directory: services/api
+        run: ./mvnw -B -ntp -q dependency:list -DincludeScope=runtime -DoutputFile=../../maven-deps.txt
+      - name: Convert the list for OSV-Scanner
+        run: python3 scripts/maven_deps_to_osv.py maven-deps.txt maven-deps.osv.json --min 20
       - name: Canary — a known critical vulnerability must be found
         run: |
           set +e
@@ -209,11 +220,11 @@ jobs:
           echo "osv-scanner exit code: $?"
           set -e
           python3 scripts/check_scan_results.py osv osv-canary.json --expect-findings
-      - name: Scan Java (pom.xml) and npm (package-lock.json) dependencies
+      - name: Scan Java (all Maven dependencies) and npm (package-lock.json)
         run: |
           set +e
-          docker run --rm -v "$PWD:/src:ro" -w /src "$OSV_IMAGE" scan source --recursive --format json \
-            --data-source=native services/api apps/web > osv.json
+          docker run --rm -v "$PWD:/src:ro" -w /src "$OSV_IMAGE" scan source --format json \
+            -L osv-scanner:/src/maven-deps.osv.json -L package-lock.json:/src/apps/web/package-lock.json > osv.json
           code=$?
           set -e
           echo "osv-scanner exit code: $code (0 = none found, 1 = some found)"
@@ -224,7 +235,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: osv-results
-          path: osv*.json
+          path: |
+            osv*.json
+            maven-deps*
           if-no-files-found: ignore
 
   static-analysis:

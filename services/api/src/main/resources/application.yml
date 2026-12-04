@@ -3,12 +3,22 @@
 spring:
   application:
     name: fleetops-api
+  # Two database logins (ADR-004, CR-13): the running API uses fleetops_app, which owns no table and
+  # can't bypass row-level security; migrations use fleetops_owner, which owns the schema.
   datasource:
     url: ${FLEETOPS_DB_URL:jdbc:postgresql://localhost:5432/fleetops}
-    username: ${FLEETOPS_DB_USER:fleetops}
+    username: ${FLEETOPS_DB_USER:fleetops_app}
     password: ${FLEETOPS_DB_PASSWORD:}
   flyway:
+    # In staging and production set FLEETOPS_DB_MIGRATE_ON_START=false and run migrations as a
+    # separate deploy step, so the running API never holds the owner password.
+    enabled: ${FLEETOPS_DB_MIGRATE_ON_START:true}
+    user: ${FLEETOPS_DB_MIGRATION_USER:fleetops_owner}
+    password: ${FLEETOPS_DB_MIGRATION_PASSWORD:}
     locations: classpath:db/migration
+    schemas: fleetops
+    default-schema: fleetops
+    create-schemas: false   # the schema comes from db/bootstrap/roles.sql
   mvc:
     problemdetails:
       enabled: true   # RFC 9457 error responses (ADR-013)

@@ -10,7 +10,8 @@ services:
     environment:
       POSTGRES_DB: fleetops
       POSTGRES_USER: fleetops
-      POSTGRES_PASSWORD: ${FLEETOPS_DB_PASSWORD:?Set FLEETOPS_DB_PASSWORD in .env (run make env)}
+      # Administrator only; the API uses the fleetops_app role (scripts/db-roles.sh, FND-07).
+      POSTGRES_PASSWORD: ${FLEETOPS_DB_ADMIN_PASSWORD:?Set FLEETOPS_DB_ADMIN_PASSWORD in .env. If your .env is old, run mv .env .env.old and then make env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:

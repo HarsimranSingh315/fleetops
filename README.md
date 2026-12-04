@@ -48,7 +48,7 @@ cd fleetops
 make env
 ```
 
-Then open `.env` and change `FLEETOPS_DB_PASSWORD` to your own value, and check everything:
+Then open `.env` and change the four `..._PASSWORD` values to your own, and check everything:
 
 ```
 make doctor
@@ -67,6 +67,20 @@ make web
 ```
 
 Open http://localhost:3000. The status page should say **API: Up** and **Database: Up**.
+
+`make up` also creates the three database roles (ADR-0004): the API logs in as `fleetops_app`,
+migrations as `fleetops_owner`. **If your `.env` is from before 4 Dec 2026** (it has
+`FLEETOPS_DB_USER=fleetops`), recreate it once; this deletes only local test data:
+
+```
+mv .env .env.old
+```
+```
+make env
+```
+```
+make db-reset
+```
 Emails the app sends appear at http://localhost:8025 (nothing is really sent).
 
 | Command | What it does |

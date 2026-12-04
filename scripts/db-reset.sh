@@ -32,4 +32,5 @@ compose=(docker compose -f "$root/infrastructure/local/compose.yaml" --env-file 
 "${compose[@]}" rm --stop --force postgres
 docker volume rm fleetops_pgdata >/dev/null 2>&1 || true
 "${compose[@]}" up --detach --wait postgres
+bash "$root/scripts/db-roles.sh"
 echo "Local database recreated. The API recreates the tables (Flyway) the next time it starts."

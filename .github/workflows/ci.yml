@@ -165,8 +165,8 @@ jobs:
         run: |
           nohup make api > api.log 2>&1 &
           for i in $(seq 1 90); do curl -sf http://localhost:8080/actuator/health > health.json && break; sleep 2; done
-          cat health.json
-          grep -q '"db":{"status":"UP"' health.json
+          jq . health.json
+          jq -e '.status == "UP" and .components.db.status == "UP"' health.json
       - name: make db-reset refuses a remote database
         run: |
           if FLEETOPS_DB_URL=jdbc:postgresql://db.example.com:5432/x FLEETOPS_RESET_CONFIRM=reset make db-reset; then

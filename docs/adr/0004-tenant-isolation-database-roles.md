@@ -53,3 +53,16 @@ administrator; `make up` runs it locally through `scripts/db-roles.sh`):
 - `DatabaseRolesTest` (`CR13_*`) proves each "cannot" above against real PostgreSQL 17.
 - The hosting choice (F-04) must allow running `roles.sql` as an administrator on the managed
   database; all three candidate hosts do (to be confirmed at FND-21).
+
+## Part 2: tenant tables (FND-08, #12)
+
+- Every table with `organization_id` has row-level security **enabled and forced** and a policy
+  `organization_id = fleetops.current_org_id()`. `current_org_id()` reads `app.org_id` and returns NULL when
+  it is unset or empty (what a pooled connection holds after a transaction), so no tenant means no rows.
+- `organization` uses its own `id` as the tenant key. `user_account` has no `organization_id` because one
+  person can belong to several carriers: a row is visible to the person (`app.user_id`) and to organizations
+  where they have an active membership.
+- Foreign keys between tenant tables include `organization_id` (e.g. `membership_role` →
+  `membership (organization_id, id)`), so a row can never point at another tenant's row.
+- `TenantIsolationTest` also checks the catalog: any **future** table without forced RLS and a policy, or any
+  foreign key between tenant tables without `organization_id`, fails the build.

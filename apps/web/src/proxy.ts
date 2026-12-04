@@ -6,9 +6,7 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 
-import { getAuth } from "@/lib/auth";
-
-const REFRESH_WHEN_LESS_THAN_SECONDS = 60;
+import { accessTokenFor, getAuth } from "@/lib/auth";
 
 export async function proxy(request: NextRequest) {
   const auth = getAuth();
@@ -20,14 +18,11 @@ export async function proxy(request: NextRequest) {
   if (isAuthRoute) {
     return response;
   }
-  const session = await auth.client.getSession(request);
-  const expiresAt = session?.tokenSet.expiresAt ?? 0;
-  if (session && expiresAt - Date.now() / 1000 < REFRESH_WHEN_LESS_THAN_SECONDS) {
-    try {
-      await auth.store.withRefreshLock(session.internal.sid, () => auth.client.getAccessToken(request, response));
-    } catch {
-      // Refresh failed or the session store is down: the page sees no usable token and asks for sign-in.
-    }
+  // Refreshes (under the lock) when the token is close to expiry; the result is saved on this response.
+  try {
+    await accessTokenFor(auth, request, response);
+  } catch {
+    // Session store down: the page then sees no session and asks for sign-in (fail closed).
   }
   return response;
 }

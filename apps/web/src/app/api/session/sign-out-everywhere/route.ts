@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { getAuth } from "@/lib/auth";
+import { getAuth, revokeRefreshTokens } from "@/lib/auth";
 import { isSameOriginPost } from "@/lib/csrf";
 
 /**
- * Ends every FleetOps session of this person on every device (stolen-session response), then signs out
- * of Auth0 here. Tokens of the other sessions lived only in the deleted rows, so they are gone too.
+ * Ends every FleetOps session of this person on every device (stolen-session response): deletes the
+ * sessions, revokes at Auth0 the refresh token each of them held (founder decision, 4 Dec 2026), then
+ * signs out of Auth0 here. Refresh tokens Auth0 gave to other applications are not touched.
  */
 export async function POST(request: Request) {
   if (!isSameOriginPost(request)) {
@@ -16,6 +17,7 @@ export async function POST(request: Request) {
   if (!auth || !session) {
     return new NextResponse("Sign in first", { status: 401 });
   }
-  await auth.store.revokeAllForUser(session.user.sub);
+  const { refreshTokens } = await auth.store.revokeAllForUser(session.user.sub);
+  await revokeRefreshTokens(auth, refreshTokens);
   return NextResponse.redirect(new URL("/auth/logout", process.env.APP_BASE_URL), 303);
 }

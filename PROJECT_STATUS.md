@@ -45,8 +45,11 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## In progress (waiting for founder review)
 
-- ID-2 (#65): website sign-in with server-side PostgreSQL sessions (ADR-0018, `fleetops_web` role). Needs
-  CI evidence, independent review and founder merge. ID-3 does not start before that.
+- ID-2 (#65, PR #66): website sign-in with server-side PostgreSQL sessions (ADR-0018, `fleetops_web` role).
+  First independent review asked for changes (concurrent refresh-token rotation, lock connections, logout
+  ID token, sign-out-everywhere revocation, cleanup trigger); all fixed in the second round, back in
+  review. Founder decision 4 Dec 2026: "sign out on every device" revokes the refresh tokens of FleetOps
+  sessions only. ID-3 does not start before ID-2 is merged.
 
 ## Next 3 tasks
 
@@ -62,6 +65,9 @@ _Update this file at the end of every session that changes something. Keep it sh
 - **ID-2 known limits (ADR-0018):** logout is a `GET`; disabling a FleetOps account does not revoke Auth0
   refresh tokens; back-channel logout is not on the free Auth0 plan. Staging and production need their own
   Auth0 tenants, and the free plan allows only one: a plan decision for the founder before staging.
+- The first ID-2 CI runs never exercised token refresh: the test sign-in server issued no refresh tokens
+  (oidc-provider drops `offline_access` without a consent prompt). Fixed: it now always issues them, rotates
+  them on every use, and CI uses 30-second access tokens so every request refreshes.
 - In the cloud workspace the e2e sign-in server runs as `oidc.fleetops.test` on port 443 (the Auth0 SDK
   refuses ports and `localhost`); CI adds the hosts entry and a throwaway certificate.
 

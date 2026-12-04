@@ -105,6 +105,8 @@ jobs:
       FLEETOPS_API_URL: http://localhost:8080
       # ID-2: a test-only sign-in server stands in for Auth0 (ADR-0005 decision 7). Synthetic data only.
       TEST_OIDC_ISSUER: https://oidc.fleetops.test/
+      # Shorter than the website's 60 s refresh margin: every request refreshes and rotates the refresh token.
+      TEST_OIDC_ACCESS_TOKEN_TTL: "30"
       FLEETOPS_AUTH_ISSUER: https://oidc.fleetops.test/
       FLEETOPS_AUTH_AUDIENCE: https://api.fleetops.test
       FLEETOPS_AUTH_JWK_SET_URI: http://localhost:4000/jwks

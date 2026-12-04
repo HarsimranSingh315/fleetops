@@ -44,10 +44,12 @@ class HealthEndpointTest extends PostgresIntegrationTest {
 
     @Test
     void unknownPathReturnsProblemDetailsWithoutInternals() {
+        // Since ID-1 every route is denied by default; without a token the answer is 401, not 404.
         given()
             .when().get("/api/v1/does-not-exist")
             .then()
-            .statusCode(404)
+            .statusCode(401)
+            .contentType("application/problem+json")
             .body(not(containsString("Exception")))
             .body(not(containsString("at ca.fleetops")));
     }

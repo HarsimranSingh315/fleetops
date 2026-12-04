@@ -19,7 +19,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import ca.fleetops.platform.tenancy.application.MembershipGate.TenantAccessDenied;
 import ca.fleetops.platform.tenancy.domain.TenantId;
 import ca.fleetops.platform.tenancy.domain.UserId;
 import ca.fleetops.testsupport.PostgresIntegrationTest;

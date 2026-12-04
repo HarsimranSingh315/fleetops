@@ -31,6 +31,7 @@ _Update this file at the end of every session that changes something. Keep it sh
 - FND-07 review (#50): read-only role can't log in until reporting is designed (#55); 14 role tests.
 - Founder decisions (#49): CR-24 to CR-27, ADR-017 (Proposed), AGENTS.md gates (synthetic data only;
   no provider integration code before INT-01 and INT-02).
+- F-03 identity (#58, #59): Auth0 decision, ADR-0005, identity plan approved with conditions, CR-28 approved.
 - FND-08 (#12, #56): organizations, users, memberships and roles; RLS enabled and forced; composite keys;
   catalog guards for future tables. FND-09 (#13, #57): tenant set per transaction from a verified
   membership; 1,000 interleaved units over 2 connections without a leak. Main CI green after both merged.
@@ -41,11 +42,11 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## In progress (waiting for founder review)
 
-- F-03 identity (#58) — Auth0 decision, ADR-0005, identity plan approved with conditions, CR-28 approved; docs only; this pull request.
+- ID-1 (#60) — API token validation, identity mapping, untrusted organization header, membership re-check per transaction, deny by default; this pull request. **ID-2 waits for founder review of this PR.**
 
 ## Next 3 tasks
 
-1. ID-1 (#60): API token validation and identity mapping (authorized once #59 merges).
+1. Founder review of ID-1 (#60). Then ID-2 (web sign-in), which needs the Auth0 dev tenant.
 2. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 3. Founder: create the Auth0 dev tenant (identity plan, section 6); needed for ID-2, not for ID-1.
 

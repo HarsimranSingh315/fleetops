@@ -5,24 +5,27 @@ import java.util.function.Supplier;
 
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import ca.fleetops.platform.tenancy.domain.ExternalIdentity;
 import ca.fleetops.platform.tenancy.domain.TenantId;
 import ca.fleetops.platform.tenancy.domain.UserId;
 
 /**
- * Who the current piece of work runs for (SEC-01, SEC-02, FND-09).
+ * Who the current piece of work runs for (SEC-01, SEC-02, FND-09, CR-28).
  *
- * <p>Code never sets this from a request. {@link MembershipGate} sets it after checking the signed-in
- * person's active membership; every database transaction started inside then carries that tenant
- * (see {@code TenantAwareTransactionManager}). Outside a tenant, transactions see no tenant rows.
+ * <p>Code never sets this from a request. {@link IdentityResolver} sets the identity only from a
+ * validated access token; {@link MembershipGate} sets organization and person after checking an active
+ * membership. Every database transaction started inside carries these values (see
+ * {@code TenantAwareTransactionManager}); outside, transactions see no tenant rows.
  *
- * <p>Two rules keep a tenant from leaking or changing half-way: the tenant must be set <em>before</em>
- * a transaction starts, and code running for one tenant cannot switch to another.
+ * <p>Rules that keep a tenant from leaking or changing half-way: values must be set <em>before</em> a
+ * transaction starts; work for one organization or person can't switch to another; everything is
+ * cleared afterwards.
  */
 public final class TenantContext {
 
-    /** The organization and person for the current thread; either may be absent. */
-    public record Current(Optional<TenantId> organization, Optional<UserId> user) {
-        static final Current NONE = new Current(Optional.empty(), Optional.empty());
+    /** The organization, person and identity for the current thread; any may be absent. */
+    public record Current(Optional<TenantId> organization, Optional<UserId> user, Optional<ExternalIdentity> identity) {
+        static final Current NONE = new Current(Optional.empty(), Optional.empty(), Optional.empty());
     }
 
     private static final ThreadLocal<Current> CURRENT = ThreadLocal.withInitial(() -> Current.NONE);
@@ -34,20 +37,37 @@ public final class TenantContext {
         return CURRENT.get();
     }
 
-    /**
-     * Runs {@code work} for the given organization and person, then restores what was there before.
-     * Package-private on purpose: application code goes through {@link MembershipGate}.
-     */
+    /** Runs {@code work} for an organization and person. Application code goes through {@link MembershipGate}. */
     static <T> T callAs(TenantId organization, UserId user, Supplier<T> work) {
         Current before = CURRENT.get();
         Optional<TenantId> org = Optional.ofNullable(organization);
+        Optional<UserId> person = Optional.ofNullable(user);
         if (before.organization().isPresent() && !before.organization().equals(org)) {
             throw new IllegalStateException("Work for one organization cannot switch to another");
         }
-        if (TransactionSynchronizationManager.isActualTransactionActive() && !before.organization().equals(org)) {
+        if (before.user().isPresent() && !before.user().equals(person)) {
+            throw new IllegalStateException("Work for one person cannot switch to another");
+        }
+        if (before.identity().isPresent()) {
+            throw new IllegalStateException("Identity lookup cannot run tenant work");
+        }
+        if (TransactionSynchronizationManager.isActualTransactionActive() && !before.equals(new Current(org, person, Optional.empty()))) {
             throw new IllegalStateException("Set the organization before starting a transaction, not inside one");
         }
-        CURRENT.set(new Current(org, Optional.ofNullable(user)));
+        return run(new Current(org, person, Optional.empty()), before, work);
+    }
+
+    /** Runs an identity lookup ({@link IdentityResolver}) with nothing else set. */
+    static <T> T callAsIdentity(ExternalIdentity identity, Supplier<T> work) {
+        Current before = CURRENT.get();
+        if (!before.equals(Current.NONE) || TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Identity lookup must run on its own, outside other work");
+        }
+        return run(new Current(Optional.empty(), Optional.empty(), Optional.of(identity)), before, work);
+    }
+
+    private static <T> T run(Current next, Current before, Supplier<T> work) {
+        CURRENT.set(next);
         try {
             return work.get();
         } finally {

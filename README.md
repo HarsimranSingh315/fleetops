@@ -113,6 +113,20 @@ To pause the code and inspect it, open **Run and Debug** (Cmd+Shift+D) and choos
 **Debug API (Spring Boot, dev profile)** or **Debug web (Next.js dev server)**. Stop any API already
 running on port 8080 first. The Terminal commands above keep working exactly the same.
 
+### Sign-in (Auth0) and the first organization
+
+The API checks Auth0 access tokens (ADR-0005). Until your Auth0 development tenant exists, leave
+`FLEETOPS_AUTH_ISSUER` empty: the API starts, health works, and every signed-in route answers 401.
+New `.env` lines come from `.env.example` (copy the three `FLEETOPS_AUTH_*`/`FLEETOPS_ENVIRONMENT` lines
+into your `.env`).
+
+The first organization and owner of an environment are created by the operator script (no web page
+does this; synthetic data only until written authorization):
+
+```
+bash scripts/bootstrap-organization.sh demo-carrier "Demo Carrier" you@example.com "Your Name" https://YOUR-TENANT/ "auth0|YOUR-USER-ID"
+```
+
 **If something goes wrong:** run `make doctor` first. The status page also says which part is down
 and what to start. Port 5432 already in use usually means another PostgreSQL is running on your Mac
 (stop it, or change the port in `infrastructure/local/compose.yaml`).

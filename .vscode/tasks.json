@@ -1,0 +1,54 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "FleetOps: start database (make up)",
+      "type": "shell",
+      "command": "make up",
+      "problemMatcher": []
+    },
+    {
+      "label": "FleetOps: run API (make api)",
+      "type": "shell",
+      "command": "make api",
+      "isBackground": true,
+      "dependsOn": "FleetOps: start database (make up)",
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": {
+        "owner": "fleetops-api",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": { "activeBegin": "spring-boot:run", "activeEnd": "Started FleetOpsApiApplication|isn't running" }
+      }
+    },
+    {
+      "label": "FleetOps: run web (make web)",
+      "type": "shell",
+      "command": "make web",
+      "isBackground": true,
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": {
+        "owner": "fleetops-web",
+        "pattern": { "regexp": "^__never_matches__$" },
+        "background": { "activeBegin": "npm run dev", "activeEnd": "Ready in" }
+      }
+    },
+    {
+      "label": "FleetOps: start everything",
+      "dependsOrder": "sequence",
+      "dependsOn": ["FleetOps: run API (make api)", "FleetOps: run web (make web)"],
+      "problemMatcher": []
+    },
+    {
+      "label": "FleetOps: stop database (make down)",
+      "type": "shell",
+      "command": "make down",
+      "problemMatcher": []
+    },
+    {
+      "label": "FleetOps: check setup (make doctor)",
+      "type": "shell",
+      "command": "make doctor",
+      "problemMatcher": []
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug API (Spring Boot, dev profile)",
+      "type": "java",
+      "request": "launch",
+      "mainClass": "ca.fleetops.FleetOpsApiApplication",
+      "projectName": "fleetops-api",
+      "cwd": "${workspaceFolder}/services/api",
+      "envFile": "${workspaceFolder}/.env",
+      "args": "--spring.profiles.active=dev",
+      "preLaunchTask": "FleetOps: start database (make up)"
+    },
+    {
+      "name": "Debug web (Next.js dev server)",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/apps/web",
+      "command": "npm run dev"
+    }
+  ]
+}

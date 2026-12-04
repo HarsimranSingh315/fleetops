@@ -77,6 +77,28 @@ Emails the app sends appear at http://localhost:8025 (nothing is really sent).
 | `make check` | `make test` plus the repository checks CI runs |
 | `make db-reset` | Deletes and recreates the **local** database; asks you to type `reset` |
 
+### Working in VS Code
+
+Open the project (the `code` command comes with VS Code):
+
+```
+code ~/Projects/fleetops
+```
+
+Accept **Install** when VS Code offers the recommended extensions (Java, Spring Boot, ESLint,
+Tailwind, Playwright, Containers). Then use **Terminal → Run Task…**:
+
+| Task | Does |
+| --- | --- |
+| FleetOps: start everything | Database, then API, then web app, each in its own terminal panel |
+| FleetOps: start database (make up) | Only PostgreSQL and Mailpit |
+| FleetOps: stop database (make down) | Stops them (data is kept) |
+| FleetOps: check setup (make doctor) | Checks your tools |
+
+To pause the code and inspect it, open **Run and Debug** (Cmd+Shift+D) and choose
+**Debug API (Spring Boot, dev profile)** or **Debug web (Next.js dev server)**. Stop any API already
+running on port 8080 first. The Terminal commands above keep working exactly the same.
+
 **If something goes wrong:** run `make doctor` first. The status page also says which part is down
 and what to start. Port 5432 already in use usually means another PostgreSQL is running on your Mac
 (stop it, or change the port in `infrastructure/local/compose.yaml`).

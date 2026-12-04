@@ -22,15 +22,14 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 - B1 repository foundation (#1). FND-23 (#27): labels and issues #5–#28 (issue number = FND number + 4).
 - B2 running skeleton: FND-03 API (#29), FND-04 web shell (#32), FND-05 + FND-24 local environment (#33),
-  CI actions on newest versions (#40).
+  CI actions on newest versions (#40), clone line-ending fix (#43), friendlier `make api` and
+  Next.js fixes (#44), TypeScript 6.0.3 (#42, Dependabot).
 - **First run on the founder's Mac (2026-12-03):** `make doctor` all green, `make up`, `make api`
   (Spring Boot 4.2.0 on Java 21 connected to PostgreSQL 17), `make web` served the status page.
 
 ## In progress (waiting for founder review)
 
-- #43 — `mvnw.cmd` showed as modified after every clone (line endings).
-- This pull request — `make api` explains when the database isn't running; Next.js no longer writes
-  its own AGENTS.md into apps/web or picks up stray lock files from parent folders.
+- #45 — VS Code: recommended extensions, Run Task entries and debug settings. Needs a try on the Mac.
 
 ## Next 3 tasks
 
@@ -43,7 +42,6 @@ _Update this file at the end of every session that changes something. Keep it sh
 - The repo is on the free plan: `main` is not technically protected. Follow AGENTS.md §4.
 - The cloud workspace cannot reach Maven Central; Java builds are verified in GitHub Actions.
 - The founder's Mac has Java 27 from Homebrew; the project needs Java 21 (`temurin@21`) alongside it.
-- CI shows a GitHub warning that some actions still target Node 20; Dependabot PRs #2, #3, #30, #31 address it.
-- Web: ESLint stays on 9 and TypeScript on 5 until Next.js's lint plugins support newer versions (ADR-0002).
+- Web: ESLint stays on 9 and TypeScript below 6.1 until Next.js's lint plugins support newer versions (ADR-0002 still says TypeScript 5.9.3; update it in the next docs change).
 - Dependabot skips TypeScript >= 6.1, ESLint 10, @types/node majors and REST Assured 7 for now (#40); REST Assured upgrade tracked in #41.
 - The founder's home folder has a stray `.git` (owned by another user) and `package-lock.json`; not part of this project. Never add `/Users/harsimran` as a Git safe.directory.

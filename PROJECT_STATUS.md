@@ -2,7 +2,7 @@
 
 _Update this file at the end of every session that changes something. Keep it short; link to issues._
 
-**Last updated:** 2026-12-02 by Claude (cloud workspace)
+**Last updated:** 2026-12-03 by Claude (cloud workspace)
 **Current phase:** bootstrap B2 — running skeleton
 **Next release:** v0.1 (platform foundation)
 
@@ -20,28 +20,28 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## Done
 
-- B1 repository foundation merged (#1).
-- FND-23 (#27): labels and issues #5–#28 for FND-01…FND-24 (issue number = FND number + 4).
-  FND-01 (#5), FND-02 (#6) and FND-23 (#27) closed.
-- FND-03 (#7) API skeleton: pull request #29, CI green (2 tests, real PostgreSQL 17):
-  https://github.com/HarsimranSingh315/fleetops/actions/runs/46848639481
+- B1 repository foundation merged (#1). FND-23 (#27): labels and issues #5–#28 (issue number = FND number + 4).
+- FND-03 (#7) API skeleton merged (#29): Spring Boot 4.2.0, Java 21, health check, Testcontainers test.
 
-## In progress
+## In progress (waiting for founder review, merge in this order)
 
-- #29 waiting for founder review.
-- Dependabot pull requests #2, #3, #4 (newer versions of checkout, setup-python, gitleaks-action):
-  founder reviews each; merge only if its CI is green.
+1. #32 — FND-04 (#8) web shell: Next.js 16.5 status page, server-only API layer, 8 Playwright tests
+   passing in CI with the real API and PostgreSQL.
+2. #33 — FND-05 (#9) + FND-24 (#28) local environment: compose file, Makefile, `make doctor`,
+   safe `make db-reset`, `.env.example`; CI runs the same `make` commands on a clean machine.
+3. Dependabot #2, #3, #30, #31 (newer CI action versions): merge after the two above; Dependabot
+   rebases them itself.
 
 ## Next 3 tasks
 
-1. Founder: merge #29.
-2. FND-04 (#8): Next.js shell with a server-side API layer and a page showing "API up, database up".
-3. FND-05 (#9) + FND-24 (#28): `infrastructure/local/compose.yaml`, `Makefile`, `make doctor`, `.env.example`.
+1. Founder: run it on the Mac (README "Run it on your Mac") and report anything that doesn't work.
+2. FND-06 (#10): dependency and static-analysis scans for Java and npm code.
+3. FND-07 (#11) + FND-08 (#12): database roles, organizations, forced row-level security (B3 starts).
 
 ## Handover / known issues
 
 - The repo is on the free plan: `main` is not technically protected. Follow AGENTS.md §4.
 - The cloud workspace cannot reach Maven Central; Java builds are verified in GitHub Actions.
-- Running the API on a Mac today needs a PostgreSQL started by hand; FND-05 makes it one command.
 - The founder's Mac has Java 27 from Homebrew; the project needs Java 21 (`temurin@21`) alongside it.
-- CI shows a GitHub warning that some actions still target Node 20; Dependabot PRs #2–#4 address it.
+- CI shows a GitHub warning that some actions still target Node 20; Dependabot PRs #2, #3, #30, #31 address it.
+- Web: ESLint stays on 9 and TypeScript on 5 until Next.js's lint plugins support newer versions (ADR-0002).

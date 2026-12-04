@@ -4,7 +4,7 @@ A transportation management system (TMS) for small and medium Canada–US trucki
 driver operations, customer support, documents, invoicing, factoring and driver settlements in one
 multi-tenant cloud product.
 
-> **Status:** engineering foundation (bootstrap phase B1). No product features yet. See
+> **Status:** engineering foundation (bootstrap phase B2: running skeleton). No product features yet. See
 > [`PROJECT_STATUS.md`](PROJECT_STATUS.md) for what is done and what is next.
 
 ## Start here
@@ -20,33 +20,66 @@ multi-tenant cloud product.
 ## Repository layout
 
 ```text
-docs/requirements/   SRS v2.4 (frozen), change-request register and G0/v0.1 plan, traceability.csv
-docs/adr/            architecture decision records
-docs/engineering/    approved engineering environment and collaboration plan
-docs/discovery/      redacted customer-discovery notes only
-scripts/             repository checks and developer scripts
-.github/             CI workflows, issue and pull request templates, Dependabot
+services/api/          Spring Boot API (Java 21, Maven wrapper included)
+apps/web/              Next.js web app (Node 24)
+infrastructure/local/  Docker Compose for local PostgreSQL and Mailpit
+docs/requirements/     SRS v2.4 (frozen), change requests and G0/v0.1 plan, traceability.csv
+docs/adr/              architecture decision records
+docs/engineering/      approved engineering environment and collaboration plan
+docs/discovery/        redacted customer-discovery notes only
+scripts/               make doctor, db-reset, traceability check
+.github/               CI workflows, issue and pull request templates, Dependabot
 ```
 
-The backend (`services/api`), web app (`apps/web`), local infrastructure (`infrastructure/local`) and
-`Makefile` arrive in bootstrap phase B2.
+## Run it on your Mac
 
-## Running it
+You need Java 21, Node 24, Docker Desktop (running) and Git. `make doctor` checks them and tells you
+how to fix anything missing.
 
-Nothing to run yet. From phase B2 the commands will be:
+First time only:
+
+```
+git clone https://github.com/HarsimranSingh315/fleetops.git
+```
+```
+cd fleetops
+```
+```
+make env
+```
+
+Then open `.env` and change `FLEETOPS_DB_PASSWORD` to your own value, and check everything:
 
 ```
 make doctor
+```
+
+Every day, in three Terminal tabs:
+
+```
 make up
+```
+```
 make api
+```
+```
 make web
 ```
 
-## Checks you can run now
+Open http://localhost:3000. The status page should say **API: Up** and **Database: Up**.
+Emails the app sends appear at http://localhost:8025 (nothing is really sent).
 
-```
-python3 scripts/check_traceability.py
-```
+| Command | What it does |
+| --- | --- |
+| `make help` | Lists every command |
+| `make down` | Stops PostgreSQL and Mailpit (your data is kept) |
+| `make test` | Backend tests (real PostgreSQL in Docker) and web lint, types and build |
+| `make check` | `make test` plus the repository checks CI runs |
+| `make db-reset` | Deletes and recreates the **local** database; asks you to type `reset` |
+
+**If something goes wrong:** run `make doctor` first. The status page also says which part is down
+and what to start. Port 5432 already in use usually means another PostgreSQL is running on your Mac
+(stop it, or change the port in `infrastructure/local/compose.yaml`).
 
 ## Technology baseline
 

@@ -3,7 +3,7 @@
 _Update this file at the end of every session that changes something. Keep it short; link to issues._
 
 **Last updated:** 2026-12-03 by Claude (cloud workspace)
-**Current phase:** bootstrap B2 — running skeleton
+**Current phase:** bootstrap B2 done; B3 (data and tenant foundation) next
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -20,23 +20,23 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## Done
 
-- B1 repository foundation merged (#1). FND-23 (#27): labels and issues #5–#28 (issue number = FND number + 4).
-- FND-03 (#7) API skeleton merged (#29): Spring Boot 4.2.0, Java 21, health check, Testcontainers test.
+- B1 repository foundation (#1). FND-23 (#27): labels and issues #5–#28 (issue number = FND number + 4).
+- B2 running skeleton: FND-03 API (#29), FND-04 web shell (#32), FND-05 + FND-24 local environment (#33),
+  CI actions on newest versions (#40).
+- **First run on the founder's Mac (2026-12-03):** `make doctor` all green, `make up`, `make api`
+  (Spring Boot 4.2.0 on Java 21 connected to PostgreSQL 17), `make web` served the status page.
 
-## In progress (waiting for founder review, merge in this order)
+## In progress (waiting for founder review)
 
-1. #32 — FND-04 (#8) web shell: Next.js 16.5 status page, server-only API layer, 8 Playwright tests
-   passing in CI with the real API and PostgreSQL.
-2. #33 — FND-05 (#9) + FND-24 (#28) local environment: compose file, Makefile, `make doctor`,
-   safe `make db-reset`, `.env.example`; CI runs the same `make` commands on a clean machine.
-3. Dependabot #2, #3, #30, #31 (newer CI action versions): merge after the two above; Dependabot
-   rebases them itself.
+- #43 — `mvnw.cmd` showed as modified after every clone (line endings).
+- This pull request — `make api` explains when the database isn't running; Next.js no longer writes
+  its own AGENTS.md into apps/web or picks up stray lock files from parent folders.
 
 ## Next 3 tasks
 
-1. Founder: run it on the Mac (README "Run it on your Mac") and report anything that doesn't work.
-2. FND-06 (#10): dependency and static-analysis scans for Java and npm code.
-3. FND-07 (#11) + FND-08 (#12): database roles, organizations, forced row-level security (B3 starts).
+1. FND-06 (#10): dependency and static-analysis scans for Java and npm code.
+2. FND-07 (#11): database roles; Flyway runs as owner, the app as `fleetops_app`.
+3. FND-08 (#12): organizations and memberships with forced row-level security.
 
 ## Handover / known issues
 
@@ -45,3 +45,5 @@ _Update this file at the end of every session that changes something. Keep it sh
 - The founder's Mac has Java 27 from Homebrew; the project needs Java 21 (`temurin@21`) alongside it.
 - CI shows a GitHub warning that some actions still target Node 20; Dependabot PRs #2, #3, #30, #31 address it.
 - Web: ESLint stays on 9 and TypeScript on 5 until Next.js's lint plugins support newer versions (ADR-0002).
+- Dependabot skips TypeScript >= 6.1, ESLint 10, @types/node majors and REST Assured 7 for now (#40); REST Assured upgrade tracked in #41.
+- The founder's home folder has a stray `.git` (owned by another user) and `package-lock.json`; not part of this project. Never add `/Users/harsimran` as a Git safe.directory.

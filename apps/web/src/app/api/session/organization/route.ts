@@ -38,7 +38,12 @@ export async function POST(request: Request) {
       fleetopsOf(session).privileged === true ||
       all.kind !== "ok" ||
       all.data.memberships.some((m) => isPrivileged(m.roles));
-    await auth.client.updateSession({ ...session, fleetops: { ...fleetopsOf(session), organizationId, privileged } });
+    // changedAt makes this choice win over any older copy written at the same time (mergeSessions). The
+    // store keeps the newest tokens, so this snapshot can't put back a refresh token that was rotated.
+    await auth.client.updateSession({
+      ...session,
+      fleetops: { ...fleetopsOf(session), organizationId, privileged, changedAt: Date.now() },
+    });
   } catch (error) {
     if (error instanceof NotSignedIn) {
       return NextResponse.redirect(new URL("/auth/login?returnTo=/account", process.env.APP_BASE_URL), 303);

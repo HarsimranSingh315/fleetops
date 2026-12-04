@@ -42,18 +42,32 @@ Options looked at:
    accounting, manager): idle 30 minutes, absolute 12 hours. The strictest policy wins; when the website
    cannot confirm roles it treats the person as privileged. Refreshing tokens never extends the absolute
    limit. No silent re-authentication: Auth0 is always asked with `prompt=login`.
-6. **Revocation.** Sign out deletes the row, so a copied cookie stops working at once. "Sign out on every
-   device" deletes every row for that issuer and subject. Expired rows are deleted by `cleanupExpired()`, which also runs automatically.
+6. **Revocation.** Sign out revokes the session's refresh token at Auth0 (SDK) and deletes the row, so a
+   copied cookie stops working at once. "Sign out on every device" deletes every row for that issuer and
+   subject and revokes at Auth0 the refresh token each of them held (founder decision, 4 Dec 2026:
+   FleetOps sessions only; refresh tokens Auth0 gave to other applications are not touched). The logout
+   redirect carries no ID token (`includeIdTokenHintInOIDCLogoutUrl: false`). Expired rows are deleted by
+   `cleanupExpired()`, which also runs automatically after every 100 successful writes (new or updated).
 7. **Fixation, CSRF, races.** The SDK creates a new session ID at every sign-in. The website's own state-
-   changing endpoints accept only same-origin `POST` (`Origin`, or `Sec-Fetch-Site`). Token refresh is
-   serialized per session with a PostgreSQL advisory lock, so two requests cannot both rotate the refresh
-   token.
+   changing endpoints accept only same-origin `POST` (`Origin`, or `Sec-Fetch-Site`). Concurrent requests:
+   - **One refresh path.** Only `accessTokenFor()` refreshes, under a per-session lock, and it re-checks
+     after getting the lock, so a waiting request uses the tokens the first one refreshed. Nothing else
+     calls the SDK's `getAccessToken()`.
+   - **The lock.** Requests for the same session queue in memory first; across processes, a PostgreSQL
+     advisory lock held on a separate small connection pool (3), so waiters can never use up the session
+     pool (5) the refresh itself needs. Waiting more than 10 s fails closed.
+   - **No stale writes.** Every write to an existing session merges with the stored row under a row lock:
+     the stored session remembers (as hashes) each refresh token rotated away, so a late copy (the SDK's
+     rolling write, the organization switch) can never put an old refresh token back; the organization
+     choice with the later `changedAt` wins; privileged stays privileged.
 8. **Fail closed.** If the session database is down, the person is treated as signed out; nobody is let in
    on cached data.
 9. **The API is unchanged.** It still validates every access token itself (ADR-0005); the website session
    gives no rights at the API.
 10. **CI never uses a live Auth0 tenant.** A test-only OpenID Connect server (`apps/web/e2e/oidc`) runs at
-    `https://oidc.fleetops.test/` on port 443, because the Auth0 SDK only accepts a plain hostname.
+    `https://oidc.fleetops.test/` on port 443, because the Auth0 SDK only accepts a plain hostname. It
+    rotates refresh tokens on every use with reuse detection, and issues 30-second access tokens in CI, so
+    every browser test request refreshes.
 
 ## Consequences
 
@@ -68,5 +82,7 @@ Options looked at:
     tokens held by other systems. FleetOps does not claim that it does.
   - Auth0 back-channel logout is not available on the free plan used now; `deleteByLogoutToken` is ready
     but not wired.
-- Expired rows are deleted automatically every 100 session writes (and expired rows are never accepted on
-  read). A scheduled cleanup job can be added with the first worker (ADR-011).
+  - Revoking refresh tokens is best effort, like the SDK's own logout: if Auth0 can't be reached, the
+    FleetOps sessions still end and the failure is logged (never the token).
+- Expired rows are deleted automatically after every 100 successful session writes, new or updated (and
+  expired rows are never accepted on read). A scheduled cleanup job can be added with the first worker (ADR-011).

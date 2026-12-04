@@ -131,7 +131,8 @@ bash scripts/provision-organization.sh demo-carrier "Demo Carrier" https://YOUR-
 **Website sign-in (ID-2).** The website keeps sessions in PostgreSQL (ADR-0018), so it needs its own
 database role and keys. Copy the new lines from `.env.example` into your `.env` (`FLEETOPS_WEB_DB_PASSWORD`,
 `FLEETOPS_AUTH_JWK_SET_URI`, the `AUTH0_*` lines, `WEB_SESSION_ENCRYPTION_KEY`, `APP_BASE_URL`), then run
-`make up` again so the `fleetops_web` role gets its password, and `make api` so the session table is created.
+`make up` again so the `fleetops_web` role gets its password, `make api` so the session table is created,
+then `make web` (restart it if it was running) so the website reads the new values.
 Make each key with `openssl rand -hex 32`; `AUTH0_SECRET` and `WEB_SESSION_ENCRYPTION_KEY` must differ.
 In Auth0, the application needs Allowed Callback URL `http://localhost:3000/auth/callback`, Allowed Logout
 URL `http://localhost:3000`, and the Refresh Token grant; the API needs "Allow Offline Access". Use Chrome

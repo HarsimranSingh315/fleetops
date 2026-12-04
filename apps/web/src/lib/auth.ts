@@ -9,6 +9,7 @@ import "server-only";
  */
 import { Auth0Client, filterDefaultIdTokenClaims } from "@auth0/nextjs-auth0/server";
 import type { SessionData } from "@auth0/nextjs-auth0/types";
+import type { NextRequest, NextResponse } from "next/server";
 import pg from "pg";
 
 import { apiBaseUrl } from "./api";
@@ -16,7 +17,10 @@ import { parseKey } from "./session/crypto.ts";
 import { isPrivileged, STANDARD_LIMITS } from "./session/policy.ts";
 import { fleetops, PostgresSessionStore, type FleetOpsSessionData } from "./session/postgres-store.ts";
 
-export type Auth = { client: Auth0Client; store: PostgresSessionStore };
+export type Auth = { client: Auth0Client; store: PostgresSessionStore; issuer: string };
+
+/** Refresh the access token when it has less than this left (SDK and FleetOps use the same margin). */
+export const REFRESH_MARGIN_SECONDS = 60;
 
 const REQUIRED = [
   "AUTH0_DOMAIN",
@@ -65,7 +69,9 @@ function build(): Auth | null {
   const domain = process.env.AUTH0_DOMAIN as string;
   const issuer = `https://${domain}/`;
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 30_000 });
-  const store = new PostgresSessionStore({ pool, key: parseKey(process.env.WEB_SESSION_ENCRYPTION_KEY), issuer });
+  // Refresh locks only (ADR-0018): kept apart so lock waiters never starve the session reads and writes.
+  const lockPool = new pg.Pool({ connectionString: databaseUrl, max: 3, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000 });
+  const store = new PostgresSessionStore({ pool, lockPool, key: parseKey(process.env.WEB_SESSION_ENCRYPTION_KEY), issuer });
 
   const client = new Auth0Client({
     domain,
@@ -87,12 +93,98 @@ function build(): Auth | null {
       cookie: { name: "__fleetops_session", sameSite: "lax", secure: true },
     },
     sessionStore: store,
-    // Tokens never leave the server: no endpoint hands them to the browser.
+    // Tokens never leave the server: no endpoint hands them to the browser, and the logout redirect
+    // carries no ID token (the SDK adds client_id instead).
     enableAccessTokenEndpoint: false,
+    includeIdTokenHintInOIDCLogoutUrl: false,
+    tokenRefreshBuffer: REFRESH_MARGIN_SECONDS,
     signInReturnToPath: "/account",
     beforeSessionSaved: async (session) => enrich(session),
   });
-  return { client, store };
+  return { client, store, issuer };
+}
+
+function needsRefresh(session: SessionData): boolean {
+  return (session.tokenSet.expiresAt ?? 0) - Date.now() / 1000 < REFRESH_MARGIN_SECONDS;
+}
+
+/**
+ * THE way to get the signed-in person's access token on the server (proxy, pages, route handlers).
+ * Refreshing happens only here, under the per-session refresh lock, and re-checks after the lock: a request
+ * that waited finds the tokens the first one already refreshed and does not refresh again. Returns null
+ * when the person is not signed in or the token can't be refreshed (callers then ask for sign-in).
+ * Pass request and response from the proxy, where the refreshed session can always be saved.
+ */
+export async function accessTokenFor(auth: Auth, request?: NextRequest, response?: NextResponse): Promise<string | null> {
+  const read = () => (request ? auth.client.getSession(request) : auth.client.getSession());
+  let session = await read();
+  if (!session) {
+    return null;
+  }
+  if (needsRefresh(session)) {
+    const lockKey = `${session.user.sub}|${session.internal?.sid ?? ""}`;
+    try {
+      await auth.store.withRefreshLock(lockKey, async () => {
+        const latest = await read();
+        if (latest && needsRefresh(latest)) {
+          if (request && response) {
+            await auth.client.getAccessToken(request, response, { refresh: true });
+          } else {
+            await auth.client.getAccessToken({ refresh: true });
+          }
+        }
+      });
+    } catch {
+      // Refresh refused or the lock timed out: fall through; an expired token below means "sign in again".
+    }
+    session = await read();
+  }
+  if (!session?.tokenSet.accessToken || (session.tokenSet.expiresAt ?? 0) <= Date.now() / 1000) {
+    return null;
+  }
+  return session.tokenSet.accessToken;
+}
+
+/**
+ * Revokes refresh tokens at the identity provider (RFC 7009), e.g. after "sign out on every device".
+ * Best effort, like the SDK's own logout: a failure is logged (never the token) and sign-out still happens.
+ */
+export async function revokeRefreshTokens(auth: Auth, refreshTokens: string[]): Promise<{ revoked: number; failed: number }> {
+  let revoked = 0;
+  let failed = 0;
+  if (refreshTokens.length === 0) {
+    return { revoked, failed };
+  }
+  let endpoint: string | undefined;
+  try {
+    const discovery = await fetch(`${auth.issuer}.well-known/openid-configuration`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    endpoint = ((await discovery.json()) as { revocation_endpoint?: string }).revocation_endpoint;
+  } catch {
+    endpoint = undefined;
+  }
+  for (const token of refreshTokens) {
+    try {
+      if (!endpoint) throw new Error("no revocation endpoint");
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          token,
+          token_type_hint: "refresh_token",
+          client_id: process.env.AUTH0_CLIENT_ID as string,
+          client_secret: process.env.AUTH0_CLIENT_SECRET as string,
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw new Error(`revocation answered ${response.status}`);
+      revoked += 1;
+    } catch (error) {
+      failed += 1;
+      console.error("[sign-out-everywhere] could not revoke a refresh token:", error instanceof Error ? error.message : "unknown error");
+    }
+  }
+  return { revoked, failed };
 }
 
 /**
@@ -102,7 +194,8 @@ function build(): Auth | null {
  */
 async function enrich(session: SessionData): Promise<SessionData> {
   const previous = fleetops(session);
-  const next: FleetOpsSessionData = { organizationId: previous.organizationId ?? null };
+  // Keeps `changedAt`: a refresh must not count as a newer organization choice (see mergeSessions).
+  const next: FleetOpsSessionData = { organizationId: previous.organizationId ?? null, changedAt: previous.changedAt };
   try {
     const response = await fetch(`${apiBaseUrl()}/api/v1/me`, {
       headers: { Authorization: `Bearer ${session.tokenSet.accessToken}` },

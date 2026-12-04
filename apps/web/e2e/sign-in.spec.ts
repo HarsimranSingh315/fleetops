@@ -9,6 +9,14 @@ const ORGANIZATION = "E2E Carrier A";
 const foreignOrganizationId = process.env.E2E_FOREIGN_ORG_ID ?? "";
 const SIGN_IN_HOST = "oidc.fleetops.test";
 const COOKIE = "__fleetops_session";
+const EVENTS_URL = process.env.E2E_OIDC_EVENTS_URL ?? "http://localhost:4000/__test/events";
+const apiUp = process.env.EXPECT_API_UP === "1";
+
+type ProviderEvents = { refreshed: number; refreshTokenReused: number; grantRevoked: number; refreshTokenRevoked: number; tokenErrors: number };
+async function providerEvents(): Promise<ProviderEvents> {
+  const response = await fetch(EVENTS_URL);
+  return (await response.json()) as ProviderEvents;
+}
 
 // One account signs in many times and "sign out everywhere" ends all its sessions, so these run in order,
 // on the desktop project only.
@@ -141,12 +149,60 @@ test("SEC13_cookieFromASignedOutSessionCannotBeReused", async ({ browser }) => {
   await replay.close();
 });
 
-test("SEC13_signOutEverywhereEndsSessionsOnOtherDevices", async ({ browser }) => {
+test("SEC13_overlappingRequestsWithRefreshTokenRotationKeepTheSessionWorking", async ({ browser }) => {
+  // CI gives 30-second access tokens (less than the 60-second refresh margin), so every request below
+  // refreshes and rotates the refresh token, while the rolling middleware and an organization switch write
+  // the session at the same time. A stale refresh token reaching the sign-in server would be refused and
+  // revoke the whole grant, signing the person out.
+  const before = await providerEvents();
+  const { context, page } = await newSignedInContext(browser, OWNER);
+  const organizationId = apiUp ? await page.locator('input[name="organizationId"]').first().inputValue().catch(() => "") : "";
+  for (let round = 0; round < 3; round += 1) {
+    const requests: Promise<unknown>[] = Array.from({ length: 8 }, () => page.request.get("/account", { maxRedirects: 0 }));
+    if (organizationId) {
+      requests.push(page.request.post("/api/session/organization", { form: { organizationId }, headers: sameOriginHeaders(), maxRedirects: 0 }));
+    }
+    const responses = (await Promise.all(requests)) as { status(): number }[];
+    for (const response of responses) {
+      expect([200, 303]).toContain(response.status());
+    }
+  }
+  await page.goto("/account");
+  expect(new URL(page.url()).pathname).toBe("/account");
+  if (apiUp) {
+    await expect(page.getByTestId("display-name")).toBeVisible();
+    if (organizationId) await expect(page.getByTestId("selected-organization")).toBeVisible();
+  }
+  const after = await providerEvents();
+  expect(after.refreshed - before.refreshed, "refresh tokens were rotated").toBeGreaterThan(0);
+  expect(after.refreshTokenReused - before.refreshTokenReused, "a stale refresh token was reused").toBe(0);
+  expect(after.grantRevoked - before.grantRevoked, "the grant was revoked").toBe(0);
+  await context.close();
+});
+
+test("SEC13_logoutRedirectCarriesNoIdToken", async ({ browser }) => {
+  const { context, page } = await newSignedInContext(browser, OWNER);
+  const response = await page.request.get("/auth/logout", { maxRedirects: 0 });
+  expect(response.status()).toBeGreaterThanOrEqual(300);
+  expect(response.status()).toBeLessThan(400);
+  const location = new URL(response.headers()["location"] ?? "http://missing.invalid/");
+  expect(location.hostname).toBe(SIGN_IN_HOST);
+  expect(location.searchParams.has("id_token_hint")).toBe(false);
+  expect(location.searchParams.get("client_id")).toBe("fleetops-web-e2e");
+  expect(location.toString()).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}/);
+  await context.close();
+});
+
+test("SEC13_signOutEverywhereEndsSessionsOnOtherDevicesAndRevokesTheirRefreshTokens", async ({ browser }) => {
   const laptop = await newSignedInContext(browser, OWNER);
   const phone = await newSignedInContext(browser, OWNER);
+  const before = await providerEvents();
   await laptop.page.getByRole("button", { name: "Sign out on every device" }).click();
   await phone.page.goto("/account");
   await expect.poll(() => new URL(phone.page.url()).hostname).toBe(SIGN_IN_HOST);
+  const after = await providerEvents();
+  // One refresh token per device was revoked at the sign-in server.
+  expect(after.refreshTokenRevoked - before.refreshTokenRevoked).toBeGreaterThanOrEqual(2);
   await laptop.context.close();
   await phone.context.close();
 });

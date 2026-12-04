@@ -105,6 +105,8 @@ jobs:
       FLEETOPS_API_URL: http://localhost:8080
       # ID-2: a test-only sign-in server stands in for Auth0 (ADR-0005 decision 7). Synthetic data only.
       TEST_OIDC_ISSUER: https://oidc.fleetops.test/
+      # Shorter than the website's 60 s refresh margin: every request refreshes and rotates the refresh token.
+      TEST_OIDC_ACCESS_TOKEN_TTL: "30"
       FLEETOPS_AUTH_ISSUER: https://oidc.fleetops.test/
       FLEETOPS_AUTH_AUDIENCE: https://api.fleetops.test
       FLEETOPS_AUTH_JWK_SET_URI: http://localhost:4000/jwks
@@ -140,11 +142,14 @@ jobs:
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=oidc.fleetops.test" \
             -addext "subjectAltName=DNS:oidc.fleetops.test" \
             -keyout "$RUNNER_TEMP/e2e-key.pem" -out "$E2E_CERT"
-          sudo -E env "PATH=$PATH" TEST_OIDC_KEY="$RUNNER_TEMP/e2e-key.pem" TEST_OIDC_CERT="$E2E_CERT" \
+          # Settings are passed explicitly: sudo may drop the caller's environment.
+          sudo env "PATH=$PATH" TEST_OIDC_ISSUER="$TEST_OIDC_ISSUER" TEST_OIDC_ACCESS_TOKEN_TTL="$TEST_OIDC_ACCESS_TOKEN_TTL" \
+            TEST_OIDC_KEY="$RUNNER_TEMP/e2e-key.pem" TEST_OIDC_CERT="$E2E_CERT" \
             nohup node e2e/oidc/test-provider.mjs > "$GITHUB_WORKSPACE/oidc.log" 2>&1 &
           for i in $(seq 1 30); do curl -sf --cacert "$E2E_CERT" https://oidc.fleetops.test/.well-known/openid-configuration > /dev/null && break; sleep 1; done
           curl -sf --cacert "$E2E_CERT" https://oidc.fleetops.test/.well-known/openid-configuration | jq -e '.issuer == "https://oidc.fleetops.test/"'
           curl -sf http://localhost:4000/jwks | jq -e '.keys | length == 1'
+          curl -sf http://localhost:4000/__test/events | jq -e --argjson ttl "$TEST_OIDC_ACCESS_TOKEN_TTL" '.accessTokenTtl == $ttl'
           echo "NODE_EXTRA_CA_CERTS=$E2E_CERT" >> "$GITHUB_ENV"
           echo "AUTH0_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
           echo "WEB_SESSION_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
@@ -180,6 +185,9 @@ jobs:
           EXPECT_API_UP: "1"
           E2E_SIGN_IN: "1"
         run: npm run test:e2e
+      - name: Show the test sign-in server log (test-only, synthetic data)
+        if: failure()
+        run: tail -n 80 oidc.log || true
       - name: Keep reports and logs
         if: always()
         uses: actions/upload-artifact@v7

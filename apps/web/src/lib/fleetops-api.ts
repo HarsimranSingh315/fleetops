@@ -6,7 +6,7 @@ import "server-only";
  * organization goes in the organization header, which the API treats as untrusted and re-checks (CR-28).
  */
 import { apiBaseUrl } from "./api";
-import { fleetopsOf, getAuth } from "./auth";
+import { accessTokenFor, fleetopsOf, getAuth } from "./auth";
 
 export class NotSignedIn extends Error {}
 
@@ -22,10 +22,14 @@ export async function callApi<T>(path: string, options: { organizationId?: strin
   if (!auth || !session) {
     throw new NotSignedIn();
   }
-  let token: string;
+  // Never auth.client.getAccessToken() directly: that could refresh outside the refresh lock.
+  let token: string | null;
   try {
-    token = (await auth.client.getAccessToken()).token;
+    token = await accessTokenFor(auth);
   } catch {
+    token = null;
+  }
+  if (!token) {
     throw new NotSignedIn();
   }
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };

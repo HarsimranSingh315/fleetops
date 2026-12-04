@@ -6,12 +6,18 @@
  *  - keys rows by SHA-256(session ID), never the ID itself;
  *  - encrypts the whole session (tokens included) with AES-256-GCM, key from the environment;
  *  - enforces the approved idle and absolute limits on every read (stricter for privileged people);
- *  - implements `update` so a logout racing with a request can't bring a deleted session back;
+ *  - implements `update` so a logout racing with a request can't bring a deleted session back, and MERGES
+ *    under a row lock so a late write (rolling middleware, organization switch) never puts back an older,
+ *    already-rotated refresh token or an older organization choice;
+ *  - serializes token refresh per session (`withRefreshLock`) on its own connections, so lock waiters can
+ *    never use up the connections the refresh itself needs;
  *  - can end one session, every session of a person, or the sessions named by a logout token;
  *  - FAILS CLOSED: if the database can't be read the person is treated as signed out.
  * It connects as `fleetops_web`, which can reach this one table and nothing else.
  */
 import type { LogoutToken, SessionData, SessionDataStore } from "@auth0/nextjs-auth0/types";
+import { createHash } from "node:crypto";
+
 import type { Pool } from "pg";
 
 import { decrypt, encrypt, hashSessionId } from "./crypto.ts";
@@ -25,16 +31,25 @@ export type FleetOpsSessionData = {
   organizationId?: string | null;
   /** Set when the API doesn't know this identity (no FleetOps account). */
   noAccess?: boolean;
+  /** When the person last changed this data (ms). On concurrent writes the newer change wins. */
+  changedAt?: number;
 };
 
 type Options = {
   pool: Pool;
+  /**
+   * Connections used ONLY to hold refresh locks. Separate from `pool`, so requests waiting for a lock can't
+   * take every connection while the lock holder needs one to read and save the session.
+   */
+  lockPool: Pool;
+  /** Longest wait for a refresh lock before giving up (fail closed: the person is asked to sign in). */
+  lockWaitMs?: number;
   key: Buffer;
   /** The identity provider issuer this website trusts; logout tokens from others are ignored. */
   issuer: string;
   now?: () => Date;
   log?: (message: string, error?: unknown) => void;
-  /** Delete expired rows on every Nth write (0 = never). */
+  /** Delete expired rows after every Nth successful write, new or updated (0 = never). */
   cleanupEvery?: number;
 };
 
@@ -47,6 +62,9 @@ export class PostgresSessionStore implements SessionDataStore {
   readonly #now: () => Date;
   readonly #log: (message: string, error?: unknown) => void;
   readonly #cleanupEvery: number;
+  readonly #lockPool: Pool;
+  readonly #lockWaitMs: number;
+  readonly #lockQueues = new Map<string, Promise<void>>();
   #writes = 0;
 
   constructor(options: Options) {
@@ -56,6 +74,11 @@ export class PostgresSessionStore implements SessionDataStore {
     this.#now = options.now ?? (() => new Date());
     this.#log = options.log ?? ((message, error) => console.error(`[session-store] ${message}`, errorName(error)));
     this.#cleanupEvery = options.cleanupEvery ?? 100;
+    this.#lockPool = options.lockPool;
+    this.#lockWaitMs = options.lockWaitMs ?? 10_000;
+    if (this.#lockPool === this.#pool) {
+      throw new Error("lockPool must be a separate pool from pool");
+    }
   }
 
   async get(id: string): Promise<SessionData | null> {
@@ -99,29 +122,54 @@ export class PostgresSessionStore implements SessionDataStore {
     await this.#maybeCleanup();
   }
 
-  /** Writes only if the session still exists and hasn't expired, so a logout can't be undone. */
+  /**
+   * Writes only if the session still exists and hasn't expired, so a logout can't be undone. Reads the
+   * stored session under a row lock and merges (see `mergeSessions`), so a writer holding an older copy
+   * can't undo a newer token refresh or organization choice.
+   */
   async update(id: string, session: SessionData): Promise<boolean> {
     const idHash = hashSessionId(id);
     const now = this.#now();
-    const privileged = fleetops(session).privileged === true;
-    const result = await this.#pool.query<{ created_at: Date; updated_at: Date; privileged: boolean }>(
-      "SELECT created_at, updated_at, privileged FROM web_session.session WHERE id_hash = $1",
-      [idHash],
-    );
-    const row = result.rows[0];
-    if (!row || isExpired(row.created_at, row.updated_at, row.privileged || privileged, now)) {
-      if (row) {
-        await this.#pool.query("DELETE FROM web_session.session WHERE id_hash = $1", [idHash]);
+    const client = await this.#pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query<Row>(
+        "SELECT data, privileged, created_at, updated_at FROM web_session.session WHERE id_hash = $1 FOR UPDATE",
+        [idHash],
+      );
+      const row = result.rows[0];
+      let current: SessionData | null = null;
+      if (row && !isExpired(row.created_at, row.updated_at, row.privileged || fleetops(session).privileged === true, now)) {
+        try {
+          current = JSON.parse(decrypt(row.data, this.#key, idHash)) as SessionData;
+        } catch (error) {
+          this.#log("stored session unreadable; ending it", error);
+        }
       }
-      return false;
+      if (!current) {
+        if (row) {
+          await client.query("DELETE FROM web_session.session WHERE id_hash = $1", [idHash]);
+        }
+        await client.query("COMMIT");
+        return false;
+      }
+      const merged = mergeSessions(current, session);
+      const privileged = fleetops(merged).privileged === true;
+      await client.query(
+        `UPDATE web_session.session SET sid = $2, privileged = $3, data = $4, updated_at = $5, expires_at = $6
+         WHERE id_hash = $1`,
+        [idHash, merged.internal?.sid ?? null, privileged, encrypt(JSON.stringify(merged), this.#key, idHash), now,
+          expiresAt(row!.created_at, now, privileged)],
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
     }
-    const updated = await this.#pool.query(
-      `UPDATE web_session.session SET sid = $2, privileged = $3, data = $4, updated_at = $5, expires_at = $6
-       WHERE id_hash = $1`,
-      [idHash, session.internal?.sid ?? null, privileged, encrypt(JSON.stringify(session), this.#key, idHash), now,
-        expiresAt(row.created_at, now, privileged)],
-    );
-    return (updated.rowCount ?? 0) > 0;
+    await this.#maybeCleanup();
+    return true;
   }
 
   async delete(id: string): Promise<void> {
@@ -145,13 +193,27 @@ export class PostgresSessionStore implements SessionDataStore {
     }
   }
 
-  /** "Sign out everywhere": ends every session of this person. Returns how many were ended. */
-  async revokeAllForUser(sub: string): Promise<number> {
-    const result = await this.#pool.query("DELETE FROM web_session.session WHERE issuer = $1 AND user_sub = $2", [
-      this.#issuer,
-      sub,
-    ]);
-    return result.rowCount ?? 0;
+  /**
+   * "Sign out everywhere": ends every session of this person and returns the refresh tokens those
+   * sessions held, so the caller can revoke them at the identity provider.
+   */
+  async revokeAllForUser(sub: string): Promise<{ ended: number; refreshTokens: string[] }> {
+    const result = await this.#pool.query<{ id_hash: string; data: Buffer }>(
+      "DELETE FROM web_session.session WHERE issuer = $1 AND user_sub = $2 RETURNING id_hash, data",
+      [this.#issuer, sub],
+    );
+    const refreshTokens = new Set<string>();
+    for (const row of result.rows) {
+      try {
+        const ended = JSON.parse(decrypt(row.data, this.#key, row.id_hash)) as SessionData;
+        if (ended.tokenSet?.refreshToken) {
+          refreshTokens.add(ended.tokenSet.refreshToken);
+        }
+      } catch (error) {
+        this.#log("could not read an ended session's refresh token", error);
+      }
+    }
+    return { ended: result.rowCount ?? 0, refreshTokens: [...refreshTokens] };
   }
 
   /** Deletes rows past their limits. Also runs on its own every `cleanupEvery` writes. */
@@ -161,22 +223,49 @@ export class PostgresSessionStore implements SessionDataStore {
   }
 
   /**
-   * Runs `work` while holding a database lock for this session, so two requests never refresh the same
-   * refresh token at once (rotation would treat the second use as theft). The second request waits, then
-   * finds the already-refreshed tokens in the store.
+   * Runs `work` while holding a lock for this key, so two requests never refresh the same refresh token at
+   * once (rotation would treat the second use as theft). The next request waits, then finds the refreshed
+   * tokens in the store.
+   *  1. Within this process, requests for the same key queue in memory and hold no database connection.
+   *  2. Across processes, a PostgreSQL advisory lock, held on a connection from the separate `lockPool`.
+   * `work` itself uses the normal pool. Waiting longer than `lockWaitMs` fails (the caller fails closed).
    */
   async withRefreshLock<T>(sessionKey: string, work: () => Promise<T>): Promise<T> {
-    const client = await this.#pool.connect();
     const lockKey = `refresh:${hashSessionId(sessionKey)}`;
+    const previous = this.#lockQueues.get(lockKey) ?? Promise.resolve();
+    let release!: () => void;
+    const turn = previous.then(() => new Promise<void>((resolve) => (release = resolve)));
+    this.#lockQueues.set(lockKey, turn);
+    await previous;
     try {
+      return await this.#withDatabaseLock(lockKey, work);
+    } finally {
+      release();
+      if (this.#lockQueues.get(lockKey) === turn) {
+        this.#lockQueues.delete(lockKey);
+      }
+    }
+  }
+
+  async #withDatabaseLock<T>(lockKey: string, work: () => Promise<T>): Promise<T> {
+    const client = await this.#lockPool.connect();
+    let broken = false;
+    try {
+      await client.query("SELECT set_config('lock_timeout', $1, false)", [`${this.#lockWaitMs}ms`]);
       await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [lockKey]);
       try {
         return await work();
       } finally {
-        await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [lockKey]);
+        try {
+          await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [lockKey]);
+        } catch (error) {
+          // Close the connection instead of returning it: closing releases the lock.
+          broken = true;
+          this.#log("could not release a refresh lock; closing its connection", error);
+        }
       }
     } finally {
-      client.release();
+      client.release(broken);
     }
   }
 
@@ -190,6 +279,59 @@ export class PostgresSessionStore implements SessionDataStore {
       }
     }
   }
+}
+
+/** How many rotated-away refresh tokens a session remembers (as hashes) to recognise stale copies. */
+const RETIRED_LIMIT = 50;
+
+type TokenHistory = { retired?: string[] };
+
+function tokenFingerprint(refreshToken: string): string {
+  return createHash("sha256").update(refreshToken, "utf8").digest("hex").slice(0, 32);
+}
+
+function retiredOf(session: SessionData): string[] {
+  const history = session["fleetopsTokens"] as TokenHistory | undefined;
+  return Array.isArray(history?.retired) ? history.retired.filter((h) => typeof h === "string") : [];
+}
+
+/**
+ * Combines the stored session with a session being written, field by field, newest wins. Runs under the
+ * row lock in `update`, so the stored session is always the latest.
+ *  - Tokens (and the profile that comes with them). The store remembers every refresh token that was
+ *    rotated away (hashes only). A copy carrying one of those is stale and loses; a copy carrying a new,
+ *    never-seen refresh token is a rotation and wins, retiring the stored one. Expiry times are whole
+ *    seconds and can tie, so they decide only when the refresh token is the same.
+ *  - FleetOps data (selected organization): the one changed later (`changedAt`).
+ *  - Stricter limits stick: privileged if either copy says privileged.
+ *  - `internal` (creation time, provider session ID) never changes after sign-in.
+ */
+export function mergeSessions(current: SessionData, incoming: SessionData): SessionData {
+  const retired = retiredOf(current);
+  const storedToken = current.tokenSet?.refreshToken;
+  const writtenToken = incoming.tokenSet?.refreshToken;
+  let tokens: SessionData;
+  if (storedToken && writtenToken && storedToken !== writtenToken) {
+    if (retired.includes(tokenFingerprint(writtenToken))) {
+      tokens = current;
+    } else {
+      tokens = incoming;
+      retired.push(tokenFingerprint(storedToken));
+    }
+  } else {
+    tokens = (incoming.tokenSet?.expiresAt ?? 0) > (current.tokenSet?.expiresAt ?? 0) ? incoming : current;
+  }
+  const stored = fleetops(current);
+  const writing = fleetops(incoming);
+  const newer = (writing.changedAt ?? 0) > (stored.changedAt ?? 0) ? writing : stored;
+  return {
+    ...incoming,
+    user: tokens.user,
+    tokenSet: tokens.tokenSet,
+    internal: current.internal,
+    fleetops: { ...newer, privileged: stored.privileged === true || writing.privileged === true },
+    fleetopsTokens: { retired: retired.slice(-RETIRED_LIMIT) } satisfies TokenHistory,
+  };
 }
 
 export function fleetops(session: SessionData): FleetOpsSessionData {

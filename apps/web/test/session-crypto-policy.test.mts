@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 
 import { decrypt, encrypt, hashSessionId, parseKey } from "../src/lib/session/crypto.ts";
 import { expiresAt, isExpired, isPrivileged } from "../src/lib/session/policy.ts";
+import { mergeSessions } from "../src/lib/session/postgres-store.ts";
 
 const key = randomBytes(32);
 const MIN = 60_000;
@@ -79,5 +80,60 @@ describe("session lifetimes (identity plan 10.1)", () => {
   it("PLT03_cleanupTimeIsTheEarlierLimit", () => {
     assert.deepEqual(expiresAt(start, at(7 * DAY - HOUR), false), at(7 * DAY));
     assert.deepEqual(expiresAt(start, start, true), at(30 * MIN));
+  });
+});
+
+describe("Merging concurrent session writes (ADR-0018)", () => {
+  type S = Parameters<typeof mergeSessions>[0];
+  const base = (refreshToken: string, expiresAt: number, fleetops: Record<string, unknown>) =>
+    ({
+      user: { sub: "auth0|merge", name: refreshToken },
+      tokenSet: { accessToken: `a-${refreshToken}`, refreshToken, expiresAt },
+      internal: { sid: "sid-1", createdAt: 100 },
+      fleetops,
+    }) as unknown as S;
+
+  it("SEC13_mergeKeepsTheNewestTokens", () => {
+    const original = base("rt-1", 1000, {});
+    const refreshed = mergeSessions(original, base("rt-2", 2000, {}));
+    assert.equal(refreshed.tokenSet.refreshToken, "rt-2");
+    assert.equal(refreshed.user.name, "rt-2");
+    // The copy read before the refresh arrives late.
+    assert.equal(mergeSessions(refreshed, original).tokenSet.refreshToken, "rt-2");
+    // Same refresh token, newer access token (rotation off): the later expiry wins.
+    assert.equal(mergeSessions(refreshed, base("rt-2", 3000, {})).tokenSet.expiresAt, 3000);
+    assert.equal(mergeSessions(base("rt-2", 3000, {}), refreshed).tokenSet.expiresAt, 3000);
+  });
+
+  it("SEC13_mergeRecognisesARotatedRefreshTokenEvenWhenExpiryTimesTie", () => {
+    // Two refreshes in the same second: same expiresAt, different refresh tokens.
+    const first = base("rt-1", 1000, {});
+    const second = mergeSessions(first, base("rt-2", 1000, {}));
+    assert.equal(second.tokenSet.refreshToken, "rt-2");
+    const third = mergeSessions(second, base("rt-3", 1000, {}));
+    assert.equal(third.tokenSet.refreshToken, "rt-3");
+    // Late copies holding rt-1 or rt-2 (already rotated away) can't bring them back.
+    assert.equal(mergeSessions(third, base("rt-1", 1000, {})).tokenSet.refreshToken, "rt-3");
+    assert.equal(mergeSessions(third, base("rt-2", 5000, {})).tokenSet.refreshToken, "rt-3");
+    // Only hashes are remembered, never the tokens.
+    assert.ok(!JSON.stringify(third).includes("\"rt-1\""));
+  });
+
+  it("PLT02_mergeKeepsTheLatestOrganizationChoiceAndStricterLimits", () => {
+    const stored = base("rt-1", 1000, { organizationId: "org-b", changedAt: 20, privileged: true });
+    // A refresh (new token rt-2) that started before the organization switch.
+    const older = base("rt-2", 2000, { organizationId: "org-a", changedAt: 10, privileged: false });
+    const merged = mergeSessions(stored, older);
+    assert.equal((merged.fleetops as { organizationId: string }).organizationId, "org-b");
+    assert.equal((merged.fleetops as { privileged: boolean }).privileged, true);
+    assert.equal(merged.tokenSet.refreshToken, "rt-2");
+    const newer = base("rt-1", 1000, { organizationId: "org-c", changedAt: 30 });
+    assert.equal((mergeSessions(stored, newer).fleetops as { organizationId: string }).organizationId, "org-c");
+  });
+
+  it("PLT03_mergeNeverChangesWhenTheSessionStarted", () => {
+    const stored = base("rt-1", 1000, {});
+    const forged = { ...base("rt-2", 2000, {}), internal: { sid: "sid-1", createdAt: 999_999 } } as unknown as S;
+    assert.equal(mergeSessions(stored, forged).internal.createdAt, 100);
   });
 });

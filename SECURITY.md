@@ -30,6 +30,32 @@ given) with what you found and how to reproduce it. If a secret was exposed, rev
 - Personal access tokens are fine-grained, minimum scope, with an expiry date. Never paste a token
   anywhere except the prompt that asks for it.
 
+## Security scans in CI (SEC-09)
+
+Every push and pull request runs three scans. A red scan blocks the merge.
+
+| Scan | Tool | Fails CI when |
+| --- | --- | --- |
+| Secrets, full Git history | gitleaks | Any secret is found |
+| Dependencies (Java `pom.xml`, npm `package-lock.json`) | OSV-Scanner | A HIGH or CRITICAL vulnerability (CVSS 7.0+) is found |
+| Our own code (Java, TypeScript/React, Python) | Semgrep CE | A rule of severity ERROR matches |
+
+Lower-severity findings are printed in the job log and kept as a download on the run page; read them
+when you touch that area. Each scanner first scans a deliberately bad file (`scripts/testdata/`) and
+CI fails if it finds nothing, so a broken scanner can't pass silently.
+
+GitHub's own code scanning (CodeQL) needs a paid plan for private repositories, so we use Semgrep CE
+(free, open source) instead. Semgrep's registry rules are used only inside our CI, which their licence
+allows.
+
+**If a scan flags something:** fix it (usually by upgrading the dependency). If it truly can't be fixed
+yet, record an accepted risk in the same pull request, with the reason and a review date, and get the
+founder's approval:
+
+- Dependency: add an entry to `osv-scanner.toml` next to the affected `pom.xml` or `package-lock.json`:
+  `[[IgnoredVulns]]` with `id`, `ignoreUntil` (at most 90 days ahead) and `reason`.
+- Code: put `// nosemgrep: <rule-id> -- <reason>` on the flagged line.
+
 ## Application security
 
 The product's security requirements (tenant isolation, authentication, audit, malware scanning,

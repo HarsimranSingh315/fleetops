@@ -1,0 +1,20 @@
+{
+  "name": "fleetops-scanner-canary",
+  "version": "0.0.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "fleetops-scanner-canary",
+      "version": "0.0.0",
+      "dependencies": {
+        "minimist": "1.2.5"
+      }
+    },
+    "node_modules/minimist": {
+      "version": "1.2.5",
+      "resolved": "https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz",
+      "license": "MIT"
+    }
+  }
+}

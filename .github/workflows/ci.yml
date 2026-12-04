@@ -190,6 +190,77 @@ jobs:
           name: local-env-api-log
           path: api.log
 
+  dependency-scan:
+    name: Dependency scan (OSV-Scanner, SEC-09)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OSV_IMAGE: ghcr.io/google/osv-scanner:v2.7.1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Canary — a known critical vulnerability must be found
+        run: |
+          set +e
+          docker run --rm -v "$PWD:/src:ro" -w /src "$OSV_IMAGE" scan source --format json \
+            -L package-lock.json:/src/scripts/testdata/known-vulnerable.npm-lock.json > osv-canary.json
+          echo "osv-scanner exit code: $?"
+          set -e
+          python3 scripts/check_scan_results.py osv osv-canary.json --expect-findings
+      - name: Scan Java (pom.xml) and npm (package-lock.json) dependencies
+        run: |
+          set +e
+          docker run --rm -v "$PWD:/src:ro" -w /src "$OSV_IMAGE" scan source --recursive --format json \
+            services/api apps/web > osv.json
+          code=$?
+          set -e
+          echo "osv-scanner exit code: $code (0 = none found, 1 = some found)"
+          if [ "$code" -gt 1 ]; then echo "osv-scanner did not finish"; exit 1; fi
+          python3 scripts/check_scan_results.py osv osv.json
+      - name: Keep the scan results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: osv-results
+          path: osv*.json
+          if-no-files-found: ignore
+
+  static-analysis:
+    name: Static analysis (Semgrep CE, SEC-09)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SEMGREP_VERSION: "1.188.0"
+      SEMGREP_SEND_METRICS: "off"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Semgrep CE
+        run: python3 -m pip install --quiet "semgrep==${SEMGREP_VERSION}"
+      - name: Canary — known insecure Java must be found
+        run: |
+          semgrep scan --metrics=off --config p/java --json --output semgrep-canary.json \
+            scripts/testdata/semgrep-canary || echo "semgrep exit code: $?"
+          python3 scripts/check_scan_results.py semgrep semgrep-canary.json --expect-findings
+      - name: Scan Java, TypeScript/React and Python code
+        run: |
+          semgrep scan --metrics=off \
+            --config p/java --config p/typescript --config p/react --config p/python \
+            --exclude testdata --json --output semgrep.json \
+            services/api apps/web scripts || echo "semgrep exit code: $?"
+          python3 scripts/check_scan_results.py semgrep semgrep.json
+      - name: Keep the scan results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: semgrep-results
+          path: semgrep*.json
+          if-no-files-found: ignore
+
   secret-scan:
     name: Secret scan (full history, SEC-09)
     runs-on: ubuntu-latest

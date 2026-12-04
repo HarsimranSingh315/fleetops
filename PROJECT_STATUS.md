@@ -23,19 +23,19 @@ _Update this file at the end of every session that changes something. Keep it sh
 - B1 repository foundation (#1). FND-23 (#27): labels and issues #5–#28 (issue number = FND number + 4).
 - B2 running skeleton: FND-03 API (#29), FND-04 web shell (#32), FND-05 + FND-24 local environment (#33),
   CI actions on newest versions (#40), clone line-ending fix (#43), friendlier `make api` and
-  Next.js fixes (#44), TypeScript 6.0.3 (#42, Dependabot).
+  Next.js fixes (#44), TypeScript 6.0.3 (#42, Dependabot), VS Code tasks and debug settings (#45).
 - **First run on the founder's Mac (2026-12-03):** `make doctor` all green, `make up`, `make api`
   (Spring Boot 4.2.0 on Java 21 connected to PostgreSQL 17), `make web` served the status page.
 
 ## In progress (waiting for founder review)
 
-- #45 — VS Code: recommended extensions, Run Task entries and debug settings. Needs a try on the Mac.
+- FND-06 (#10) — dependency scan (OSV-Scanner) and static analysis (Semgrep CE) in CI; this pull request.
 
 ## Next 3 tasks
 
-1. FND-06 (#10): dependency and static-analysis scans for Java and npm code.
-2. FND-07 (#11): database roles; Flyway runs as owner, the app as `fleetops_app`.
-3. FND-08 (#12): organizations and memberships with forced row-level security.
+1. FND-07 (#11): database roles; Flyway runs as owner, the app as `fleetops_app`.
+2. FND-08 (#12): organizations and memberships with forced row-level security.
+3. Next item from the v0.1 list in the planning pack (re-plan estimates now that FND-06 is done).
 
 ## Handover / known issues
 

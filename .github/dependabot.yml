@@ -1,6 +1,16 @@
 version: 2
 updates:
-  # The npm (apps/web) entry is added with FND-04.
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+    labels:
+      - dependencies
+    groups:
+      next-react:
+        patterns: ["next", "react", "react-dom", "eslint-config-next", "@types/react", "@types/react-dom"]
   - package-ecosystem: maven
     directory: /services/api
     schedule:

@@ -1,0 +1,32 @@
+# Local development services only (FND-05). The API and web app run directly on your machine
+# for fast reloads: `make api` and `make web`. Ports are bound to 127.0.0.1 so nothing is
+# reachable from other machines on your network.
+name: fleetops
+
+services:
+  postgres:
+    # Same major version as the tests (Testcontainers) and CI. See ADR-0002.
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: fleetops
+      POSTGRES_USER: fleetops
+      POSTGRES_PASSWORD: ${FLEETOPS_DB_PASSWORD:?Set FLEETOPS_DB_PASSWORD in .env (run make env)}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fleetops -d fleetops"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    # Catches every email the app sends; open http://localhost:8025 to read them. Nothing is really sent.
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  pgdata:

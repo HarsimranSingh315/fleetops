@@ -1,7 +1,7 @@
 name: CI
 
 # Runs on every pull request and on every push to main.
-# Jobs: repository checks, backend build and tests, secret scanning. Frontend and e2e jobs arrive with FND-04.
+# Jobs: repository checks, backend, frontend, end-to-end smoke (real API + PostgreSQL + web), secret scan.
 
 on:
   pull_request:
@@ -55,6 +55,140 @@ jobs:
           name: backend-test-reports
           path: services/api/target/surefire-reports
           if-no-files-found: ignore
+
+  frontend:
+    name: Frontend (lint, types, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+
+  e2e-smoke:
+    name: End-to-end smoke (API + PostgreSQL + web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: fleetops
+          POSTGRES_USER: fleetops
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fleetops"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FLEETOPS_DB_URL: jdbc:postgresql://localhost:5432/fleetops
+      FLEETOPS_DB_USER: fleetops
+      FLEETOPS_DB_PASSWORD: ci-only-password
+      FLEETOPS_API_URL: http://localhost:8080
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: services/api/pom.xml
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Start the API
+        working-directory: services/api
+        run: |
+          ./mvnw -B -ntp -DskipTests package
+          nohup java -jar target/fleetops-api-*.jar --spring.profiles.active=dev > api.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/actuator/health && break; sleep 2; done
+          curl -sf http://localhost:8080/actuator/health
+      - name: Build the web app and install the test browser
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Playwright smoke tests (desktop and phone)
+        working-directory: apps/web
+        env:
+          EXPECT_API_UP: "1"
+        run: npm run test:e2e
+      - name: Keep reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-reports
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+            services/api/api.log
+          if-no-files-found: ignore
+
+  local-env:
+    name: Local environment (make doctor, up, api, db-reset)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: services/api/pom.xml
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: make env + make doctor
+        run: |
+          make env
+          make doctor
+      - name: make up (PostgreSQL + Mailpit, waits until healthy)
+        run: make up
+      - name: make api, then check health with the database
+        run: |
+          nohup make api > api.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://localhost:8080/actuator/health > health.json && break; sleep 2; done
+          jq . health.json
+          jq -e '.status == "UP" and .components.db.status == "UP"' health.json
+      - name: make db-reset refuses a remote database (from the shell and from .env)
+        run: |
+          if FLEETOPS_DB_URL=jdbc:postgresql://db.example.com:5432/x FLEETOPS_RESET_CONFIRM=reset make db-reset; then
+            echo "db-reset should have refused the shell value"; exit 1
+          fi
+          cp .env .env.bak
+          sed -i 's#^FLEETOPS_DB_URL=.*#FLEETOPS_DB_URL=jdbc:postgresql://staging.example.com:5432/fleetops#' .env
+          if FLEETOPS_RESET_CONFIRM=reset make db-reset; then
+            echo "db-reset should have refused the .env value"; exit 1
+          fi
+          mv .env.bak .env
+      - name: make db-reset recreates the local database
+        run: FLEETOPS_RESET_CONFIRM=reset make db-reset
+      - name: make down
+        if: always()
+        run: make down
+      - name: Keep the API log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-env-api-log
+          path: api.log
 
   secret-scan:
     name: Secret scan (full history, SEC-09)

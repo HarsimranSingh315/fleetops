@@ -1,9 +1,9 @@
 # ADR-0002: Technology versions for the API
 
-- **Status:** Accepted (API part); the web app part is completed by FND-04
+- **Status:** Accepted
 - **Date:** 2026-12-02
 - **Deciders:** Founder (approver); Claude (author)
-- **Requirements:** ADR-001, ADR-002 in the register; issue FND-03 (#7)
+- **Requirements:** ADR-001, ADR-002 in the register; issues FND-03 (#7) and FND-04 (#8)
 
 ## Context
 
@@ -22,6 +22,12 @@ read from the projects' official release tags on GitHub on 2026-12-02, not guess
 | Testcontainers | 2.0.5 (managed); modules `testcontainers-postgresql`, `testcontainers-junit-jupiter` | Real PostgreSQL in tests (ADR-015) |
 | PostgreSQL server | 17 (`postgres:17-alpine` in tests and locally) | Offered by all three candidate hosts; revisit when the host is chosen (F-04) |
 | REST Assured | 6.3.0 (not managed by Boot; pinned) | API tests |
+| Node.js | 24 (LTS), pinned in `.nvmrc` | Supported until 2028 and already on the founder's Mac; Node 26 is newer, move with a later ADR |
+| Next.js / React | 16.5.0 / 19.3.1 | Latest stable on npm (2026-12-03) |
+| TypeScript | 5.9.3 | TypeScript 7 (the native rewrite) is out, but `eslint-config-next` 16.5 supports only `<6.1`; revisit when it does |
+| ESLint | 9.39.5 | ESLint 10 exists, but Next.js's lint plugins (import, jsx-a11y, react) still declare ESLint ≤ 9 as their peer; Dependabot will flag the upgrade |
+| Tailwind CSS | 4.3.5 (`@tailwindcss/postcss`) | |
+| Playwright / axe-core | 1.65.2 / 4.14.1 | Browser tests on desktop and phone sizes, plus WCAG checks |
 
 ## Options considered
 

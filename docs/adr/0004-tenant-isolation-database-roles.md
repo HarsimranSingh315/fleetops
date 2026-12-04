@@ -22,7 +22,7 @@ administrator; `make up` runs it locally through `scripts/db-roles.sh`):
 | --- | --- | --- | --- |
 | `fleetops_owner` | Flyway migrations only | Own the `fleetops` schema and every table in it | Superuser, create roles or databases, bypass RLS |
 | `fleetops_app` | The running API | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on rows, use sequences | Own anything, `ALTER`, `DROP`, `TRUNCATE`, create tables/schemas/temp tables, turn RLS off, `SET ROLE` to the owner, read the migration history |
-| `fleetops_readonly` | Reports (later) | `SELECT` | Write anything; also subject to RLS |
+| `fleetops_readonly` | Reports (later); **cannot log in yet** | `SELECT` | Log in, write anything; also subject to RLS |
 
 - All FleetOps tables live in one schema, `fleetops`, owned by `fleetops_owner`. Nobody else can
   create objects in it or in `public`.
@@ -53,3 +53,17 @@ administrator; `make up` runs it locally through `scripts/db-roles.sh`):
 - `DatabaseRolesTest` (`CR13_*`) proves each "cannot" above against real PostgreSQL 17.
 - The hosting choice (F-04) must allow running `roles.sql` as an administrator on the managed
   database; all three candidate hosts do (to be confirmed at FND-21).
+
+## Review of 4 Dec 2026 (founder request, after merge)
+
+| Check | Result |
+| --- | --- |
+| Role permissions | As in the table above; proven by `DatabaseRolesTest` |
+| Migration credentials | Separate login (`fleetops_owner`). Locally and in CI the API process also holds it to run Flyway at start; staging and production must set `FLEETOPS_DB_MIGRATE_ON_START=false` and run migrations as a deploy step |
+| Default privileges | New tables give the app exactly `SELECT, INSERT, UPDATE, DELETE` (tested); audit tables must revoke `UPDATE, DELETE` in their own migration |
+| Could the read-only role get around tenant isolation? | **Yes, in one way.** It obeys RLS, but any role can set `app.org_id` itself, so whoever holds its password could read any tenant by choosing it. **Fixed:** `fleetops_readonly` is now `NOLOGIN`. Reporting gets its own design (how the tenant is chosen and by whom) before it gets a login |
+| Could the app role give itself a default tenant? | Tested by `CR13_appRoleCannotSetItsOwnDefaultTenant` (a role-level `app.org_id` would defeat "deny when unset") |
+
+The same "any role can choose `app.org_id`" property applies to `fleetops_app`. That is by design: the API
+is the trusted code that chooses the tenant from the signed-in membership (FND-09). It is why SQL injection
+must stay impossible (parameterised queries only) and why FND-10 tests cross-tenant access on every endpoint.

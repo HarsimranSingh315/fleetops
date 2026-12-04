@@ -20,10 +20,11 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | 007 | One idempotency contract (planning pack, CR-14) as shared infrastructure | Proposed | FND-11 |
 | 008 | Separate state machine per object, each with a transition table in code and tests | Proposed | v0.2 |
 | 009 | Freight order and load are separate entities; 1 order → 1 load until A-04 says otherwise | Proposed | v0.2 |
-| 010 | Driver app as a PWA with an offline queue; at-least-once sending + idempotent processing | Pending (experiment, F-05) | Android and iPhone test before v0.3 |
+| 010 | Driver app as a PWA with an offline queue; at-least-once sending + idempotent processing | Moved later (CR-25): Samsara fleets use the Samsara Driver App | Experiment F-05 when the FleetOps driver app comes back |
 | 011 | Transactional outbox + in-app workers; at-least-once; idempotent consumers; order per aggregate only | Proposed | First async feature |
 | 012 | Malware scanning with ClamAV in a separate worker container | Pending (cost check) | Before v0.4 |
 | 013 | REST + OpenAPI generated from code; RFC 9457 problem details with correlation ID; 404 for other tenants' records | Proposed | FND-03 |
 | 014 | Web app reaches the API through a server-side layer; tokens only in httpOnly cookies | Proposed (server-side layer in place since FND-04; cookies arrive with sign-in, FND-12) | FND-04, FND-12 |
 | 015 | Testing stack: JUnit 5, Mockito, Testcontainers PostgreSQL, REST Assured, Playwright, k6; test names start with requirement IDs | Proposed | FND-03 |
+| 017 | ELD integration layer, Samsara first: loads as Samsara routes, GPS/HOS/stop events and form documents back, OAuth per carrier, Samsara IDs stored on our records | Proposed (CR-24) | First Samsara integration issue (v0.2) |
 | 016 | One coding agent per branch; every change by pull request with CI and founder review; no agent approves its own work | Accepted | `AGENTS.md`, `CONTRIBUTING.md` |

@@ -24,6 +24,8 @@ If discovery picks delivery-to-payment as the first workflow (CR-12), the order 
 
 ## Change-request register
 
+Market research and the founder's Samsara decision (4 Dec 2026) added CR-24 to CR-27 at the end of the table; the research is in [FleetOps market research: Samsara and carrier problems](https://claude.ai/artifact/15Vgazk4TxTpW7FDJvVttM).
+
 All 12 audit findings are accepted. Two of them, CR-12 and CR-20, accept the finding but leave its outcome to evidence: discovery for CR-12, an experiment for CR-20. Details for each are in the sections below.
 
 | CR | Change | SRS IDs affected | Blocks | Resolution |
@@ -40,6 +42,10 @@ All 12 audit findings are accepted. Two of them, CR-12 and CR-20, accept the fin
 | CR-21 | Settlement integrity: pay-rule snapshots, duplicate prevention, corrections linked to the original line, mileage units, payroll export IDs and provider acceptance | SET-01–SET-07 | v0.6 | Financial rules section |
 | CR-22 | Realistic support for a one-person company: fallback per failure, no 24/7 promise | REL-11, COM-06, PRV-07 | G0 (terms), first real data (rehearsal) | Support section |
 | CR-23 | Full traceability matrix; fix release dependency conflicts; map new requirements to epics | All | v0.1 | Traceability section; matrix kept as `docs/requirements/traceability.csv` |
+| CR-24 | **Approved 4 Dec 2026.** Samsara integration is core scope: loads go to the Samsara Driver App as routes; GPS, hours of service and stop arrivals come back; BOL/POD arrive from Samsara forms. Other ELDs (Motive, Geotab) later through the same integration layer | Dispatch, documents, execution, settlement epics | v0.2 onward | ADR-017 (to write when the first integration issue starts); join Samsara's Technology Partner Program for a sandbox after checking its terms |
+| CR-25 | **Approved 4 Dec 2026.** Our own driver app moves later: Samsara fleets use the Samsara Driver App. A FleetOps driver app comes back for features Samsara lacks (pay statements, expenses) and for non-Samsara fleets | DSP-10, DOC-06, DSP-15 (via CR-20) | v0.3 scope shrinks | ADR-010 and CR-20 move later; F-05 experiment no longer needed now |
+| CR-26 | *Proposed, waiting for founder approval.* Gate change: the verbal agreement with the owner allows business features built and tested with synthetic data; real carrier data still needs a one-page written confirmation (COM-01 to COM-04) | COM-01–COM-04 | v0.2 start | AGENTS.md section 8 and PROJECT_STATUS change only after approval |
+| CR-27 | *Proposed, waiting for founder approval.* Every load stores the data ACI and ACE eManifests need and one currency per invoice; filing through a service provider decided before the pilot | Execution, billing epics | v0.2 data model | New requirement IDs when approved |
 
 ## Release dependencies and traceability (CR-23)
 
@@ -294,7 +300,7 @@ There are 16 decisions: 12 proposed for approval now and 4 that wait for evidenc
 | ADR-007 | Idempotency contract as in the idempotency section, implemented once as shared infrastructure | Proposed | CR-14 |
 | ADR-008 | Separate state machines per object, each with an explicit transition table in code and tests (see diagram) | Proposed | CR-15 |
 | ADR-009 | Freight order and load are separate entities; 1 order → 1 load enforced until A-04 shows splits or consolidation are needed | Proposed | CR-16 |
-| ADR-010 | Driver app as a PWA with an IndexedDB queue; at-least-once sending + idempotent processing; foreground sync with a visible queue | Pending experiment (F-05) | CR-20: test on Android and iPhone; fallback is a thin native wrapper (e.g. Capacitor) |
+| ADR-010 | Driver app as a PWA with an IndexedDB queue; at-least-once sending + idempotent processing; foreground sync with a visible queue | Moved later by CR-25 (Samsara Driver App first); experiment F-05 when it comes back | CR-20: test on Android and iPhone; fallback is a thin native wrapper (e.g. Capacitor) |
 | ADR-011 | Transactional outbox + in-app workers; at-least-once; consumers idempotent by event ID; order guaranteed per aggregate only; versioned payloads | Proposed | Simple and reliable without a broker |
 | ADR-012 | Malware scanning with ClamAV in a separate worker container | Pending cost check | Running cost and memory need measuring; a managed scanning service is the alternative |
 | ADR-013 | API style: REST + OpenAPI generated from code; problem-details error format with a correlation ID; 404 for other tenants' records | Proposed | Predictable contracts for tests |

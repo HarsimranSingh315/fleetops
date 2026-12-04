@@ -1,7 +1,8 @@
 # Identity implementation plan (F-03, ADR-0005)
 
-Status: **proposed, waiting for founder approval** (issue #58). Facts about Auth0 were checked on
-4 Dec 2026 and are marked *verified* (with source) or *to confirm*.
+Status: **approved with conditions by the founder, 4 Dec 2026** (issue #58). ID-1 (#60) is authorized
+after this document merges; each later increment needs its own approval. Facts about Auth0 were checked
+on 4 Dec 2026 and are marked *verified* (with source) or *to confirm*.
 
 ## 1. How it fits together
 
@@ -52,15 +53,15 @@ sequenceDiagram
   participant W as Next.js server
   participant API as FleetOps API
   participant DB as PostgreSQL
-  W->>API: request + Bearer token + FleetOps-Organization: <uuid from session>
+  W->>API: request + Bearer token + FleetOps-Organization: <uuid from session> (untrusted)
   API->>API: validate token (fail → 401 problem)
-  API->>DB: map iss+sub → user (RLS: only that identity row)
-  API->>DB: MembershipGate: active membership in that organization? (RLS: that org only)
-  alt not a member / suspended / removed / unknown org
+  API->>DB: map iss+sub → user (RLS: only that identity row); account active?
+  API->>DB: MembershipGate: active membership in that organization, organization not closed? (RLS: that org only)
+  alt disabled account / not a member / suspended / removed / unknown or closed org
     API-->>W: 404 problem (reveals nothing)
   else member
     API->>API: role check for this operation (deny by default, SEC-07)
-    API->>DB: work in transactions with app.org_id set (SET LOCAL)
+    API->>DB: each transaction: SET LOCAL app.org_id, then re-check membership FOR SHARE, then work
     API-->>W: result
   end
 ```
@@ -120,15 +121,14 @@ sequenceDiagram
 
 | # | Increment | Requirements | Depends on | Main tests |
 | --- | --- | --- | --- | --- |
-| ID-1 | **API resource server and identity mapping:** token validation, `external_identity` table (RLS by transaction-local issuer + subject), `user_account.status`, `membership` status `suspended`, `/api/v1/me`, request filter calling `MembershipGate`, 401/404 problem details | PLT-03, SEC-01, SEC-02 | #56, #57 | valid token; missing, expired, tampered, wrong issuer, wrong audience, ID token; unknown identity; disabled account; suspended and removed membership; cross-tenant 404; JWKS unreachable → 401 |
+| ID-1 (#60) | **API resource server and identity mapping:** token validation, `external_identity` table (RLS by transaction-local issuer + subject), `user_account.status`, `membership` status `suspended`, organization lifecycle check, membership re-check inside every business transaction, deny-by-default security, `/api/v1/me`, untrusted organization header, production configuration guard, operator bootstrap script, 401/404 problem details | PLT-03, SEC-01 + CR-28, SEC-02, SEC-07 (deny by default) | #56, #57 (merged), this plan | valid token; missing, expired, not-yet-valid, tampered, wrong issuer, wrong audience, ID token, non-RS256; unknown identity; disabled account; suspended and removed membership; closed organization; another organization's header on a direct API call; nested switch; concurrent revocation; JWKS unreachable → 401; external-identity pool leak; production guard |
 | ID-2 | **Web sign-in:** `@auth0/nextjs-auth0`, session cookie, `/me`, organization picker and switch (audited later), logout, CSRF on state-changing routes | PLT-02, PLT-03, ADR-014 | ID-1; founder's dev tenant (section 6) | session cookie flags; no token in browser storage; logout clears session; switch re-checks membership; Playwright against a local test OIDC provider (no live Auth0 in CI) |
 | ID-3 | **Invitations (FND-13):** 7-day single-use invites, last-owner rule, no self-registration | PLT-04 | ID-1, ID-2 | expired and reused invitation fail; email mismatch fails; last owner can't be removed |
 | ID-4 | **Permission matrix (FND-15):** deny by default, one test per endpoint per role; FND-10 cross-tenant framework fails the build for an endpoint without tests | SEC-06, SEC-07 | ID-1 | unauthorized roles; privilege escalation (a member can't grant a role above their own, can't edit own roles); cross-tenant on every endpoint |
 | ID-5 | **MFA for privileged roles:** API requires the MFA authentication method for owner, admin, accounting, manager; step-up login from the web app | PLT-03, SEC-13 | ID-2; **paid plan approved** | privileged member without MFA → 403 `mfa_required`; with MFA → allowed |
 | ID-6 | **Live smoke test:** manual GitHub workflow that signs in to the dev Auth0 tenant (never on pull requests) | — | ID-2 | real login works end to end |
 
-Session lengths to confirm with the founder in ID-2: access token 15 min (PLT-03); idle session 8 h;
-absolute session 7 days for normal roles and 12 h for privileged roles (SEC-13 example).
+Session lengths are approved; see section 10.
 
 ## 4. Your acceptance tests → where they live
 
@@ -233,7 +233,8 @@ approve Essentials so MFA can be enforced (ID-5). No purchase without founder ap
 | 1 | `user_account` has no link to an external identity and no account status | ID-1 adds `external_identity` (issuer, subject → user) and `user_account.status` as **new** migrations |
 | 2 | `membership.status` is `active`/`removed`; the founder requires **suspended** memberships | ID-1 migration widens the check to `active`/`suspended`/`removed`; `MembershipGate` already lets only `active` through |
 | 3 | Finding a user by issuer + subject must happen before we know the user, but `user_account` RLS shows only "self" or members | `external_identity` RLS shows only the row matching transaction-local `app.idp_issuer` + `app.idp_subject`, which the API sets from the **validated** token |
-| 4 | SEC-01 says the tenant never comes from request headers; the selected organization must travel from the web server to the API | **Proposed CR-28:** the organization *selection* may come from the server-side session via a header, but it only becomes the tenant after the membership check on every request. Founder approval needed |
+| 4 | SEC-01 says the tenant never comes from request headers; the selected organization must travel from the web server to the API | **CR-28 approved with conditions** (4 Dec 2026): the header is untrusted input; see section 10 and ADR-0004 part 3 addendum |
+| 8 | `MembershipGate` checks once at the start of work; a revocation during a long request could be missed | ID-1 re-checks membership inside every business transaction (`FOR SHARE`) |
 | 5 | `MembershipGate` takes the user from its caller | ID-1's request filter supplies it from the validated token only |
 | 6 | Roles: SRS codes `admin`, `support` vs. "Administrator", "Customer Support" | Same roles; database codes stay; screens show the full names |
 | 7 | FND-10 needs endpoints | Starts with ID-1's first endpoints, completed in ID-4 |
@@ -245,3 +246,86 @@ No completed work is rebuilt. #56 (FND-08) and #57 (FND-09) stay as reviewed.
 - `spring-boot-starter-oauth2-resource-server` (managed by Spring Boot 4.2.0): JWT validation. ID-1.
 - `@auth0/nextjs-auth0` 4.33.0 (latest on npm, 4 Dec 2026; supports Next.js 16 and React 19). ID-2.
 - A local test OIDC provider for Playwright in CI (choice made and justified in ID-2).
+
+## 10. Approved clarifications (founder, 4 Dec 2026)
+
+### 10.1 Session policy and which layer enforces it
+
+| Layer | Standard users | Privileged users (owner, admin, accounting, manager) | Enforced by |
+| --- | --- | --- | --- |
+| API access token | 15 min | 15 min | Auth0 API setting (900 s); API rejects expired tokens |
+| Application session (web) idle | 8 h | 30 min | SDK `inactivityDuration` 8 h for everyone, plus FleetOps middleware ending privileged sessions after 30 min idle |
+| Application session (web) absolute | 7 days | 12 h | SDK `absoluteDuration` 7 days, plus FleetOps middleware ending privileged sessions after 12 h from sign-in |
+| Auth0 refresh token | absolute 7 days, rotation on | same token, but the app session ends first | Auth0 application settings; rotation never extends the absolute lifetime |
+| Auth0 SSO session (Universal Login) | shorter than or equal to the app session | — | Auth0 tenant settings; after an application session ends, sign-in starts with `prompt=login` so a remaining Auth0 session can't silently sign the person back in |
+
+A person with several roles gets the stricter column. The SDK defaults are 1 day idle and 3 days absolute
+(verified, SDK `EXAMPLES.md`), so the values above are always set explicitly. Sensitive operations (for
+example role changes, bank details) can require sign-in within the last few minutes (`max_age`), built
+with ID-5.
+
+### 10.2 Sessions and revocation
+
+- **Where sessions live:** by default the SDK keeps the session encrypted in a browser cookie; it supports a
+  server-side `sessionStore` (`get`, `set`, `delete`, optional `update`, and `deleteByLogoutToken` for
+  back-channel logout) (verified, SDK `EXAMPLES.md`). **Proposal for ID-2:** a server-side store, so a
+  session can be ended remotely (forced termination, stolen session). Where it lives (a dedicated table
+  reached through the API, or a separate least-privilege database role) is decided in ID-2.
+- **Logout:** the SDK's `/auth/logout` revokes the session's refresh token and ends the Auth0 session
+  (verified, SDK `EXAMPLES.md`).
+- **Disabling a FleetOps account or membership** is enforced by the API on the next request, whatever
+  Auth0 says. It does **not** revoke Auth0 refresh tokens by itself; ID-2/ID-3 add the Management API call
+  and session-store deletion, and until then nobody may claim it does.
+- **Stolen session:** with a server-side store, an admin action (later) or the person's "sign out
+  everywhere" deletes all their sessions; refresh tokens are revoked through the Management API.
+
+### 10.3 Identity mapping and the first account
+
+- Only issuer + subject identifies a person. Accounts are **never** linked by matching email.
+- The first organization and owner of an environment are created by an operator script run with the
+  database administrator credentials (like `roles.sql`): it takes organization name and slug, owner name
+  and email, and the owner's Auth0 issuer and subject (copied from the Auth0 dashboard), refuses to run if
+  that organization or identity exists, and writes one audit note. **No public bootstrap endpoint.**
+- External-identity RLS and the transaction-local identity settings get the same pool-leak test as FND-09.
+
+### 10.4 Invitations (ID-3; verify the Auth0 mechanism first)
+
+- Bound to one organization, one email and the roles the inviter is allowed to grant.
+- Only a hash of the invitation token is stored; tokens expire in 7 days and work once.
+- Acceptance is one database transaction: the token is consumed, the identity linked, the membership and
+  roles created, or nothing happens. Concurrent acceptance is tested; duplicate memberships are impossible
+  (unique key).
+- The accepting identity must have a **verified email** equal to the invitation's email.
+- Auth0 Management API calls (create the user, password-setup email) use a separate machine-to-machine
+  credential with the smallest scopes needed. The exact Auth0 invitation and password-setup mechanism is
+  verified with the dev tenant before ID-3 starts.
+
+### 10.5 MFA evidence (verify before ID-5)
+
+Auth0 documents the `amr` claim (with `mfa`) in the **ID token**, and it is not added again for
+refresh-token flows (verified, Auth0 step-up guide). The API only sees access tokens, so ID-5 starts with a
+spike on the dev tenant: a Post-Login Action that records MFA completion and adds a namespaced claim (with
+a timestamp) to access tokens, including after refresh. ID-5 is built only on behaviour proven there, with
+tests for missing, false and stale evidence.
+
+### 10.6 Authorization in ID-1
+
+Spring Security denies every route by default. ID-1 opens only `/actuator/health` (public) and
+`/api/v1/me` (any valid token; returns only the caller's own account and memberships). Every later
+business endpoint arrives with its role rule and negative tests (ID-4 adds the full matrix and the build
+check that fails an endpoint without them).
+
+### 10.7 Production configuration guard
+
+At start-up the API refuses to run when the environment is staging or production and: the issuer is not
+`https`, is `localhost` or a `.local` name, or matches the development tenant; the audience is missing; or a
+JWK set other than the issuer's is configured. Test keys exist only in test sources. CI uses the same
+validation code with a test issuer; production validation is never weakened for CI.
+
+### 10.8 Before buying a production plan
+
+Check and record: whether a B2C plan is allowed for a commercial B2B SaaS; the exact MFA factors included;
+Canadian hosting and data residency for our tenant; prices at realistic growth (section 7); privacy and
+contract terms (data processing agreement); startup-program eligibility. No purchase without founder
+approval. Identity stays portable through OIDC standards.
+

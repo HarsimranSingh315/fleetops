@@ -1,10 +1,10 @@
 requirement_id,release,epic,issue,test_ids,evidence,status,notes
 PLT-01,v0.1,4,FND-08,PLT01_organizationIdCannotChange;PLT01_slugIsUniqueAndWellFormed;PLT01_statusIsActiveSuspendedOrClosed,,in_progress,Organizations with immutable ID and slug; FND-08 database layer (TenantIsolationTest); load-number uniqueness per tenant arrives with loads (v0.2)
 PLT-02,v0.1,4,FND-08;FND-19,PLT02_memberHasOneOrMoreKnownRoles;PLT02_personIsMemberOnlyOncePerOrganization;PLT02_personInTwoOrganizationsSeesOnlyTheSelectedOne;PLT02_organizationSeesOnlyItsOwnPeople,,in_progress,Memberships and roles; FND-08 database layer done; switching log and screens in FND-13/FND-19
-PLT-03,v0.1,4,FND-12,,,planned,"Auth0 sign-in (F-03, ADR-0005); API validation ID-1; web ID-2; MFA for privileged roles ID-5 (paid plan)"
+PLT-03,v0.1,4,FND-12,,,planned,"Auth0 sign-in (F-03, ADR-0005); API validation ID-1 (#60); web ID-2; session policy approved 4 Dec 2026; MFA for privileged roles ID-5 (paid plan)"
 PLT-04,v0.1,4,FND-13,,,planned,Invitations and last-owner rule; no self-registration (ADR-0005); ID-3
 PLT-05,v0.1,4,FND-14,,,planned,Tenant lifecycle
-SEC-01,v0.1,5,FND-09,SEC01_personWhoIsNotAMemberIsRefused;SEC01_removedMemberIsRefused;SEC01_unknownOrganizationIsRefusedLikeANonMember,,in_progress,"Tenant from verified membership only (MembershipGate, FND-09); HTTP binding and 404 mapping with sign-in (FND-12)"
+SEC-01,v0.1,5,FND-09;#60,SEC01_personWhoIsNotAMemberIsRefused;SEC01_removedMemberIsRefused;SEC01_unknownOrganizationIsRefusedLikeANonMember,,in_progress,"Tenant only after a verified active membership (MembershipGate, FND-09); as clarified by CR-28: selection header untrusted, checks per request and per transaction, direct-API tests (ID-1, #60)"
 SEC-02,v0.1,5,FND-08;FND-09,SEC02_queryWithoutTenantReturnsNoRows;SEC02_tenantSeesOnlyItsOwnRows;SEC02_cannotWriteOrMoveRowsIntoAnotherTenant;SEC02_everyTenantTableHasRowLevelSecurityEnabledAndForced;SEC02_poolDoesNotLeakTenant;SEC02_queryOutsideATransactionAfterTenantWorkSeesNothing;SEC02_tenantMustBeSetBeforeTheTransactionStarts;SEC02_workForOneTenantCannotSwitchToAnother;SEC02_personWithNoOrganizationSeesOnlyTheirOwnAccount;SEC02_contextIsClearedAfterWorkEndsOrFails,,in_progress,"Row-level security forced; deny when unset (FND-08); tenant set per transaction, 1,000 interleaved units over 2 connections without a leak (FND-09)"
 SEC-03,v0.1,5,FND-08,SEC03_crossTenantForeignKeyInsertFails;SEC03_everyForeignKeyBetweenTenantTablesIncludesOrganization,,in_progress,Composite foreign keys; FND-08 (TenantIsolationTest)
 SEC-04,v0.4,21,,,,planned,File isolation; no file storage exists before v0.4 (CR-23 dependency rule)
@@ -39,4 +39,4 @@ CR-24,v0.2,,#51;#52,,,planned,Provider-independent integration boundary; Samsara
 CR-25,2.x,,#54,,,planned,FleetOps driver app moved to a later release (2.x is provisional; set when the roadmap is re-planned)
 CR-26,v0.2,,,,,planned,Synthetic data only until written authorization (gate)
 CR-27,v0.2,,#53,,,planned,Cross-border references after validation; not a filing system
-CR-28,v0.1,,#58,,,planned,"Proposed: selected organization via server session header, verified by membership on every request"
+CR-28,v0.1,,#58;#60,,,planned,"Approved with conditions (4 Dec 2026): organization-selection header is untrusted; user from validated token; membership, account and organization status checked per request and per transaction; tests in ID-1"

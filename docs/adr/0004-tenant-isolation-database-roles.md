@@ -22,6 +22,7 @@ administrator; `make up` runs it locally through `scripts/db-roles.sh`):
 | --- | --- | --- | --- |
 | `fleetops_owner` | Flyway migrations only | Own the `fleetops` schema and every table in it | Superuser, create roles or databases, bypass RLS |
 | `fleetops_app` | The running API | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on rows, use sequences | Own anything, `ALTER`, `DROP`, `TRUNCATE`, create tables/schemas/temp tables, turn RLS off, `SET ROLE` to the owner, read the migration history |
+| `fleetops_operator` | People who provision carriers (#63); NOLOGIN group granted to a named operator login | Execute `provision_organization` and `record_provisioning_failure` only | Touch tables directly, log in by itself |
 | `fleetops_readonly` | Reports (later); **cannot log in yet** | `SELECT` | Log in, write anything; also subject to RLS |
 
 - All FleetOps tables live in one schema, `fleetops`, owned by `fleetops_owner`. Nobody else can

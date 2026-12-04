@@ -7,6 +7,8 @@
 --
 --   fleetops_owner     owns the schema and every table; used only by migrations (Flyway)
 --   fleetops_app       the running API: reads and writes rows, owns nothing, can't bypass RLS
+--   fleetops_operator  NOLOGIN group for people who provision carriers (provision_organization);
+--                      grant it to a named operator login. Has no table privileges of its own.
 --   fleetops_readonly  reports: read only, also subject to RLS. NOLOGIN until reporting is designed:
 --                      like any role it could set app.org_id to any tenant itself, so it must not be
 --                      usable by anything that isn't trusted to choose the tenant (follow-up issue).
@@ -23,6 +25,9 @@ BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fleetops_app') THEN
         CREATE ROLE fleetops_app LOGIN;
     END IF;
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fleetops_operator') THEN
+        CREATE ROLE fleetops_operator NOLOGIN;
+    END IF;
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fleetops_readonly') THEN
         CREATE ROLE fleetops_readonly NOLOGIN;
     END IF;
@@ -31,13 +36,14 @@ $$;
 
 ALTER ROLE fleetops_owner    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS LOGIN;
 ALTER ROLE fleetops_app      NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS LOGIN NOINHERIT;
+ALTER ROLE fleetops_operator NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOLOGIN NOINHERIT;
 ALTER ROLE fleetops_readonly NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOLOGIN NOINHERIT;
 
 -- One schema for all FleetOps tables, owned by the owner role.
 CREATE SCHEMA IF NOT EXISTS fleetops AUTHORIZATION fleetops_owner;
 ALTER SCHEMA fleetops OWNER TO fleetops_owner;
 REVOKE ALL ON SCHEMA fleetops FROM PUBLIC;
-GRANT USAGE ON SCHEMA fleetops TO fleetops_app, fleetops_readonly;
+GRANT USAGE ON SCHEMA fleetops TO fleetops_app, fleetops_readonly, fleetops_operator;
 
 -- Nobody but the administrator creates objects in the public schema (already the default since
 -- PostgreSQL 15; repeated so older or hand-made databases end up the same).

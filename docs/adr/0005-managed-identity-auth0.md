@@ -48,8 +48,10 @@ business rules and already live in PostgreSQL with row-level security (ADR-004).
     absolute 12 h, MFA, and recent or step-up authentication for sensitive operations. A person with
     several roles gets the strictest policy. Refresh-token rotation never extends the absolute limit,
     and an expired application session forces a real sign-in (no silent re-authentication).
-12. **First organization:** created by an operator script with database administrator access, once per
-    environment. There is no public bootstrap endpoint.
+12. **Carrier provisioning (#63, founder decision 4 Dec 2026):** organizations and their first owner are
+    created by `fleetops.provision_organization`, executable only by the `fleetops_operator` role, through
+    `scripts/provision-organization.sh`. Reusable for each new carrier until self-service onboarding
+    exists. There is no public endpoint. Procedure: `docs/engineering/operations/provisioning.md`.
 13. **Accounts are never linked by matching email.** Only issuer + subject identifies a person; an
     invitation links a new identity, and only after Auth0 confirms the email is verified.
 

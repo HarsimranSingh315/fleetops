@@ -31,6 +31,8 @@ _Update this file at the end of every session that changes something. Keep it sh
 - FND-07 review (#50): read-only role can't log in until reporting is designed (#55); 14 role tests.
 - Founder decisions (#49): CR-24 to CR-27, ADR-017 (Proposed), AGENTS.md gates (synthetic data only;
   no provider integration code before INT-01 and INT-02).
+- ID-1 (#60, #61): API token validation, identity mapping, untrusted organization header, membership
+  re-check per transaction, deny by default. Conditionally accepted by independent review (findings on #17, #18, #62).
 - F-03 identity (#58, #59): Auth0 decision, ADR-0005, identity plan approved with conditions, CR-28 approved.
 - FND-08 (#12, #56): organizations, users, memberships and roles; RLS enabled and forced; composite keys;
   catalog guards for future tables. FND-09 (#13, #57): tenant set per transaction from a verified
@@ -42,15 +44,18 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## In progress (waiting for founder review)
 
-- ID-1 (#60) — API token validation, identity mapping, untrusted organization header, membership re-check per transaction, deny by default; this pull request. **ID-2 waits for founder review of this PR.**
+- #63 — operator-only carrier provisioning (`provision_organization`, `fleetops_operator`); this pull request.
+- ID-2 (web sign-in, server-side sessions) — next, on its own issue and branch, after this.
 
 ## Next 3 tasks
 
-1. Founder review of ID-1 (#60). Then ID-2 (web sign-in), which needs the Auth0 dev tenant.
+1. ID-2: web sign-in with a server-side PostgreSQL session store (founder-approved design, 4 Dec 2026).
 2. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 3. Founder: create the Auth0 dev tenant (identity plan, section 6); needed for ID-2, not for ID-1.
 
 ## Handover / known issues
+
+- **4 Dec 2026, main CI run 47297814538:** the backend job failed once because Maven Central answered "not found" for `spring-boot-starter-parent:4.2.0` while other jobs in the same run downloaded it. Re-run passed (8/8, 71 tests). Cause: transient repository/CDN miss on a job with an empty Maven cache. If it repeats, re-run the job first; Spring Boot is not downgraded for it.
 
 - The repo is on the free plan: `main` is not technically protected. Follow AGENTS.md §4.
 - The cloud workspace cannot reach Maven Central; Java builds are verified in GitHub Actions.

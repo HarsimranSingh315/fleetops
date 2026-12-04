@@ -120,11 +120,12 @@ The API checks Auth0 access tokens (ADR-0005). Until your Auth0 development tena
 New `.env` lines come from `.env.example` (copy the three `FLEETOPS_AUTH_*`/`FLEETOPS_ENVIRONMENT` lines
 into your `.env`).
 
-The first organization and owner of an environment are created by the operator script (no web page
-does this; synthetic data only until written authorization):
+Carriers (organizations) and their first owner are created by the operator script (no web page does
+this; synthetic data only until written authorization). Full procedure:
+`docs/engineering/operations/provisioning.md`.
 
 ```
-bash scripts/bootstrap-organization.sh demo-carrier "Demo Carrier" you@example.com "Your Name" https://YOUR-TENANT/ "auth0|YOUR-USER-ID"
+bash scripts/provision-organization.sh demo-carrier "Demo Carrier" https://YOUR-TENANT/ "auth0|YOUR-USER-ID" you@example.com "Your Name"
 ```
 
 **If something goes wrong:** run `make doctor` first. The status page also says which part is down

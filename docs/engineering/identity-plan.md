@@ -282,10 +282,11 @@ with ID-5.
 ### 10.3 Identity mapping and the first account
 
 - Only issuer + subject identifies a person. Accounts are **never** linked by matching email.
-- The first organization and owner of an environment are created by an operator script run with the
-  database administrator credentials (like `roles.sql`): it takes organization name and slug, owner name
-  and email, and the owner's Auth0 issuer and subject (copied from the Auth0 dashboard), refuses to run if
-  that organization or identity exists, and writes one audit note. **No public bootstrap endpoint.**
+- Carriers and their first owner are created by the operator-only `provision_organization` function
+  (#63; founder decision after the ID-1 review): reusable for each new carrier, atomic, duplicate slugs and
+  conflicting identities rejected, an existing identity can own another organization (matched by issuer +
+  subject, never email), every outcome recorded. **No public endpoint.** See
+  `docs/engineering/operations/provisioning.md`.
 - External-identity RLS and the transaction-local identity settings get the same pool-leak test as FND-09.
 
 ### 10.4 Invitations (ID-3; verify the Auth0 mechanism first)

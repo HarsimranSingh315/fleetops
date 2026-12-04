@@ -33,7 +33,7 @@ import ca.fleetops.testsupport.PostgresIntegrationTest;
 /**
  * ID-1 (#60): membership is re-checked inside every business transaction, so a concurrent revocation
  * can't slip through (CR-28); nested calls can't change person or organization; identity lookups never
- * leak across pooled connections (SEC-02); the bootstrap function is operator-only. Same two-connection
+ * leak across pooled connections (SEC-02). Provisioning is tested in {@code ProvisioningTest}. Same two-connection
  * pool as {@link TenantContextTest}. Synthetic data only.
  */
 @SpringBootTest(properties = "spring.datasource.hikari.maximum-pool-size=2")
@@ -154,25 +154,6 @@ class MembershipRecheckTest extends PostgresIntegrationTest {
         // Outside a lookup, no identity row is visible at all.
         Long visible = transactions.execute(s -> jdbc.queryForObject("SELECT count(*) FROM fleetops.external_identity", Long.class));
         assertThat(visible).isZero();
-    }
-
-    @Test
-    void CR28_bootstrapFunctionIsOperatorOnly() throws SQLException {
-        String slug = "boot-" + UUID.randomUUID().toString().substring(0, 8);
-        String args = "('" + slug + "', 'Synthetic Carrier', '" + slug + "@example.test', 'Owner', '" + ISSUER + "', 'auth0|" + slug + "')";
-        try (Connection app = connectAs(APP, APP_PASSWORD); Statement s = app.createStatement()) {
-            SQLException refused = assertThrows(SQLException.class, () -> s.execute("SELECT fleetops.bootstrap_organization" + args));
-            assertThat(refused.getSQLState()).isEqualTo("42501");
-        }
-        try (Connection admin = connectAsAdministrator(); Statement s = admin.createStatement()) {
-            s.execute("SELECT fleetops.bootstrap_organization" + args);
-            SQLException duplicate = assertThrows(SQLException.class, () -> s.execute("SELECT fleetops.bootstrap_organization" + args));
-            assertThat(duplicate.getSQLState()).isEqualTo("23505");
-        }
-        UserId owner = identities.activeUser(new ExternalIdentity(ISSUER, "auth0|" + slug)).orElseThrow();
-        List<String> roles = gate.asPerson(owner, () -> transactions.execute(s ->
-                jdbc.queryForList("SELECT role FROM fleetops.membership_role", String.class)));
-        assertThat(roles).containsExactly("owner");
     }
 
     // ---- helpers ------------------------------------------------------------------------------

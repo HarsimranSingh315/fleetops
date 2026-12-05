@@ -6,12 +6,14 @@ import "server-only";
  * organization goes in the organization header, which the API treats as untrusted and re-checks (CR-28).
  */
 import { apiBaseUrl } from "./api";
+import { kindForStatus } from "./api-status.ts";
 import { accessTokenFor, fleetopsOf, getAuth } from "./auth";
 
 export class NotSignedIn extends Error {}
 
 export type ApiResult<T> =
   | { kind: "ok"; data: T }
+  | { kind: "refused" }
   | { kind: "no-access" }
   | { kind: "not-found" }
   | { kind: "unavailable" };
@@ -39,13 +41,10 @@ export async function callApi<T>(path: string, options: { organizationId?: strin
   }
   try {
     const response = await fetch(`${apiBaseUrl()}${path}`, { headers, cache: "no-store", signal: AbortSignal.timeout(5000) });
-    if (response.status === 401) throw new NotSignedIn();
-    if (response.status === 403) return { kind: "no-access" };
-    if (response.status === 404) return { kind: "not-found" };
-    if (!response.ok) return { kind: "unavailable" };
+    const kind = kindForStatus(response.status);
+    if (kind !== "ok") return { kind };
     return { kind: "ok", data: (await response.json()) as T };
-  } catch (error) {
-    if (error instanceof NotSignedIn) throw error;
+  } catch {
     return { kind: "unavailable" };
   }
 }

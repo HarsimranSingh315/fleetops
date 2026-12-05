@@ -137,3 +137,15 @@ describe("Merging concurrent session writes (ADR-0018)", () => {
     assert.equal(mergeSessions(stored, forged).internal.createdAt, 100);
   });
 });
+
+describe("What an API answer means for the website", () => {
+  it("PLT03_refusedTokenIsShownNotLoopedBackToSignIn", async () => {
+    const { kindForStatus } = await import("../src/lib/api-status.ts");
+    assert.equal(kindForStatus(200), "ok");
+    assert.equal(kindForStatus(401), "refused");
+    assert.equal(kindForStatus(403), "no-access");
+    assert.equal(kindForStatus(404), "not-found");
+    assert.equal(kindForStatus(500), "unavailable");
+    assert.equal(kindForStatus(503), "unavailable");
+  });
+});

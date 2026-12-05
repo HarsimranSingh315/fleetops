@@ -44,11 +44,11 @@ api: require-env ## Run the API on http://localhost:8080 with hot reload (needs 
 
 web: require-env ## Run the web app on http://localhost:3000 (needs make api)
 	@(exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null || echo "Note: the API isn't running yet, so the status page will say 'Down'. Start it with make api in another tab."
-	$(LOAD_ENV) cd apps/web && { [ -d node_modules ] || npm ci; } && npm run dev
+	$(LOAD_ENV) cd apps/web && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; } && npm run dev
 
 test: ## Run backend tests (Testcontainers) and web lint, types and build
 	cd services/api && ./mvnw -B -ntp verify
-	cd apps/web && { [ -d node_modules ] || npm ci; } && npm run lint && npm run typecheck && npm test && npm run build
+	cd apps/web && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; } && npm run lint && npm run typecheck && npm test && npm run build
 
 check: test ## Everything CI checks that can run locally (tests + traceability)
 	python3 -m unittest discover -s scripts

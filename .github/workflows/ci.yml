@@ -199,9 +199,11 @@ jobs:
           EXPECT_API_UP: "1"
           E2E_SIGN_IN: "1"
         run: npm run test:e2e
-      - name: Show the test sign-in server log (test-only, synthetic data)
+      - name: Show the test sign-in server log and API warnings (test-only, synthetic data)
         if: failure()
-        run: tail -n 80 oidc.log || true
+        run: |
+          tail -n 80 oidc.log || true
+          grep -E " (WARN|ERROR) " services/api/api.log | tail -n 40 || true
       - name: Keep reports and logs
         if: always()
         uses: actions/upload-artifact@v7

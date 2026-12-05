@@ -10,11 +10,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import ca.fleetops.platform.membership.application.LoginSetup;
 import ca.fleetops.platform.membership.application.MembershipProblem;
@@ -28,6 +31,7 @@ import ca.fleetops.platform.membership.application.MembershipProblem;
 final class Auth0LoginSetup implements LoginSetup {
 
     static final int LINK_LIFETIME_SECONDS = 3600;
+    private static final Logger LOG = LoggerFactory.getLogger(Auth0LoginSetup.class);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final IdentityAdminProperties settings;
@@ -61,6 +65,9 @@ final class Auth0LoginSetup implements LoginSetup {
             }
             return Optional.of(ticket(userId));
         } catch (RestClientException | ClassCastException | NullPointerException e) {
+            // Only the kind of failure and the HTTP status: never the token, the link, the secret or the email.
+            LOG.warn("Auth0 login set-up failed: {}{}", e.getClass().getSimpleName(),
+                    e instanceof RestClientResponseException r ? " (HTTP " + r.getStatusCode().value() + ")" : "");
             throw new MembershipProblem(MembershipProblem.Kind.LOGIN_SETUP_UNAVAILABLE);
         }
     }

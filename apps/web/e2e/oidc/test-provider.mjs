@@ -138,6 +138,7 @@ function subjectOf(req) {
 }
 
 async function management(req, res, url) {
+  res.on("finish", () => console.log(`[test-oidc] management ${req.method} ${url.pathname} -> ${res.statusCode}`));
   if (req.method === "POST" && url.pathname === "/oauth/token") {
     const body = JSON.parse((await readBody(req)) || "{}");
     if (body.grant_type !== "client_credentials" || body.client_id !== MGMT_CLIENT_ID || body.client_secret !== MGMT_CLIENT_SECRET) {

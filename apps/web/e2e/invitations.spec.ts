@@ -97,6 +97,9 @@ test("PLT04_newPersonIsInvitedSetsUpALoginAndJoins", async ({ browser, request }
 
   // "Set up my login": only now is the login and its one-time set-password link created.
   await invitee.getByRole("button", { name: "Set up my login" }).click();
+  await invitee.waitForLoadState();
+  const problem = await invitee.getByTestId("invitation-problem").textContent({ timeout: 2000 }).catch(() => null);
+  expect(problem, `set-up refused at ${invitee.url()}`).toBeNull();
   await expect.poll(() => new URL(invitee.url()).hostname).toBe(SIGN_IN_HOST);
   await invitee.getByLabel("New password").fill("synthetic-test-only");
   await invitee.getByRole("button", { name: "Reset password" }).click();

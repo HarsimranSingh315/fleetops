@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -22,6 +24,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
 /**
@@ -39,6 +42,7 @@ public final class TestIssuer {
     private final RSAKey otherKey;
     private final HttpServer server;
     private final AtomicBoolean down = new AtomicBoolean();
+    private final Map<String, String> userInfo = new ConcurrentHashMap<>();
 
     public TestIssuer() {
         try {
@@ -61,7 +65,48 @@ public final class TestIssuer {
             }
             exchange.close();
         });
+        // OpenID Connect userinfo (ID-3a): answers for the subject of the presented access token, like Auth0.
+        server.createContext("/userinfo", exchange -> {
+            String json = userInfoFor(exchange);
+            if (json == null) {
+                exchange.sendResponseHeaders(401, -1);
+            } else {
+                byte[] body = json.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(body);
+                }
+            }
+            exchange.close();
+        });
         server.start();
+    }
+
+    public String userInfoUri() {
+        return "http://127.0.0.1:" + server.getAddress().getPort() + "/userinfo";
+    }
+
+    /** What {@code /userinfo} returns for {@code subject}: its email and whether it is verified. Synthetic. */
+    public void setUserInfo(String subject, String email, boolean verified) {
+        userInfo.put(subject, "{\"sub\":\"" + subject + "\",\"email\":\"" + email + "\",\"email_verified\":" + verified
+                + ",\"name\":\"Synthetic Invitee\"}");
+    }
+
+    private String userInfoFor(HttpExchange exchange) {
+        String header = exchange.getRequestHeaders().getFirst("Authorization");
+        if (header == null || !header.startsWith("Bearer ")) {
+            return null;
+        }
+        try {
+            SignedJWT jwt = SignedJWT.parse(header.substring(7));
+            if (!jwt.verify(new com.nimbusds.jose.crypto.RSASSAVerifier(key.toRSAPublicKey()))) {
+                return null;
+            }
+            return userInfo.get(jwt.getJWTClaimsSet().getSubject());
+        } catch (java.text.ParseException | JOSEException e) {
+            return null;
+        }
     }
 
     public String jwkSetUri() {

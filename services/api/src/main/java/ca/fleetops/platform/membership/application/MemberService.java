@@ -1,0 +1,150 @@
+package ca.fleetops.platform.membership.application;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Members of the selected organization (ID-3a, PLT-04).
+ * <ul>
+ *   <li>Only owners and admins list members, change roles and remove members. Anyone may leave.</li>
+ *   <li>Nobody changes their own roles. An admin can't give or take away the owner role, or remove an
+ *       owner.</li>
+ *   <li>The last active owner can't be removed, demoted or leave (enforced by the database trigger
+ *       {@code fleetops.keep_an_owner}, which also holds when two owners act at the same time).</li>
+ *   <li>A removed member loses access on their next request (CR-28); their roles are kept for history.</li>
+ *   <li>The {@code driver} role is not managed here (CR-25) and is left untouched by role changes.</li>
+ * </ul>
+ */
+@Service
+public class MemberService {
+
+    public record MemberView(UUID membershipId, UUID userId, String displayName, String email, List<String> roles,
+            boolean you) {
+    }
+
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate transactions;
+
+    public MemberService(JdbcTemplate jdbc, TransactionTemplate transactions) {
+        this.jdbc = jdbc;
+        this.transactions = transactions;
+    }
+
+    public List<MemberView> list() {
+        Caller.organization();
+        return transactions.execute(status -> {
+            Caller caller = Caller.load(jdbc);
+            if (!Roles.managesPeople(caller.roles())) {
+                throw new MembershipProblem(MembershipProblem.Kind.NOT_ALLOWED);
+            }
+            return jdbc.query("""
+                    SELECT m.id, u.id, u.display_name, u.email,
+                           coalesce(array_agg(r.role ORDER BY r.role) FILTER (WHERE r.role IS NOT NULL), '{}')
+                    FROM fleetops.membership m
+                    JOIN fleetops.user_account u ON u.id = m.user_id
+                    LEFT JOIN fleetops.membership_role r ON r.organization_id = m.organization_id AND r.membership_id = m.id
+                    WHERE m.status = 'active'
+                    GROUP BY m.id, u.id, u.display_name, u.email
+                    ORDER BY u.display_name, u.email
+                    LIMIT 500""",
+                    (rs, n) -> new MemberView(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                            rs.getString(3), rs.getString(4), Caller.strings(rs.getArray(5)),
+                            rs.getObject(2, UUID.class).equals(caller.userId())));
+        });
+    }
+
+    /** Replaces the member's grantable roles with {@code requested}. */
+    public List<String> changeRoles(UUID membershipId, List<String> requested) {
+        Caller.organization();
+        List<String> roles = Roles.checked(requested);
+        return Caller.retryingDeadlocks(() -> lastOwnerChecked(() -> transactions.execute(status -> {
+            Caller caller = Caller.load(jdbc);
+            Target target = target(membershipId);
+            if (target.userId().equals(caller.userId())) {
+                throw new MembershipProblem(MembershipProblem.Kind.OWN_ROLES);
+            }
+            List<String> removed = new ArrayList<>(target.roles());
+            removed.retainAll(Roles.GRANTABLE);
+            removed.removeAll(roles);
+            List<String> added = new ArrayList<>(roles);
+            added.removeAll(target.roles());
+            List<String> touched = new ArrayList<>(removed);
+            touched.addAll(added);
+            if (!Roles.managesPeople(caller.roles())) {
+                throw new MembershipProblem(MembershipProblem.Kind.NOT_ALLOWED);
+            }
+            Roles.requireMayGrant(caller.roles(), touched);
+            for (String role : removed) {
+                jdbc.update("DELETE FROM fleetops.membership_role WHERE organization_id = ? AND membership_id = ? AND role = ?",
+                        caller.organizationId(), membershipId, role);
+            }
+            for (String role : added) {
+                jdbc.update("INSERT INTO fleetops.membership_role (organization_id, membership_id, role) VALUES (?, ?, ?)",
+                        caller.organizationId(), membershipId, role);
+            }
+            jdbc.update("UPDATE fleetops.membership SET updated_at = now(), version = version + 1 WHERE id = ?",
+                    membershipId);
+            return roles(membershipId);
+        })));
+    }
+
+    /** Removes a member, or lets the caller leave. */
+    public void remove(UUID membershipId) {
+        Caller.organization();
+        Caller.retryingDeadlocks(() -> lastOwnerChecked(() -> transactions.execute(status -> {
+            Caller caller = Caller.load(jdbc);
+            Target target = target(membershipId);
+            boolean leaving = target.userId().equals(caller.userId());
+            if (!leaving) {
+                if (!Roles.managesPeople(caller.roles())
+                        || (target.roles().contains(Roles.OWNER) && !caller.roles().contains(Roles.OWNER))) {
+                    throw new MembershipProblem(MembershipProblem.Kind.NOT_ALLOWED);
+                }
+            }
+            jdbc.update("""
+                    UPDATE fleetops.membership SET status = 'removed', updated_at = now(), version = version + 1
+                    WHERE id = ? AND status = 'active'""", membershipId);
+            return null;
+        })));
+    }
+
+    private record Target(UUID userId, List<String> roles) {
+    }
+
+    /** An active membership of the selected organization (row-level security hides every other one). */
+    private Target target(UUID membershipId) {
+        List<Target> found = jdbc.query("""
+                SELECT m.user_id, coalesce(array_agg(r.role) FILTER (WHERE r.role IS NOT NULL), '{}')
+                FROM fleetops.membership m
+                LEFT JOIN fleetops.membership_role r ON r.organization_id = m.organization_id AND r.membership_id = m.id
+                WHERE m.id = ? AND m.status = 'active'
+                GROUP BY m.user_id""",
+                (rs, n) -> new Target(rs.getObject(1, UUID.class), Caller.strings(rs.getArray(2))), membershipId);
+        if (found.isEmpty()) {
+            throw new MembershipProblem(MembershipProblem.Kind.NOT_FOUND);
+        }
+        return found.get(0);
+    }
+
+    private List<String> roles(UUID membershipId) {
+        return jdbc.queryForList(
+                "SELECT role FROM fleetops.membership_role WHERE membership_id = ? ORDER BY role", String.class, membershipId);
+    }
+
+    private static <T> T lastOwnerChecked(java.util.function.Supplier<T> work) {
+        try {
+            return work.get();
+        } catch (DataAccessException e) {
+            if (Caller.LAST_OWNER_STATE.equals(Caller.sqlState(e))) {
+                throw new MembershipProblem(MembershipProblem.Kind.LAST_OWNER);
+            }
+            throw e;
+        }
+    }
+}

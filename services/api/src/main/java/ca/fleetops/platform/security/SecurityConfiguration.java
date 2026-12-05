@@ -33,8 +33,11 @@ import ca.fleetops.platform.tenancy.application.MembershipGate;
 
 /**
  * The API as an OAuth 2.0 resource server (ADR-0005, ID-1). Deny by default: only health/info are
- * public and only {@code GET /api/v1/me} is open to any signed-in person. Every later business route is
- * added here with its role rule and negative tests (SEC-07, ID-4).
+ * public; {@code GET /api/v1/me} and accepting an invitation are open to any signed-in person. Every later
+ * business route is added here with its role rule and negative tests (SEC-07, ID-4). The invitation and
+ * membership routes (ID-3a) need a signed-in person here; their owner/admin rules depend on the person's
+ * roles in the selected organization, so {@code MemberService} and {@code InvitationService} check them
+ * inside the same transaction as the change.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(SecurityProperties.class)
@@ -74,6 +77,13 @@ public class SecurityConfiguration {
             .authorizeHttpRequests(routes -> routes
                 .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/me").authenticated()
+                .requestMatchers(HttpMethod.POST, TenantRequestFilter.ACCEPT_INVITATION).authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/v1/invitations").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/v1/invitations").authenticated()
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/invitations/*").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/v1/memberships").authenticated()
+                .requestMatchers(HttpMethod.PATCH, "/api/v1/memberships/*/roles").authenticated()
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/memberships/*").authenticated()
                 .anyRequest().denyAll())
             .oauth2ResourceServer(resource -> resource
                 .jwt(jwt -> jwt.decoder(jwtDecoder))

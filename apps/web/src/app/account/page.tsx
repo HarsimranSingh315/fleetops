@@ -59,6 +59,14 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           You&apos;re signed in, but you don&apos;t have a FleetOps account yet. Ask your company&apos;s administrator for an
           invitation.
         </p>
+      ) : result.kind === "refused" ? (
+        <div className="mt-4 max-w-prose" role="alert" data-testid="sign-in-refused">
+          <p>FleetOps couldn&apos;t confirm your sign-in, so your account can&apos;t be shown.</p>
+          <p className="mt-2">
+            Check that your computer&apos;s date and time are set automatically, then sign out and sign in again. If it
+            keeps happening, tell your FleetOps administrator.
+          </p>
+        </div>
       ) : result.kind !== "ok" ? (
         <p className="mt-4 max-w-prose" role="status">
           FleetOps can&apos;t load your account right now. Try again in a minute.

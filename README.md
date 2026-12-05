@@ -134,9 +134,28 @@ database role and keys. Copy the new lines from `.env.example` into your `.env` 
 `make up` again so the `fleetops_web` role gets its password, `make api` so the session table is created,
 then `make web` (restart it if it was running) so the website reads the new values.
 Make each key with `openssl rand -hex 32`; `AUTH0_SECRET` and `WEB_SESSION_ENCRYPTION_KEY` must differ.
-In Auth0, the application needs Allowed Callback URL `http://localhost:3000/auth/callback`, Allowed Logout
-URL `http://localhost:3000`, and the Refresh Token grant; the API needs "Allow Offline Access". Use Chrome
-or Firefox locally (the session cookie is `Secure`, which they allow on `http://localhost`).
+`make web` and `make test` reinstall the website's packages by themselves when `package-lock.json` changed
+(for example after `git pull`).
+
+Auth0 settings for the dev tenant:
+
+- **Application** (Regular Web Application): Allowed Callback URL `http://localhost:3000/auth/callback`,
+  Allowed Logout URL `http://localhost:3000`, grant types Authorization Code and Refresh Token.
+- **API** (Applications → APIs → Settings): Identifier = `AUTH0_AUDIENCE` = `FLEETOPS_AUTH_AUDIENCE`;
+  JWT Profile **RFC 9068** (the API refuses Auth0's own format); signing **RS256**; JSON Web Encryption off;
+  token lifetime **900** s; RBAC off (roles live in FleetOps); Allow Skipping User Consent on; **Allow Offline
+  Access** on; Application Access Policy: User-delegated **Per-app authorization**, with the website
+  application authorized on the Application Access tab; Client Access **No apps allowed**.
+- `FLEETOPS_AUTH_ISSUER` is `https://<AUTH0_DOMAIN>/`, with the slash at the end.
+
+Use Chrome or Firefox locally (the session cookie is `Secure`, which they allow on `http://localhost`).
+
+**Sign-in troubleshooting.** The Auth0 error page says little; **Auth0 → Monitoring → Logs** gives the
+reason. "Client ... is not authorized to access resource server": authorize the application on the API's
+Application Access tab. Signed in but the account page says "FleetOps couldn't confirm your sign-in": the
+API refused the token; check the JWT Profile (RFC 9068), the issuer and audience lines, and that your
+computer's clock is set automatically (a clock an hour off makes every new 15-minute token look expired).
+Restart `make api` after changing `.env`.
 
 **If something goes wrong:** run `make doctor` first. The status page also says which part is down
 and what to start. Port 5432 already in use usually means another PostgreSQL is running on your Mac

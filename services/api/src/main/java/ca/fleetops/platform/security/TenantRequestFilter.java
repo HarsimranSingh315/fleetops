@@ -34,10 +34,15 @@ import ca.fleetops.platform.tenancy.domain.UserId;
  * </ul>
  * Requests without a token pass through untouched; the authorization rules then refuse them unless the
  * route is public.
+ *
+ * <p>One exception (ID-3a): {@code POST} {@value #ACCEPT_INVITATION} also runs for a valid identity that has
+ * no active FleetOps account yet, because that is how an invited person gets one. It runs with no person
+ * and no organization set, so it can read nothing; only {@code fleetops.accept_invitation} acts.
  */
 final class TenantRequestFilter extends OncePerRequestFilter {
 
     static final String ORGANIZATION_HEADER = "FleetOps-Organization";
+    static final String ACCEPT_INVITATION = "/api/v1/invitations/accept";
 
     private final IdentityResolver identities;
     private final MembershipGate gate;
@@ -58,6 +63,10 @@ final class TenantRequestFilter extends OncePerRequestFilter {
         Jwt jwt = token.getToken();
         Optional<UserId> user = identities.activeUser(new ExternalIdentity(String.valueOf(jwt.getIssuer()), jwt.getSubject()));
         if (user.isEmpty()) {
+            if ("POST".equals(request.getMethod()) && ACCEPT_INVITATION.equals(request.getRequestURI())) {
+                chain.doFilter(request, response);
+                return;
+            }
             ProblemResponses.forbidden(response);
             return;
         }

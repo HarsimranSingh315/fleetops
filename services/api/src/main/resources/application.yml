@@ -34,6 +34,23 @@ fleetops:
     issuer: ${FLEETOPS_AUTH_ISSUER:}
     audience: ${FLEETOPS_AUTH_AUDIENCE:}
     jwk-set-uri: ${FLEETOPS_AUTH_JWK_SET_URI:}
+  # ID-3 invitations. Blank mail host = invitations can't be sent (answered 503, nothing saved).
+  invitations:
+    web-base-url: ${APP_BASE_URL:http://localhost:3000}
+    mail-host: ${FLEETOPS_MAIL_HOST:}
+    mail-port: ${FLEETOPS_MAIL_PORT:1025}
+    mail-from: ${FLEETOPS_MAIL_FROM:FleetOps <no-reply@fleetops.local>}
+    userinfo-uri: ${FLEETOPS_INVITATIONS_USERINFO_URI:}
+  # ID-3b: creating an invited person's Auth0 login (machine-to-machine app with only read:users,
+  # create:users, create:user_tickets). Blank client id = not configured: people sign in with an
+  # existing login instead. management-url is only for tests; staging and production use https://<domain>.
+  identity-admin:
+    domain: ${AUTH0_DOMAIN:}
+    management-url: ${FLEETOPS_AUTH0_MGMT_URL:}
+    client-id: ${FLEETOPS_AUTH0_MGMT_CLIENT_ID:}
+    client-secret: ${FLEETOPS_AUTH0_MGMT_CLIENT_SECRET:}
+    web-client-id: ${AUTH0_CLIENT_ID:}
+    connection: Username-Password-Authentication
 
 server:
   port: ${FLEETOPS_API_PORT:8080}
@@ -46,6 +63,9 @@ management:
     web:
       exposure:
         include: health,info
+  health:
+    mail:
+      enabled: false   # the API stays healthy without a mail server; failed sends answer 503 instead
   endpoint:
     health:
       probes:

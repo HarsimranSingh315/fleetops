@@ -37,6 +37,8 @@ class MembershipProblemAdvice {
                     "Invitations can't be sent right now.");
             case IDENTITY_UNAVAILABLE -> problem(HttpStatus.SERVICE_UNAVAILABLE, "identity-unavailable",
                     "Your email address can't be checked right now. Try again in a minute.");
+            case LOGIN_SETUP_UNAVAILABLE -> problem(HttpStatus.SERVICE_UNAVAILABLE, "login-setup-unavailable",
+                    "A login can't be set up right now. If you already have a FleetOps login, sign in instead.");
         };
     }
 

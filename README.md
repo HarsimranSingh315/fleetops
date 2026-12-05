@@ -150,6 +150,13 @@ Auth0 settings for the dev tenant:
 
 Use Chrome or Firefox locally (the session cookie is `Secure`, which they allow on `http://localhost`).
 
+**Invitations (ID-3).** Owners and admins invite people from the Account page (select the organization
+first). Locally the email goes to Mailpit: open `http://localhost:8025`. The email's link opens
+`/invitations/accept`; a person without a login clicks "Set up my login", chooses a password on Auth0's page,
+comes back and signs in, then accepts. "Set up my login" needs the machine-to-machine app in `.env`
+(`FLEETOPS_AUTH0_MGMT_CLIENT_ID` and `_SECRET`; issue #17, step 0). The invitation link works once and
+expires in 7 days; the set-password link expires in 1 hour. Restart `make api` after changing `.env`.
+
 **Sign-in troubleshooting.** The Auth0 error page says little; **Auth0 → Monitoring → Logs** gives the
 reason. "Client ... is not authorized to access resource server": authorize the application on the API's
 Application Access tab. Signed in but the account page says "FleetOps couldn't confirm your sign-in": the

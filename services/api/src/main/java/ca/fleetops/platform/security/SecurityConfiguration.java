@@ -78,6 +78,8 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/me").authenticated()
                 .requestMatchers(HttpMethod.POST, TenantRequestFilter.ACCEPT_INVITATION).authenticated()
+                // ID-3b: only the holder of a valid invitation token gets anything from these two.
+                .requestMatchers(HttpMethod.POST, "/api/v1/invitations/lookup", "/api/v1/invitations/login-setup").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/invitations").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/invitations").authenticated()
                 .requestMatchers(HttpMethod.DELETE, "/api/v1/invitations/*").authenticated()

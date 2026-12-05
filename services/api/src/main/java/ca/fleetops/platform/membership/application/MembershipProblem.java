@@ -30,7 +30,9 @@ public final class MembershipProblem extends RuntimeException {
         /** The invitation can't be sent right now (email delivery not set up or failing). */
         DELIVERY_UNAVAILABLE,
         /** The identity provider couldn't be asked about the person's email right now. */
-        IDENTITY_UNAVAILABLE
+        IDENTITY_UNAVAILABLE,
+        /** A login can't be created right now (not configured or the identity provider failed). */
+        LOGIN_SETUP_UNAVAILABLE
     }
 
     private final Kind kind;

@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // ID-3b: the accept page never sends its address (or anything else) to another site.
+  async headers() {
+    return [{ source: "/invitations/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] }];
+  },
   reactStrictMode: true,
   // The project's rules for AI tools live in the root AGENTS.md; don't let Next.js write its own.
   agentRules: false,

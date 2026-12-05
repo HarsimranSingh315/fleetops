@@ -31,19 +31,63 @@ public class InvitationService {
             Instant expiresAt, String invitedBy) {
     }
 
+    /** What the holder of a token may see about an open invitation (ID-3b). */
+    public record OpenInvitation(String organizationName, String email, Instant expiresAt) {
+    }
+
+    /**
+     * How the invited person continues: {@code set-password} with a one-time link (valid 1 hour), or
+     * {@code existing-login} when that email already has a login (sign in instead).
+     */
+    public record LoginSetupResult(String next, String setPasswordUrl) {
+    }
+
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+$");
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
     private final InvitationDelivery delivery;
     private final VerifiedEmailLookup emails;
+    private final LoginSetup logins;
 
     public InvitationService(JdbcTemplate jdbc, TransactionTemplate transactions, InvitationDelivery delivery,
-            VerifiedEmailLookup emails) {
+            VerifiedEmailLookup emails, LoginSetup logins) {
         this.jdbc = jdbc;
         this.transactions = transactions;
         this.delivery = delivery;
         this.emails = emails;
+        this.logins = logins;
+    }
+
+    /**
+     * The open invitation for {@code token}, for the accept page. Needs no sign-in: holding the token is
+     * what entitles someone to see it. Unknown, used, revoked and expired tokens all get
+     * {@code INVITATION_NOT_VALID}.
+     */
+    public OpenInvitation open(String token) {
+        if (!InvitationTokens.looksValid(token)) {
+            throw new MembershipProblem(MembershipProblem.Kind.INVITATION_NOT_VALID);
+        }
+        String hash = InvitationTokens.hash(token);
+        List<OpenInvitation> found = transactions.execute(status -> jdbc.query(
+                "SELECT organization_name, email, expires_at FROM fleetops.open_invitation(?)",
+                (rs, n) -> new OpenInvitation(rs.getString(1), rs.getString(2), rs.getTimestamp(3).toInstant()), hash));
+        if (found == null || found.isEmpty()) {
+            throw new MembershipProblem(MembershipProblem.Kind.INVITATION_NOT_VALID);
+        }
+        return found.get(0);
+    }
+
+    /**
+     * "Set up my login" on the accept page (ID-3b). Creates the invited email's login if it has none, and
+     * returns a one-time link to set a password. The link is created only now, on the person's click, so
+     * an email scanner opening the invitation link can't use it up (#17, step 0).
+     */
+    public LoginSetupResult setUpLogin(String token) {
+        OpenInvitation invitation = open(token);
+        return logins.setPasswordLink(invitation.email())
+                .map(url -> new LoginSetupResult("set-password", url))
+                .orElseGet(() -> new LoginSetupResult("existing-login", null));
     }
 
     /** Invites {@code email} into the selected organization. The invitation is saved only if it was sent. */

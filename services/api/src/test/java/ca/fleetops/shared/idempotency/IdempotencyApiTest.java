@@ -213,8 +213,9 @@ class IdempotencyApiTest extends PostgresIntegrationTest {
     @Test
     void CR14_aMissingOrMalformedKeyIs400ForSomeoneAllowed() throws SQLException {
         String email = email();
-        for (String key : new String[] { null, "", "not-a-key", "6ba7b810-9dad-11d1-80b4-00c04fd430c8" /* v1 */,
-                UUID.randomUUID().toString().replace("-", "") }) {
+        String random = UUID.randomUUID().toString();
+        String versionOne = random.substring(0, 14) + "1" + random.substring(15); // a valid UUID, but not v4
+        for (String key : new String[] { null, "", "not-a-key", versionOne, random.replace("-", "") }) {
             invite(owner, org, key, email, "dispatcher")
                     .then().statusCode(400).body("code", equalTo("IDEMPOTENCY_KEY_REQUIRED"));
         }
@@ -239,10 +240,12 @@ class IdempotencyApiTest extends PostgresIntegrationTest {
         String secondOwner = "auth0|owner2-" + shortId();
         UUID secondOwnerMembership = member(org, person(secondOwner), "owner");
         invite(secondOwner, org, key, email, "owner").then().statusCode(201);
-        // That person is now only an admin: still allowed to invite, but no longer to grant owner.
-        admin("DELETE FROM fleetops.membership_role WHERE membership_id = ? AND role = 'owner'", secondOwnerMembership);
-        admin("INSERT INTO fleetops.membership_role (organization_id, membership_id, role) VALUES (?, ?, 'admin')", org,
-                secondOwnerMembership);
+        // That person is now only an admin: still allowed to invite, but no longer to grant owner. (Done in
+        // the organization, so the keep-an-owner rule sees the other owner.)
+        inOrganization(org,
+                "INSERT INTO fleetops.membership_role (organization_id, membership_id, role) VALUES ('" + org + "', '"
+                        + secondOwnerMembership + "', 'admin')",
+                "DELETE FROM fleetops.membership_role WHERE membership_id = '" + secondOwnerMembership + "' AND role = 'owner'");
 
         invite(secondOwner, org, key, email, "owner").then().statusCode(403).body("code", equalTo("not-allowed"));
         assertThat(invitations(email)).isEqualTo(1);
@@ -384,6 +387,16 @@ class IdempotencyApiTest extends PostgresIntegrationTest {
         admin("INSERT INTO fleetops.membership (id, organization_id, user_id) VALUES (?, ?, ?)", id, org, user);
         admin("INSERT INTO fleetops.membership_role (organization_id, membership_id, role) VALUES (?, ?, ?)", org, id, role);
         return id;
+    }
+
+    /** Runs statements as the administrator with the organization selected, as the database rules expect. */
+    private static void inOrganization(UUID organization, String... statements) throws SQLException {
+        try (Connection c = connectAsAdministrator(); Statement s = c.createStatement()) {
+            s.execute("SELECT set_config('app.org_id', '" + organization + "', false)");
+            for (String sql : statements) {
+                s.execute(sql);
+            }
+        }
     }
 
     private static void admin(String sql, Object... params) throws SQLException {

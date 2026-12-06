@@ -11,6 +11,8 @@
 //   refreshes and rotates the refresh token: the tests then catch any stale or concurrent refresh.
 // - Refresh tokens rotate on every use; reusing an old one fails and revokes the whole grant (like Auth0
 //   reuse detection). Revocation endpoint enabled (sign-out revokes refresh tokens).
+// - Fake Auth0 user management on the HTTP port (/oauth/token, /api/v2/...), the set-password page on
+//   HTTPS (/__test/set-password) and /__test/userinfo for the API's email check (ID-3b).
 // - GET /__test/events on the HTTP port only: counts of token events, so tests can prove that no stale
 //   refresh token was reused and that sign-out revoked tokens.
 // - Sign-in page: oidc-provider's development login form; the "login" typed in becomes the subject.
@@ -104,17 +106,117 @@ provider.on("grant.error", (ctx, error) => {
 provider.on("grant.revoked", () => (events.grantRevoked += 1));
 provider.on("refresh_token.destroyed", () => (events.refreshTokenRevoked += 1));
 
+// ---- Fake Auth0 user management (ID-3b, #17) --------------------------------------------------------
+// Only what FleetOps uses, as verified on the real dev tenant in step 0: a client-credentials token, users
+// by email, create a user, a one-time set-password ticket that also verifies the email. Plus the
+// set-password page itself (HTTPS, like Auth0's) and a userinfo answer for the API's email check. The
+// invited person signs in with their email as the login name, so the subject IS the email here.
+const MGMT_CLIENT_ID = process.env.TEST_OIDC_MGMT_CLIENT_ID ?? "e2e-mgmt";
+const MGMT_CLIENT_SECRET = process.env.TEST_OIDC_MGMT_CLIENT_SECRET ?? "e2e-mgmt-secret";
+const logins = new Map(); // email -> { userId, verified, passwordSet }
+const tickets = new Map(); // ticket id -> email (used once)
+let ticketCount = 0;
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function json(res, status, body) {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+function subjectOf(req) {
+  const header = req.headers.authorization ?? "";
+  try {
+    return JSON.parse(Buffer.from(header.replace(/^Bearer /, "").split(".")[1], "base64url").toString("utf8")).sub;
+  } catch {
+    return null;
+  }
+}
+
+async function management(req, res, url) {
+  res.on("finish", () => console.log(`[test-oidc] management ${req.method} ${url.pathname} -> ${res.statusCode}`));
+  if (req.method === "POST" && url.pathname === "/oauth/token") {
+    const body = JSON.parse((await readBody(req)) || "{}");
+    if (body.grant_type !== "client_credentials" || body.client_id !== MGMT_CLIENT_ID || body.client_secret !== MGMT_CLIENT_SECRET) {
+      return json(res, 401, { error: "access_denied" });
+    }
+    return json(res, 200, { access_token: "e2e-mgmt-token", expires_in: 86400, scope: "read:users create:users create:user_tickets", token_type: "Bearer" });
+  }
+  if (req.headers.authorization !== "Bearer e2e-mgmt-token") {
+    return json(res, 401, { message: "Unauthorized" });
+  }
+  if (req.method === "GET" && url.pathname === "/api/v2/users-by-email") {
+    const login = logins.get((url.searchParams.get("email") ?? "").toLowerCase());
+    return json(res, 200, login ? [{ user_id: login.userId, email: login.email, logins_count: login.passwordSet ? 1 : 0,
+      identities: [{ connection: "Username-Password-Authentication" }] }] : []);
+  }
+  if (req.method === "POST" && url.pathname === "/api/v2/users") {
+    const body = JSON.parse(await readBody(req));
+    const email = String(body.email).toLowerCase();
+    logins.set(email, { userId: email, email, verified: false, passwordSet: false });
+    return json(res, 201, { user_id: email, email, email_verified: false });
+  }
+  if (req.method === "POST" && url.pathname === "/api/v2/tickets/password-change") {
+    const body = JSON.parse(await readBody(req));
+    ticketCount += 1;
+    const id = `t${ticketCount}-${Math.random().toString(36).slice(2)}`;
+    tickets.set(id, String(body.user_id));
+    return json(res, 201, { ticket: `${ISSUER}__test/set-password?ticket=${id}#` });
+  }
+  return json(res, 404, { message: "Not found" });
+}
+
+async function setPasswordPage(req, res, url) {
+  const id = url.searchParams.get("ticket") ?? "";
+  const email = tickets.get(id);
+  if (!email) {
+    res.writeHead(400, { "content-type": "text/html" });
+    return res.end("<h1>This link has expired or was already used.</h1>");
+  }
+  if (req.method === "POST") {
+    tickets.delete(id);
+    const login = logins.get(email);
+    if (login) Object.assign(login, { verified: true, passwordSet: true });
+    res.writeHead(200, { "content-type": "text/html" });
+    return res.end(`<h1>Password changed</h1><p>You can now sign in.</p><a href="${WEB}/invitations/accept">Back to FleetOps</a>`);
+  }
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end(`<h1>Change your password</h1><p>${email}</p><form method="post"><label>New password <input type="password" name="password"></label>` +
+    `<button type="submit">Reset password</button></form>`);
+}
+
+const callback = provider.callback();
+
 const httpsPort = Number(process.env.TEST_OIDC_HTTPS_PORT ?? 443);
 const httpPort = Number(process.env.TEST_OIDC_HTTP_PORT ?? 4000);
 https
-  .createServer({ key: readFileSync(process.env.TEST_OIDC_KEY), cert: readFileSync(process.env.TEST_OIDC_CERT) }, provider.callback())
+  .createServer({ key: readFileSync(process.env.TEST_OIDC_KEY), cert: readFileSync(process.env.TEST_OIDC_CERT) }, (req, res) => {
+    const url = new URL(req.url, ISSUER);
+    if (url.pathname === "/__test/set-password") {
+      setPasswordPage(req, res, url).catch(() => json(res, 500, {}));
+      return;
+    }
+    callback(req, res);
+  })
   .listen(httpsPort, () => console.log(`[test-oidc] issuer ${ISSUER} on https port ${httpsPort}, access tokens ${ACCESS_TOKEN_TTL} s`));
-const callback = provider.callback();
 http
   .createServer((req, res) => {
-    if (req.url === "/__test/events") {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(events));
+    const url = new URL(req.url, `http://localhost:${httpPort}`);
+    if (url.pathname === "/__test/events") {
+      return json(res, 200, events);
+    }
+    if (url.pathname === "/__test/userinfo") {
+      // Like Auth0's /userinfo for the API's email check: the invitee's subject is their email.
+      const sub = subjectOf(req);
+      const login = sub ? logins.get(String(sub).toLowerCase()) : undefined;
+      return sub ? json(res, 200, { sub, email: login?.email ?? sub, email_verified: login?.verified === true }) : json(res, 401, {});
+    }
+    if (url.pathname === "/oauth/token" || url.pathname.startsWith("/api/v2/")) {
+      management(req, res, url).catch(() => json(res, 500, {}));
       return;
     }
     callback(req, res);

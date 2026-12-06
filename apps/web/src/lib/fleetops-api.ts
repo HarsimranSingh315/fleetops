@@ -56,3 +56,69 @@ export type Me = {
   selectedOrganizationId: string | null;
   memberships: { organizationId: string; organizationName: string; organizationSlug: string; roles: string[] }[];
 };
+
+export type ApiAction<T> = { ok: true; status: number; data: T | null } | { ok: false; status: number; code: string };
+
+/**
+ * A change through the API as the signed-in person (ID-3b): POST/PATCH/DELETE with a JSON body. Keeps the
+ * API's problem `code`, so pages can explain a refusal. Throws NotSignedIn like callApi.
+ */
+export async function apiAction<T>(
+  path: string,
+  options: { method: "POST" | "PATCH" | "DELETE"; body?: unknown; organizationId?: string | null },
+): Promise<ApiAction<T>> {
+  const auth = getAuth();
+  const session = auth ? await auth.client.getSession() : null;
+  if (!auth || !session) {
+    throw new NotSignedIn();
+  }
+  let token: string | null;
+  try {
+    token = await accessTokenFor(auth);
+  } catch {
+    token = null;
+  }
+  if (!token) {
+    throw new NotSignedIn();
+  }
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const organizationId = options.organizationId === undefined ? fleetopsOf(session).organizationId : options.organizationId;
+  if (organizationId) {
+    headers["FleetOps-Organization"] = organizationId;
+  }
+  return send<T>(path, options.method, headers, options.body);
+}
+
+/**
+ * The two API calls that need no sign-in, only an invitation token (ID-3b): looking at an invitation and
+ * setting up a login. The token travels in the body, never in a URL.
+ */
+export async function invitationTokenAction<T>(action: "lookup" | "login-setup", token: string): Promise<ApiAction<T>> {
+  return send<T>(`/api/v1/invitations/${action}`, "POST", {}, { token });
+}
+
+async function send<T>(path: string, method: string, headers: Record<string, string>, body?: unknown): Promise<ApiAction<T>> {
+  try {
+    const response = await fetch(`${apiBaseUrl()}${path}`, {
+      method,
+      headers: body === undefined ? headers : { ...headers, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(15000),
+    });
+    const text = await response.text();
+    let json: unknown = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = null;
+    }
+    if (response.ok) {
+      return { ok: true, status: response.status, data: json as T | null };
+    }
+    const code = typeof (json as { code?: unknown } | null)?.code === "string" ? (json as { code: string }).code : `http-${response.status}`;
+    return { ok: false, status: response.status, code };
+  } catch {
+    return { ok: false, status: 503, code: "unavailable" };
+  }
+}

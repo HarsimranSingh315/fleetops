@@ -94,6 +94,12 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # ID-3b: catches the invitation emails; the browser test reads them through its API.
+      mailpit:
+        image: axllent/mailpit:v1.34.1
+        ports:
+          - 1025:1025
+          - 8025:8025
     env:
       FLEETOPS_DB_URL: jdbc:postgresql://localhost:5432/fleetops
       FLEETOPS_DB_USER: fleetops_app
@@ -115,6 +121,14 @@ jobs:
       AUTH0_CLIENT_SECRET: e2e-only-client-secret
       AUTH0_AUDIENCE: https://api.fleetops.test
       APP_BASE_URL: http://localhost:3000
+      # ID-3b: invitation email to Mailpit; Auth0 user management and userinfo faked by the test sign-in server.
+      FLEETOPS_MAIL_HOST: localhost
+      FLEETOPS_MAIL_PORT: "1025"
+      FLEETOPS_AUTH0_MGMT_URL: http://localhost:4000
+      FLEETOPS_AUTH0_MGMT_CLIENT_ID: e2e-mgmt
+      FLEETOPS_AUTH0_MGMT_CLIENT_SECRET: e2e-mgmt-secret
+      FLEETOPS_INVITATIONS_USERINFO_URI: http://localhost:4000/__test/userinfo
+      E2E_MAILPIT_URL: http://localhost:8025
       E2E_CERT: ${{ github.workspace }}/e2e-cert.pem
     steps:
       - uses: actions/checkout@v7
@@ -185,9 +199,11 @@ jobs:
           EXPECT_API_UP: "1"
           E2E_SIGN_IN: "1"
         run: npm run test:e2e
-      - name: Show the test sign-in server log (test-only, synthetic data)
+      - name: Show the test sign-in server log and API warnings (test-only, synthetic data)
         if: failure()
-        run: tail -n 80 oidc.log || true
+        run: |
+          tail -n 80 oidc.log || true
+          grep -E " (WARN|ERROR) " services/api/api.log | tail -n 40 || true
       - name: Keep reports and logs
         if: always()
         uses: actions/upload-artifact@v7

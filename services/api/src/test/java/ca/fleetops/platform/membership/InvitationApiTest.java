@@ -14,6 +14,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,6 +31,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import ca.fleetops.platform.membership.application.InvitationDelivery;
+import ca.fleetops.platform.membership.application.LoginSetup;
 import ca.fleetops.platform.membership.application.MembershipProblem;
 import ca.fleetops.testsupport.PostgresIntegrationTest;
 import ca.fleetops.testsupport.TestIssuer;
@@ -71,12 +74,32 @@ class InvitationApiTest extends PostgresIntegrationTest {
 
     static final Outbox OUTBOX = new Outbox();
 
+    /** Stands in for Auth0: emails in {@code signsIn} already have a login; others get a link. */
+    static final class Logins implements LoginSetup {
+        final Set<String> signsIn = ConcurrentHashMap.newKeySet();
+        final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override
+        public Optional<String> setPasswordLink(String email) {
+            asked.add(email);
+            return signsIn.contains(email) ? Optional.empty() : Optional.of("https://login.example.test/set-password?one-time");
+        }
+    }
+
+    static final Logins LOGINS = new Logins();
+
     @TestConfiguration
     static class Delivery {
         @Bean
         @Primary
         InvitationDelivery outbox() {
             return OUTBOX;
+        }
+
+        @Bean
+        @Primary
+        LoginSetup logins() {
+            return LOGINS;
         }
     }
 
@@ -256,6 +279,40 @@ class InvitationApiTest extends PostgresIntegrationTest {
         listInvitations(owner, orgA).then().statusCode(200).body("email", not(hasItem(email)));
     }
 
+    // ---- before sign-in: looking at an invitation and setting up a login (ID-3b) --------------
+
+    @Test
+    void PLT04_anOpenInvitationCanBeSeenWithItsTokenAndNothingElse() {
+        String email = newEmail();
+        invite(owner, orgA, email, "dispatcher").then().statusCode(201);
+        String token = OUTBOX.tokens.get(email);
+        withoutSignIn(token, "lookup").then().statusCode(200)
+            .body("organizationName", equalTo("Alpha Freight"))
+            .body("email", equalTo(email));
+        withoutSignIn("B".repeat(43), "lookup").then().statusCode(404).body("code", equalTo("invitation-not-valid"));
+        withoutSignIn("short", "lookup").then().statusCode(404);
+        String id = listInvitations(owner, orgA).then().extract().path("find { it.email == '" + email + "' }.id");
+        given().auth().oauth2(ISSUER.accessToken(owner)).header(HEADER, orgA.toString())
+            .when().delete("/api/v1/invitations/" + id).then().statusCode(204);
+        withoutSignIn(token, "lookup").then().statusCode(404);
+    }
+
+    @Test
+    void PLT04_loginSetupGivesALinkOnlyForAnOpenInvitation() {
+        String email = newEmail();
+        invite(owner, orgA, email, "dispatcher").then().statusCode(201);
+        String token = OUTBOX.tokens.get(email);
+        withoutSignIn(token, "login-setup").then().statusCode(200)
+            .body("next", equalTo("set-password"))
+            .body("setPasswordUrl", equalTo("https://login.example.test/set-password?one-time"));
+        LOGINS.signsIn.add(email);
+        withoutSignIn(token, "login-setup").then().statusCode(200).body("next", equalTo("existing-login"));
+
+        int asked = LOGINS.asked.size();
+        withoutSignIn("C".repeat(43), "login-setup").then().statusCode(404).body("code", equalTo("invitation-not-valid"));
+        assertThat(LOGINS.asked).as("no login is prepared without a valid invitation").hasSize(asked);
+    }
+
     // ---- who may invite what ------------------------------------------------------------------
 
     @Test
@@ -367,6 +424,11 @@ class InvitationApiTest extends PostgresIntegrationTest {
         return given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, org.toString())
                 .contentType(ContentType.JSON).body(Map.of("email", email, "roles", List.of(roles)))
                 .when().post("/api/v1/invitations");
+    }
+
+    private static Response withoutSignIn(String token, String action) {
+        return given().contentType(ContentType.JSON).body(Map.of("token", token))
+                .when().post("/api/v1/invitations/" + action);
     }
 
     private static Response listInvitations(String subject, UUID org) {

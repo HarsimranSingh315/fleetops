@@ -144,7 +144,7 @@ public class IdempotentCommands {
         canonical.append('\n');
         canonical(json.valueToTree(new TreeMap<>(pathParameters == null ? Map.of() : pathParameters)), canonical);
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is not available", e);
         }

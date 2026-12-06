@@ -3,8 +3,9 @@ import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 
 import { getAuth, fleetopsOf } from "@/lib/auth";
-import { callApi, NotSignedIn, type Me } from "@/lib/fleetops-api";
+import { callApi, NotSignedIn } from "@/lib/fleetops-api";
 import { messageFor, pendingInvitationToken } from "@/lib/invitations";
+import { getMe } from "@/lib/me";
 
 // Personal data: never cached.
 export const dynamic = "force-dynamic";
@@ -42,7 +43,7 @@ export default async function AccountPage({
   if (!auth) {
     return (
       <>
-        <h1 className="text-2xl font-semibold tracking-tight">Account</h1>
+        <h1 className="page-title">Account</h1>
         <p className="mt-2 text-muted">Sign-in isn&apos;t set up in this environment yet.</p>
       </>
     );
@@ -62,7 +63,7 @@ export default async function AccountPage({
   let mayGrantOwner = false;
   let selectedSuspended = false;
   try {
-    result = await callApi<Me>("/api/v1/me", { organizationId: null });
+    result = await getMe();
     const current = result.kind === "ok" ? result.data.memberships.find((m) => m.organizationId === selected) : undefined;
     const roles = current?.roles ?? [];
     // A suspended organization is read only (PLT-05): no invite form there.
@@ -79,7 +80,7 @@ export default async function AccountPage({
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">Account</h1>
+      <h1 className="page-title">Account</h1>
       {error && ERRORS[error] ? (
         <p role="alert" className="mt-4 rounded border border-bad px-3 py-2 text-bad">
           {ERRORS[error]}

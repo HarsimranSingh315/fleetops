@@ -174,13 +174,15 @@ jobs:
           nohup java -jar target/fleetops-api-*.jar --spring.profiles.active=dev > api.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8080/actuator/health && break; sleep 2; done
           curl -sf http://localhost:8080/actuator/health
-      - name: Provision two synthetic test organizations
+      - name: Provision three synthetic test organizations
         env:
           PGPASSWORD: ci-only-admin
           FLEETOPS_DB_ADMIN_PSQL: psql -h localhost -U fleetops -d fleetops
         run: |
           bash scripts/provision-organization.sh e2e-carrier-a "E2E Carrier A" https://oidc.fleetops.test/ "auth0|e2e-owner" owner-a@example.test "E2E Owner A"
           bash scripts/provision-organization.sh e2e-carrier-b "E2E Carrier B" https://oidc.fleetops.test/ "auth0|e2e-owner-b" owner-b@example.test "E2E Owner B"
+          # FND-18: the app-shell tests sign in as their own owner, so other suites' sign-outs can't end them.
+          bash scripts/provision-organization.sh e2e-carrier-c "E2E Carrier C" https://oidc.fleetops.test/ "auth0|e2e-shell" owner-c@example.test "E2E Shell Owner"
           echo "E2E_FOREIGN_ORG_ID=$(psql -h localhost -U fleetops -d fleetops -tAc "select id from fleetops.organization where slug = 'e2e-carrier-b'")" >> "$GITHUB_ENV"
       - name: Session store and session audit tests against PostgreSQL as fleetops_web (ID-2, FND-16)
         working-directory: apps/web

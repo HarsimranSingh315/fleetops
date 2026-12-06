@@ -5,6 +5,9 @@ import { isSameOriginPost } from "@/lib/csrf";
 import { callApi, NotSignedIn, type Me } from "@/lib/fleetops-api";
 import { isPrivileged } from "@/lib/session/policy.ts";
 
+/** Where the switch may send the person back to: fixed paths only, never a URL from the form (open redirect). */
+const RETURN_PATHS = new Set(["/account", "/dispatch"]);
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -23,8 +26,10 @@ export async function POST(request: Request) {
   }
   const form = await request.formData();
   const organizationId = String(form.get("organizationId") ?? "");
+  const requested = String(form.get("returnTo") ?? "");
+  const returnTo = RETURN_PATHS.has(requested) ? requested : "/account";
   const back = (error?: string) =>
-    NextResponse.redirect(new URL(error ? `/account?error=${error}` : "/account", process.env.APP_BASE_URL), 303);
+    NextResponse.redirect(new URL(error ? `/account?error=${error}` : returnTo, process.env.APP_BASE_URL), 303);
   if (!UUID.test(organizationId)) {
     return back("organization");
   }

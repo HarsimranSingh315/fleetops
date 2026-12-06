@@ -76,14 +76,19 @@ _Update this file at the end of every session that changes something. Keep it sh
   boundary first (checklist on FND-21, #25).
 - Local note: another project's Grafana container on port 3000 made `localhost:3000` answer from both
   programs; stop it before `make web` (README troubleshooting).
+- **FND-18 (#22) minimal app shell, PR open (founder approved the narrowed scope, 6 Dec 2026):** signed-in
+  layout with the organization switch, a left navigation (Dispatch board, Account), the existing Account
+  page, an empty Dispatch board at `/dispatch`, skip link, visible focus, axe and keyboard tests. Public pages
+  keep their own header. The stop form, sortable table and time/currency formatters moved to WF-01 (#81).
 
 ## Next tasks
 
 1. Founder: confirm Auth0 Brute-force Protection and Suspicious IP Throttling are on in the dev tenant
    (Security → Attack Protection). Decide whether to close #17 (FND-13, done in ID-3), #14 (FND-10,
    done in ID-4) and #28 (FND-24, done in B2), which are still open.
-2. Suggested next: FND-20 (#24) synthetic data generator (fits "synthetic data only", CR-26); then
-   FND-18 (#22) design tokens and app shell. Scope first, founder chooses.
+2. WF-01 (#81), the first workflow: the founder's partner check, then approval of ADR-0009 and CR-29
+   (PR #82), then the schema, API and board for the minimal slice, then the two-organization test.
+   Staging (FND-21 Step 2) waits until after the local demo. FND-20 (#24), the full generator, stays queued.
 3. FND-19 (#23): owner/admin screens and the audit viewer, queued unless the founder brings it forward.
 4. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 

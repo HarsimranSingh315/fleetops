@@ -8,7 +8,9 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
   claims are never used for this.
 - **Checked twice.** An early check runs before the controller (`AccessInterceptor`). The service that
   writes checks again inside its own transaction. Every role change first locks the member's row
-  (`V202612052200`), so a check and its write always see the same roles.
+  (`V202612052200`), so a check and its write always see the same roles. This covers the caller's roles,
+  and also the **target's**: a service locks the target's membership before reading its roles (for
+  example, an admin can't remove someone who is being promoted to owner at that moment).
 - **Owner-only rules** sit on top of this table and are enforced in the services:
   - only an owner grants or removes the owner role, or removes an owner;
   - nobody changes their own roles;
@@ -24,6 +26,13 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `membership.leave` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `invitations.manage` | ✓ | ✓ | | | | | |
 | `members.manage` | ✓ | ✓ | | | | | |
+
+**`/me` and `profile.read`.** Every active FleetOps account may read its own account through
+`GET /api/v1/me`, including **before choosing an organization**: the website needs it to show the
+organization picker. So `/me` uses the `account` access level and doesn't consult this table. With an
+organization selected, the caller must be an active member there, or the answer is 404. `profile.read`
+is granted to every role, so the table agrees with that. It is kept for future per-organization profile
+screens. (Clarified after the independent review of PR #72.)
 
 ## Endpoints
 

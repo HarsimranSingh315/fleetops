@@ -15,8 +15,14 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import ca.fleetops.platform.membership.application.MemberService;
+import ca.fleetops.platform.membership.application.MembershipProblem;
+import ca.fleetops.platform.tenancy.application.MembershipGate;
+import ca.fleetops.platform.tenancy.domain.TenantId;
+import ca.fleetops.platform.tenancy.domain.UserId;
 import ca.fleetops.testsupport.PostgresIntegrationTest;
 
 /**
@@ -26,6 +32,12 @@ import ca.fleetops.testsupport.PostgresIntegrationTest;
  */
 @SpringBootTest
 class RoleChangeLockTest extends PostgresIntegrationTest {
+
+    @Autowired
+    MembershipGate gate;
+
+    @Autowired
+    MemberService members;
 
     @Test
     void SEC07_roleChangeWaitsForTheMembersRunningRequest() throws Exception {
@@ -70,6 +82,72 @@ class RoleChangeLockTest extends PostgresIntegrationTest {
             assertThat(roles(request, membership)).containsExactly("dispatcher");
             request.commit();
         }
+    }
+
+    /**
+     * Independent review of ID-4 (#72): the TARGET's roles must not be stale either. An owner promotes a
+     * member to owner while an admin removes that member. The removal locks the member before reading their
+     * roles, so it waits for the promotion, sees the owner role, and is refused (admins can't remove owners).
+     */
+    @Test
+    void SEC07_promotionDuringAnAdminsRemovalIsSeenBeforeDeciding() throws Exception {
+        UUID org = UUID.randomUUID();
+        admin("INSERT INTO fleetops.organization (id, slug, name) VALUES (?, ?, 'Synthetic Carrier')", org, "pr-" + org.toString().substring(0, 8));
+        UUID owner = person();
+        member(org, owner, "owner");
+        UUID adminUser = person();
+        member(org, adminUser, "admin");
+        UUID targetUser = person();
+        UUID target = member(org, targetUser, "dispatcher");
+
+        try (Connection promotion = connectAs(APP, APP_PASSWORD)) {
+            // The owner's promotion of the target is in flight (not committed yet).
+            begin(promotion, org, owner);
+            update(promotion, "INSERT INTO fleetops.membership_role (organization_id, membership_id, role) VALUES (?, ?, 'owner')",
+                    org, target);
+
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            Future<String> removal = pool.submit(() -> {
+                try {
+                    gate.asMember(new UserId(adminUser), new TenantId(org), () -> {
+                        members.remove(target);
+                        return null;
+                    });
+                    return "removed";
+                } catch (MembershipProblem e) {
+                    return e.kind().name();
+                }
+            });
+            Thread.sleep(400);
+            assertThat(removal.isDone()).as("the admin's removal waits for the promotion").isFalse();
+            promotion.commit();
+            assertThat(removal.get(10, TimeUnit.SECONDS)).isEqualTo("NOT_ALLOWED");
+            pool.shutdown();
+        }
+        try (Connection c = connectAsAdministrator();
+             PreparedStatement s = c.prepareStatement("SELECT status FROM fleetops.membership WHERE id = ?")) {
+            s.setObject(1, target);
+            try (ResultSet rs = s.executeQuery()) {
+                rs.next();
+                assertThat(rs.getString(1)).isEqualTo("active");
+            }
+        }
+        try (Connection c = connectAsAdministrator()) {
+            assertThat(roles(c, target)).containsExactly("dispatcher", "owner");
+        }
+    }
+
+    private static UUID person() throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.user_account (id, email, display_name) VALUES (?, ?, 'Synthetic Person')", id, id + "@example.test");
+        return id;
+    }
+
+    private static UUID member(UUID org, UUID user, String role) throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.membership (id, organization_id, user_id) VALUES (?, ?, ?)", id, org, user);
+        admin("INSERT INTO fleetops.membership_role (organization_id, membership_id, role) VALUES (?, ?, ?)", org, id, role);
+        return id;
     }
 
     private static void begin(Connection c, UUID org, UUID user) throws SQLException {

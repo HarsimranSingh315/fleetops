@@ -113,19 +113,22 @@ public class MemberService {
     private record Target(UUID userId, List<String> roles) {
     }
 
-    /** An active membership of the selected organization (row-level security hides every other one). */
+    /**
+     * An active membership of the selected organization (row-level security hides every other one), LOCKED
+     * before its roles are read. Every role change locks the same row first (V202612052200), so a concurrent
+     * change to the target's roles (for example a promotion to owner) either finishes before this read or
+     * waits until this transaction ends: the decision about the target can't be based on stale roles.
+     */
     private Target target(UUID membershipId) {
-        List<Target> found = jdbc.query("""
-                SELECT m.user_id, coalesce(array_agg(r.role) FILTER (WHERE r.role IS NOT NULL), '{}')
-                FROM fleetops.membership m
-                LEFT JOIN fleetops.membership_role r ON r.organization_id = m.organization_id AND r.membership_id = m.id
-                WHERE m.id = ? AND m.status = 'active'
-                GROUP BY m.user_id""",
-                (rs, n) -> new Target(rs.getObject(1, UUID.class), Caller.strings(rs.getArray(2))), membershipId);
-        if (found.isEmpty()) {
+        List<UUID> locked = jdbc.queryForList(
+                "SELECT user_id FROM fleetops.membership WHERE id = ? AND status = 'active' FOR NO KEY UPDATE",
+                UUID.class, membershipId);
+        if (locked.isEmpty()) {
             throw new MembershipProblem(MembershipProblem.Kind.NOT_FOUND);
         }
-        return found.get(0);
+        // A new statement after the lock: it sees every role change committed before the lock was granted.
+        return new Target(locked.get(0), jdbc.queryForList(
+                "SELECT role FROM fleetops.membership_role WHERE membership_id = ? ORDER BY role", String.class, membershipId));
     }
 
     private List<String> roles(UUID membershipId) {

@@ -1,6 +1,6 @@
 # ADR-0007: One idempotency mechanism for every critical command
 
-- **Status:** Proposed (accepted when the founder merges the FND-11 pull request)
+- **Status:** Accepted (founder merged PR #76, 5 Dec 2026)
 - **Date:** 2026-12-05
 - **Deciders:** Founder (approver); Claude (author)
 - **Requirements:** CR-14 (planning pack, "Idempotency contract"); FND-11 (#15)
@@ -22,9 +22,12 @@ come first; keys are the second line.
 - **One shared component:** `ca.fleetops.shared.idempotency.IdempotentCommands`, used by every
   critical command. A command passes its operation name, the `Idempotency-Key` header, its request,
   its path parameters, a permission check and the work itself.
+- **Fingerprint:** SHA-256 over a canonical form of the body plus the path parameters. Object fields
+  are sorted by name at every level, so the same request with its fields in another order replays
+  instead of getting a false 422. Array order and values still count (review of PR #76).
 - **One table:** `fleetops.idempotency_key`, a tenant table with row-level security forced. A key is
   unique per (organization, person, operation, key) and stores:
-  - the SHA-256 fingerprint of the canonical body plus the path parameters;
+  - the fingerprint;
   - the response status;
   - the response body as text, so a replay is byte-for-byte the same.
 - **One transaction, in this order:**

@@ -67,7 +67,7 @@ _Update this file at the end of every session that changes something. Keep it sh
   commands (ADR-0007), shown on "create invitation"; keys expire after 7 days and the operator purges them
   with `scripts/purge-idempotency-keys.sh` ([procedure](docs/engineering/operations/idempotency-keys.md)).
   Known limit: an email handed to the mail server before a database rollback can't be undone. Review
-  follow-up PR #77 (canonical fingerprint; ADR-0007 marked Accepted) is ready to merge.
+  follow-up PR #77 merged on 5 Dec 2026 (canonical fingerprint; ADR-0007 marked Accepted).
 - **FND-17 (#21; SEC-10, SEC-13, SEC-14)** is in review on branch `feat/21-fnd17-security-hardening`:
   rate limits on sign-in and invitation entry points (website, PostgreSQL counters with keyed hashes),
   a trust boundary for the client address (`apps/web/server.mjs`), a strict nonce CSP and security
@@ -79,9 +79,9 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## Next tasks
 
-1. Founder: merge PR #77; review the FND-17 pull request; confirm Auth0 Brute-force Protection and
-   Suspicious IP Throttling are on in the dev tenant (Security → Attack Protection).
-2. FND-19 (#23): owner/admin screens and the audit viewer, queued under the lean v0.1 direction.
+1. Founder: review the FND-17 pull request; confirm Auth0 Brute-force Protection and Suspicious IP
+   Throttling are on in the dev tenant (Security → Attack Protection).
+2. FND-19 (#23): owner/admin screens and the audit viewer, queued unless the founder brings it forward.
 3. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues

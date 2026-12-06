@@ -1,5 +1,7 @@
 package ca.fleetops.platform.identity.api;
 
+import ca.fleetops.platform.authorization.Access;
+import ca.fleetops.platform.authorization.AccessLevel;
 import java.sql.Array;
 import java.util.List;
 import java.util.UUID;
@@ -35,6 +37,7 @@ public class MeController {
     }
 
     @GetMapping("/api/v1/me")
+    @Access(AccessLevel.ACCOUNT)
     public Me me() {
         UUID user = TenantContext.current().user().orElseThrow().value();
         UUID selected = TenantContext.current().organization().map(o -> o.value()).orElse(null);

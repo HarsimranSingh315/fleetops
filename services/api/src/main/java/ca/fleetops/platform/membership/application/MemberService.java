@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.dao.DataAccessException;
+
+import ca.fleetops.platform.authorization.Permission;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -40,9 +42,7 @@ public class MemberService {
         Caller.organization();
         return transactions.execute(status -> {
             Caller caller = Caller.load(jdbc);
-            if (!Roles.managesPeople(caller.roles())) {
-                throw new MembershipProblem(MembershipProblem.Kind.NOT_ALLOWED);
-            }
+            Roles.require(caller.roles(), Permission.MEMBERS_MANAGE);
             return jdbc.query("""
                     SELECT m.id, u.id, u.display_name, u.email,
                            coalesce(array_agg(r.role ORDER BY r.role) FILTER (WHERE r.role IS NOT NULL), '{}')
@@ -76,10 +76,7 @@ public class MemberService {
             added.removeAll(target.roles());
             List<String> touched = new ArrayList<>(removed);
             touched.addAll(added);
-            if (!Roles.managesPeople(caller.roles())) {
-                throw new MembershipProblem(MembershipProblem.Kind.NOT_ALLOWED);
-            }
-            Roles.requireMayGrant(caller.roles(), touched);
+            Roles.requireMayGrant(caller.roles(), touched, Permission.MEMBERS_MANAGE);
             for (String role : removed) {
                 jdbc.update("DELETE FROM fleetops.membership_role WHERE organization_id = ? AND membership_id = ? AND role = ?",
                         caller.organizationId(), membershipId, role);
@@ -101,11 +98,10 @@ public class MemberService {
             Caller caller = Caller.load(jdbc);
             Target target = target(membershipId);
             boolean leaving = target.userId().equals(caller.userId());
-            if (!leaving) {
-                if (!Roles.managesPeople(caller.roles())
-                        || (target.roles().contains(Roles.OWNER) && !caller.roles().contains(Roles.OWNER))) {
-                    throw new MembershipProblem(MembershipProblem.Kind.NOT_ALLOWED);
-                }
+            if (leaving) {
+                Roles.require(caller.roles(), Permission.MEMBERSHIP_LEAVE);
+            } else {
+                Roles.requireMayGrant(caller.roles(), target.roles(), Permission.MEMBERS_MANAGE);
             }
             jdbc.update("""
                     UPDATE fleetops.membership SET status = 'removed', updated_at = now(), version = version + 1

@@ -1,0 +1,246 @@
+package ca.fleetops.platform.authorization;
+
+import static io.restassured.RestAssured.given;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import ca.fleetops.platform.membership.application.InvitationDelivery;
+import ca.fleetops.testsupport.PostgresIntegrationTest;
+import ca.fleetops.testsupport.TestIssuer;
+import io.restassured.RestAssured;
+import io.restassured.http.ContentType;
+import io.restassured.specification.RequestSpecification;
+
+/**
+ * SEC-07 (ID-4, #19): a test per endpoint per role. The cases are generated from the live endpoint list
+ * ({@link AccessInventory}), but the expected answers are written out by hand in {@link #EXPECTED},
+ * independently of {@link RolePermissions}: an accidental grant in the code can't change what the test
+ * expects. An endpoint without a row here, or a row without an endpoint, fails the build. Synthetic data.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class PermissionMatrixTest extends PostgresIntegrationTest {
+
+    private static final TestIssuer ISSUER = new TestIssuer();
+    private static final String HEADER = "FleetOps-Organization";
+
+    @DynamicPropertySource
+    static void identity(DynamicPropertyRegistry registry) {
+        registry.add("fleetops.security.environment", () -> "test");
+        registry.add("fleetops.security.issuer", () -> TestIssuer.ISSUER);
+        registry.add("fleetops.security.audience", () -> TestIssuer.AUDIENCE);
+        registry.add("fleetops.security.jwk-set-uri", ISSUER::jwkSetUri);
+        registry.add("fleetops.invitations.userinfo-uri", ISSUER::userInfoUri);
+    }
+
+    @TestConfiguration
+    static class Delivery {
+        @Bean
+        @Primary
+        InvitationDelivery sendsNothing() {
+            return invitation -> {
+            };
+        }
+    }
+
+    /** Who calls. Order matches the columns of {@link #EXPECTED}. */
+    enum Caller { OWNER, ADMIN, MANAGER, DISPATCHER, SUPPORT, ACCOUNTING, DRIVER, OTHER_ORGANIZATION, NO_ACCOUNT, ANONYMOUS }
+
+    /**
+     * Expected HTTP status per endpoint, for: owner, admin, manager, dispatcher, support, accounting,
+     * driver, owner of another organization, signed in without a FleetOps account, anonymous.
+     * 404 for the other organization means "refused without revealing anything" (ID-1). For the three
+     * token endpoints a malformed token is sent: 404 there means "got past access control".
+     */
+    static final Map<String, int[]> EXPECTED = new LinkedHashMap<>();
+    static {
+        EXPECTED.put("GET /api/v1/me",                         new int[] {200, 200, 200, 200, 200, 200, 200, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/invitations",                new int[] {200, 200, 403, 403, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/invitations",               new int[] {201, 201, 403, 403, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("DELETE /api/v1/invitations/{id}",        new int[] {204, 204, 403, 403, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/invitations/lookup",        new int[] {404, 404, 404, 404, 404, 404, 404, 404, 403, 404});
+        EXPECTED.put("POST /api/v1/invitations/login-setup",   new int[] {404, 404, 404, 404, 404, 404, 404, 404, 403, 404});
+        EXPECTED.put("POST /api/v1/invitations/accept",        new int[] {404, 404, 404, 404, 404, 404, 404, 404, 404, 401});
+        EXPECTED.put("GET /api/v1/memberships",                new int[] {200, 200, 403, 403, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("PATCH /api/v1/memberships/{id}/roles",   new int[] {200, 200, 403, 403, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("DELETE /api/v1/memberships/{id}",        new int[] {204, 204, 403, 403, 403, 403, 403, 404, 403, 401});
+    }
+
+    @Autowired
+    AccessInventory inventory;
+
+    @LocalServerPort
+    int port;
+
+    private UUID orgA;
+    private UUID ownerA;
+    private final Map<Caller, String> subjects = new LinkedHashMap<>();
+
+    @Test
+    void SEC07_everyEndpointHasExpectationsAndEveryExpectationAnEndpoint() {
+        TreeSet<String> live = new TreeSet<>();
+        inventory.endpoints().forEach(e -> live.add(e.key()));
+        assertThat(live).as("endpoints without a row in EXPECTED, or rows without an endpoint")
+                .isEqualTo(new TreeSet<>(EXPECTED.keySet()));
+    }
+
+    @Test
+    void SEC07_theDocumentListsExactlyTheLiveEndpoints() throws Exception {
+        String doc = Files.readString(Path.of("../../docs/engineering/permission-matrix.md"));
+        TreeSet<String> documented = new TreeSet<>();
+        Matcher m = Pattern.compile("^\\| `((?:GET|POST|PATCH|DELETE|PUT) /[^`]+)` \\|", Pattern.MULTILINE).matcher(doc);
+        while (m.find()) {
+            documented.add(m.group(1));
+        }
+        TreeSet<String> live = new TreeSet<>();
+        inventory.endpoints().forEach(e -> live.add(e.key()));
+        assertThat(documented).isEqualTo(live);
+    }
+
+    @TestFactory
+    Stream<DynamicTest> SEC07_everyEndpointAsEveryCaller() throws SQLException {
+        RestAssured.port = port;
+        syntheticOrganizations();
+        List<DynamicTest> tests = new ArrayList<>();
+        for (AccessInventory.Endpoint endpoint : inventory.endpoints()) {
+            int[] expected = EXPECTED.get(endpoint.key());
+            if (expected == null) {
+                continue; // reported by SEC07_everyEndpointHasExpectationsAndEveryExpectationAnEndpoint
+            }
+            for (Caller caller : Caller.values()) {
+                int status = expected[caller.ordinal()];
+                tests.add(DynamicTest.dynamicTest("SEC07 " + endpoint.key() + " as " + caller + " -> " + status,
+                        () -> assertThat(call(endpoint.key(), caller))
+                                .as("%s as %s", endpoint.key(), caller).isEqualTo(status)));
+            }
+        }
+        return tests.stream();
+    }
+
+    // ---- requests, one per endpoint (independent of the production matrix) -------------------
+
+    private int call(String endpoint, Caller caller) throws SQLException {
+        RequestSpecification request = as(caller);
+        String inOrganization = orgA.toString();
+        return switch (endpoint) {
+            case "GET /api/v1/me" -> request.header(HEADER, inOrganization).get("/api/v1/me").statusCode();
+            case "GET /api/v1/invitations" -> request.header(HEADER, inOrganization).get("/api/v1/invitations").statusCode();
+            case "POST /api/v1/invitations" -> request.header(HEADER, inOrganization).contentType(ContentType.JSON)
+                    .body(Map.of("email", "new-" + shortId() + "@example.test", "roles", List.of("dispatcher")))
+                    .post("/api/v1/invitations").statusCode();
+            case "DELETE /api/v1/invitations/{id}" -> request.header(HEADER, inOrganization)
+                    .delete("/api/v1/invitations/" + freshInvitation()).statusCode();
+            case "POST /api/v1/invitations/lookup", "POST /api/v1/invitations/login-setup", "POST /api/v1/invitations/accept" ->
+                    request.contentType(ContentType.JSON).body(Map.of("token", "not-a-token"))
+                            .post(endpoint.substring("POST ".length())).statusCode();
+            case "GET /api/v1/memberships" -> request.header(HEADER, inOrganization).get("/api/v1/memberships").statusCode();
+            case "PATCH /api/v1/memberships/{id}/roles" -> request.header(HEADER, inOrganization).contentType(ContentType.JSON)
+                    .body(Map.of("roles", List.of("support")))
+                    .patch("/api/v1/memberships/" + freshMember() + "/roles").statusCode();
+            case "DELETE /api/v1/memberships/{id}" -> request.header(HEADER, inOrganization)
+                    .delete("/api/v1/memberships/" + freshMember()).statusCode();
+            default -> throw new AssertionError("No request written for " + endpoint + "; add one here and a row in EXPECTED");
+        };
+    }
+
+    private RequestSpecification as(Caller caller) {
+        RequestSpecification request = given();
+        return caller == Caller.ANONYMOUS ? request : request.auth().oauth2(ISSUER.accessToken(subjects.get(caller)));
+    }
+
+    // ---- synthetic data --------------------------------------------------------------------------
+
+    private void syntheticOrganizations() throws SQLException {
+        orgA = organization();
+        Function<String, String> subject = role -> "auth0|" + role + "-" + shortId();
+        for (Caller caller : List.of(Caller.OWNER, Caller.ADMIN, Caller.MANAGER, Caller.DISPATCHER, Caller.SUPPORT,
+                Caller.ACCOUNTING, Caller.DRIVER)) {
+            String role = caller.name().toLowerCase();
+            String id = subject.apply(role);
+            UUID membership = member(orgA, person(id), role);
+            if (caller == Caller.OWNER) {
+                ownerA = membership;
+            }
+            subjects.put(caller, id);
+        }
+        String other = subject.apply("other");
+        member(organization(), person(other), "owner");
+        subjects.put(Caller.OTHER_ORGANIZATION, other);
+        subjects.put(Caller.NO_ACCOUNT, subject.apply("stranger"));
+    }
+
+    private UUID freshInvitation() throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.invitation (id, organization_id, email, roles, token_hash, invited_by_membership, expires_at) "
+                + "VALUES (?, ?, ?, '{dispatcher}', ?, ?, now() + interval '1 day')",
+                id, orgA, "pending-" + shortId() + "@example.test", UUID.randomUUID().toString().replace("-", "")
+                        + UUID.randomUUID().toString().replace("-", ""), ownerA);
+        return id;
+    }
+
+    private UUID freshMember() throws SQLException {
+        return member(orgA, person("auth0|target-" + shortId()), "dispatcher");
+    }
+
+    private static UUID organization() throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.organization (id, slug, name) VALUES (?, ?, 'Synthetic Carrier')", id, "pm-" + shortId());
+        return id;
+    }
+
+    private static UUID person(String subject) throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.user_account (id, email, display_name) VALUES (?, ?, 'Synthetic Person')",
+                id, subject.replace("|", "-") + "@example.test");
+        admin("INSERT INTO fleetops.external_identity (issuer, subject, user_id) VALUES (?, ?, ?)", TestIssuer.ISSUER, subject, id);
+        return id;
+    }
+
+    private static UUID member(UUID org, UUID user, String... roles) throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.membership (id, organization_id, user_id) VALUES (?, ?, ?)", id, org, user);
+        for (String role : roles) {
+            admin("INSERT INTO fleetops.membership_role (organization_id, membership_id, role) VALUES (?, ?, ?)", org, id, role);
+        }
+        return id;
+    }
+
+    private static void admin(String sql, Object... params) throws SQLException {
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement(sql)) {
+            for (int i = 0; i < params.length; i++) {
+                s.setObject(i + 1, params[i]);
+            }
+            s.executeUpdate();
+        }
+    }
+
+    private static String shortId() {
+        return UUID.randomUUID().toString().substring(0, 8);
+    }
+}

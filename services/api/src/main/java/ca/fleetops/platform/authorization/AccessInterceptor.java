@@ -1,0 +1,78 @@
+package ca.fleetops.platform.authorization;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+import ca.fleetops.platform.tenancy.application.TenantContext;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+/**
+ * Applies {@link Access} before any FleetOps controller runs (ID-4, SEC-07). This is the early check; the
+ * service that writes checks the caller's current permissions again inside its own transaction, where a
+ * concurrent role change can't slip in (role changes lock the membership row, which every request of that
+ * member holds; V202612052200).
+ */
+@Component
+public class AccessInterceptor implements HandlerInterceptor {
+
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate transactions;
+
+    public AccessInterceptor(JdbcTemplate jdbc, TransactionTemplate transactions) {
+        this.jdbc = jdbc;
+        this.transactions = transactions;
+    }
+
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
+        if (!(handler instanceof HandlerMethod method) || !method.getBeanType().getName().startsWith(AccessInventory.OWN_PACKAGE)) {
+            return true;
+        }
+        Access access = method.getMethodAnnotation(Access.class);
+        if (access == null) {
+            // Can't happen: AccessInventory refuses to start. Deny anyway.
+            return refuse(response, 403, "not-allowed", "You can't do this.");
+        }
+        TenantContext.Current current = TenantContext.current();
+        return switch (access.value()) {
+            case PUBLIC, IDENTITY -> true;
+            case ACCOUNT -> current.user().isPresent() || refuse(response, 403, "not-allowed", "You can't do this.");
+            case PERMISSION -> {
+                if (current.user().isEmpty()) {
+                    yield refuse(response, 403, "not-allowed", "You can't do this.");
+                }
+                if (current.organization().isEmpty()) {
+                    yield refuse(response, 400, "organization-required", "Select an organization first.");
+                }
+                List<String> roles = transactions.execute(status -> currentRoles(current.user().get().value()));
+                yield RolePermissions.allows(roles, access.permission()[0])
+                        || refuse(response, 403, "not-allowed", "You can't do this in this organization.");
+            }
+        };
+    }
+
+    /** The person's current roles in the selected organization (row-level security limits it). */
+    private List<String> currentRoles(UUID user) {
+        return jdbc.queryForList("""
+                SELECT r.role FROM fleetops.membership m
+                JOIN fleetops.membership_role r ON r.organization_id = m.organization_id AND r.membership_id = m.id
+                WHERE m.user_id = ? AND m.status = 'active'""", String.class, user);
+    }
+
+    private static boolean refuse(HttpServletResponse response, int status, String code, String detail) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/problem+json");
+        String title = status == 400 ? "Bad Request" : "Forbidden";
+        response.getWriter().write("{\"type\":\"about:blank\",\"title\":\"" + title + "\",\"status\":" + status
+                + ",\"detail\":\"" + detail + "\",\"code\":\"" + code + "\"}");
+        return false;
+    }
+}

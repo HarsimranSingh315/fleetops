@@ -58,10 +58,14 @@ export default async function AccountPage({
   let result;
   let invitations: Invitation[] | null = null;
   let mayGrantOwner = false;
+  let selectedSuspended = false;
   try {
     result = await callApi<Me>("/api/v1/me", { organizationId: null });
-    const roles = result.kind === "ok" ? (result.data.memberships.find((m) => m.organizationId === selected)?.roles ?? []) : [];
-    if (roles.includes("owner") || roles.includes("admin")) {
+    const current = result.kind === "ok" ? result.data.memberships.find((m) => m.organizationId === selected) : undefined;
+    const roles = current?.roles ?? [];
+    // A suspended organization is read only (PLT-05): no invite form there.
+    selectedSuspended = current?.organizationStatus === "suspended";
+    if (!selectedSuspended && (roles.includes("owner") || roles.includes("admin"))) {
       mayGrantOwner = roles.includes("owner");
       const list = await callApi<Invitation[]>("/api/v1/invitations");
       invitations = list.kind === "ok" ? list.data.filter((i) => i.status === "pending") : [];
@@ -99,6 +103,12 @@ export default async function AccountPage({
         </p>
       ) : null}
 
+      {selectedSuspended ? (
+        <p role="status" data-testid="suspended-banner" className="mt-4 rounded border border-bad px-3 py-2 text-bad">
+          This organization is suspended. You can sign in and view, but not change anything. Contact FleetOps.
+        </p>
+      ) : null}
+
       {result.kind === "no-access" ? (
         <p className="mt-4 max-w-prose" data-testid="no-access">
           You&apos;re signed in, but you don&apos;t have a FleetOps account yet. Ask your company&apos;s administrator for an
@@ -133,6 +143,11 @@ export default async function AccountPage({
                   <div>
                     <p className="font-medium">{m.organizationName}</p>
                     <p className="text-sm text-muted">{m.roles.map((r) => ROLE_NAMES[r] ?? r).join(", ")}</p>
+                    {m.organizationStatus === "suspended" ? (
+                      <p className="text-sm font-medium text-bad" data-testid="organization-suspended">
+                        Suspended: you can view, but not change anything.
+                      </p>
+                    ) : null}
                   </div>
                   {selected === m.organizationId ? (
                     <span className="text-sm font-semibold" data-testid="selected-organization">

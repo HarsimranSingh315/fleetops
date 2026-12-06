@@ -17,6 +17,9 @@ transaction:
 Any failure (duplicate slug, the email belonging to another account, a disabled owner account) rolls
 everything back. Accounts are **never** linked by email.
 
+To suspend, reactivate or close an organization later, see
+[organization-status.md](organization-status.md).
+
 ## Who can run it
 
 - Only the `fleetops_operator` role (and the database administrator) can execute it. The API

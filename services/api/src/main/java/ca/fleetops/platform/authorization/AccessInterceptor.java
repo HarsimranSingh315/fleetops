@@ -2,8 +2,11 @@ package ca.fleetops.platform.authorization;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -22,6 +25,10 @@ import jakarta.servlet.http.HttpServletResponse;
  */
 @Component
 public class AccessInterceptor implements HandlerInterceptor {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AccessInterceptor.class);
+    private static final Set<String> WRITES = Set.of("POST", "PUT", "PATCH", "DELETE");
+    static final String SUSPENDED = "This organization is suspended. You can sign in and view, but not change anything. Contact FleetOps.";
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -42,6 +49,18 @@ public class AccessInterceptor implements HandlerInterceptor {
             return refuse(response, 403, "not-allowed", "You can't do this.");
         }
         TenantContext.Current current = TenantContext.current();
+        // FND-14 (PLT-05): a suspended organization is read only. Every write in it is refused here, before
+        // the controller; the database refuses it again (V202612060900) if a suspension lands in between.
+        if (current.organization().isPresent() && current.user().isPresent() && WRITES.contains(request.getMethod())) {
+            List<String> found = transactions.execute(s -> jdbc.queryForList(
+                    "SELECT status FROM fleetops.organization WHERE id = ?", String.class, current.organization().get().value()));
+            String status = found == null || found.isEmpty() ? null : found.get(0);
+            if (status != null && !"active".equals(status)) {
+                LOG.warn("Write refused: organization {} is {} ({} {})", current.organization().get().value(), status,
+                        request.getMethod(), request.getRequestURI());
+                return refuse(response, 403, "organization-suspended", SUSPENDED);
+            }
+        }
         return switch (access.value()) {
             case PUBLIC, IDENTITY -> true;
             case ACCOUNT -> current.user().isPresent() || refuse(response, 403, "not-allowed", "You can't do this.");

@@ -52,19 +52,21 @@ _Update this file at the end of every session that changes something. Keep it sh
 - ID-3 (#17, FND-13, PLT-04) is done: ID-3a (PR #69), ID-3b (PR #70) and the wrong-person follow-up
   (PR #71) merged on 5 Dec 2026. The founder ran the whole flow on the Mac with the Auth0 dev tenant and
   Mailpit: invite, email, "Set up my login", sign in, accept (synthetic test address).
-- **ID-4 (#19 FND-15, #14 FND-10; SEC-07, SEC-06)** is in review on branch `feat/19-id4-permission-matrix`.
-  It adds a permission matrix (deny by default; the API refuses to start if an endpoint has no rule),
-  checks in the write transaction, a role-change lock so no decision goes stale, generated tests for every
-  endpoint and role with hand-written expectations, and a cross-tenant catalogue. Scope approved with
-  three founder clarifications on #19 (5 Dec 2026).
+- ID-4 (#19 FND-15, #14 FND-10; SEC-07, SEC-06) is done: PR #72 merged on 5 Dec 2026 after the
+  independent review fix (the target membership is locked before its roles are read).
+- **FND-14 (#18, PLT-05)** is in review on branch `feat/18-fnd14-tenant-lifecycle`. The operator suspends,
+  reactivates or closes an organization with `scripts/organization-status.sh` and a reason
+  ([procedure](docs/engineering/operations/organization-status.md)). Suspended = sign in and read only:
+  the API answers writes with 403 `organization-suspended`, and a database trigger on every tenant table
+  refuses them too. Closed is final. Scope approved by the founder on #18 (5 Dec 2026).
 - Local note: another project's Grafana container on port 3000 made `localhost:3000` answer from both
   programs; stop it before `make web` (README troubleshooting).
 
 ## Next 3 tasks
 
-1. Founder: independent review of the ID-4 pull request.
-2. FND-14 (#18, PLT-05): suspended organizations become read-only, before the first business write
-   endpoint (independent review finding on #18).
+1. Founder: independent review of the FND-14 pull request.
+2. FND-16 (#20, SEC-08) audit log: provisioning and status changes then also write to it (today they have their own
+   operator-only records).
 3. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues

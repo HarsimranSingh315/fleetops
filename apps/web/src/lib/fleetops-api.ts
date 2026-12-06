@@ -54,7 +54,14 @@ export type Me = {
   displayName: string;
   email: string;
   selectedOrganizationId: string | null;
-  memberships: { organizationId: string; organizationName: string; organizationSlug: string; roles: string[] }[];
+  /** organizationStatus: "active", or "suspended" = sign-in and read only (PLT-05, FND-14). */
+  memberships: {
+    organizationId: string;
+    organizationName: string;
+    organizationSlug: string;
+    roles: string[];
+    organizationStatus: string;
+  }[];
 };
 
 export type ApiAction<T> = { ok: true; status: number; data: T | null } | { ok: false; status: number; code: string };

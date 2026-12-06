@@ -187,11 +187,14 @@ public class InvitationService {
                     hash, issuer, subject, person.email().toLowerCase(Locale.ROOT), person.name()));
         } catch (DataAccessException e) {
             String state = Caller.sqlState(e);
-            if (Caller.INVITATION_NOT_VALID_STATE.equals(state)) {
+            if (Caller.INVITATION_NOT_VALID_STATE.equals(state) || Caller.ORGANIZATION_CLOSED_STATE.equals(state)) {
                 throw new MembershipProblem(MembershipProblem.Kind.INVITATION_NOT_VALID);
             }
             if (Caller.UNIQUE_VIOLATION_STATE.equals(state)) {
                 throw new MembershipProblem(MembershipProblem.Kind.EMAIL_IN_USE);
+            }
+            if (Caller.ORGANIZATION_SUSPENDED_STATE.equals(state)) {
+                throw new MembershipProblem(MembershipProblem.Kind.ORGANIZATION_SUSPENDED);
             }
             throw e;
         }

@@ -74,7 +74,9 @@ const provider = new Provider(ISSUER, {
     return {
       accountId: id,
       async claims() {
-        return { sub: id, email: `${id.replace(/[^a-z0-9]/gi, "-")}@example.test`, email_verified: true, name: id };
+        // An invited person signs in with their email as the login name: that is their email, as with Auth0.
+        const email = id.includes("@") ? id : `${id.replace(/[^a-z0-9]/gi, "-")}@example.test`;
+        return { sub: id, email, email_verified: true, name: id };
       },
     };
   },

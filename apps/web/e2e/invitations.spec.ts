@@ -150,7 +150,10 @@ test("PLT04_signedInAsSomeoneElseCannotAccept", async ({ browser }) => {
   await expect(stranger.getByTestId("invitation-organization")).toHaveText(ORGANIZATION);
   await stranger.getByRole("link", { name: "I have a login: sign in" }).click();
   await signInAt(stranger, newEmail());
-  await stranger.getByRole("button", { name: "Accept invitation" }).click();
-  await expect(stranger.getByTestId("invitation-problem")).toBeVisible();
-  await expect(stranger).toHaveURL(/error=/);
+  // Someone else is signed in: the page explains instead of offering Accept...
+  await expect(stranger.getByTestId("invitation-other-person")).toContainText(email);
+  await expect(stranger.getByRole("button", { name: "Accept invitation" })).toHaveCount(0);
+  // ...and posting anyway is still refused by the API (verified-email check).
+  const forced = await stranger.request.post("/api/session/invitations/accept", { headers: { Origin: new URL(baseUrl()).origin } });
+  expect(forced.url()).toMatch(/\/invitations\/accept\?error=/);
 });

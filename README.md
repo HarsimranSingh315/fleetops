@@ -162,7 +162,9 @@ reason. "Client ... is not authorized to access resource server": authorize the 
 Application Access tab. Signed in but the account page says "FleetOps couldn't confirm your sign-in": the
 API refused the token; check the JWT Profile (RFC 9068), the issuer and audience lines, and that your
 computer's clock is set automatically (a clock an hour off makes every new 15-minute token look expired).
-Restart `make api` after changing `.env`.
+Restart `make api` after changing `.env`. If `http://localhost:3000` shows another program (for example a Grafana
+container from another project), stop that program first: both can listen on port 3000 at once, and the
+browser then reaches either one.
 
 **If something goes wrong:** run `make doctor` first. The status page also says which part is down
 and what to start. Port 5432 already in use usually means another PostgreSQL is running on your Mac

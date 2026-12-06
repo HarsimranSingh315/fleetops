@@ -77,10 +77,10 @@ _Update this file at the end of every session that changes something. Keep it sh
 - **First workflow (WF-01, #81), founder direction 5 Dec 2026:** a dispatcher books a synthetic freight order,
   which creates its load, then finds it on a dispatch board, locally on the Mac. Staging is deferred, and
   the provider, budget and Auth0 staging plan stay undecided. Milestone 1 also needs a second
-  organization that can't see it. Gates before any business schema: the partner check (one question:
-  [first-workflow-validation.md](docs/discovery/first-workflow-validation.md)), then the founder approves the
-  minimal [ADR-0009](docs/adr/0009-order-and-load.md) (order reference, one linked load, stops with sequence
-  and a location label) and CR-29. The minimal app shell (FND-18, #22) was approved on 6 Dec 2026.
+  organization that can't see it. Both gates are passed (6 Dec 2026): the partner approved the workflow
+  with no extra field ([partner check](docs/discovery/2026-12-06-wf01-partner-check.md)), and the founder
+  accepted [ADR-0009](docs/adr/0009-order-and-load.md) (order reference, one linked load, stops with
+  sequence and a location label) and approved CR-29.
 - Local note: another project's Grafana container on port 3000 made `localhost:3000` answer from both
   programs; stop it before `make web` (README troubleshooting).
 - **FND-18 (#22) minimal app shell, merged 6 Dec 2026 (PR #83; founder checked `/dispatch` on the Mac):** signed-in
@@ -105,9 +105,9 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
 
 1. Founder: confirm Auth0 Brute-force Protection and Suspicious IP Throttling are on in the dev tenant
    (Security → Attack Protection). (#17, #14 and #28 were closed with evidence on 5 Dec 2026.)
-2. WF-01 (#81), the first workflow: the founder chose the initial states (order `confirmed`, load `planned`),
-   one atomic command and the role grants on 6 Dec 2026. Waiting for the partner's answer; then approval of
-   ADR-0009 and CR-29, then the schema, API and board for the minimal slice, then the two-organization test.
+2. WF-01 (#81), the first workflow, **in build**: the partner approved it with no extra field, and the founder
+   accepted ADR-0009 and approved CR-29 (6 Dec 2026). Next: the schema, API and board for the minimal slice,
+   then the two-organization acceptance test.
 3. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

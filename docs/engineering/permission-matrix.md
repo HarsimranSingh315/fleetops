@@ -36,7 +36,7 @@ screens. (Clarified after the independent review of PR #72.)
 
 ## Proposed (not yet in code)
 
-Founder choice, 6 Dec 2026, for the first workflow (WF-01, #81; ADR-0009, Proposed). These move into the
+Founder choice, 6 Dec 2026, for the first workflow (WF-01, #81; ADR-0009, Accepted). These move into the
 main table above, and into `RolePermissions`, in the pull request that adds the order and load endpoints.
 Until then they grant nothing.
 

@@ -84,12 +84,13 @@ _Update this file at the end of every session that changes something. Keep it sh
 ## Next tasks
 
 1. Founder: confirm Auth0 Brute-force Protection and Suspicious IP Throttling are on in the dev tenant
-   (Security → Attack Protection). Decide whether to close #17 (FND-13, done in ID-3), #14 (FND-10,
-   done in ID-4) and #28 (FND-24, done in B2), which are still open.
+   (Security → Attack Protection). (#17, #14 and #28 were closed with evidence on 5 Dec 2026.)
 2. WF-01 (#81), the first workflow: the founder's partner check, then approval of ADR-0009 and CR-29
    (PR #82), then the schema, API and board for the minimal slice, then the two-organization test.
-   Staging (FND-21 Step 2) waits until after the local demo. FND-20 (#24), the full generator, stays queued.
-3. FND-19 (#23): owner/admin screens and the audit viewer, queued unless the founder brings it forward.
+3. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
+   a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
+   Auth0 staging plan and FND-21 Step 2 stay undecided.
+   Queued: FND-20 (#24) full synthetic data generator, FND-19 (#23) audit viewer, scale fixtures.
 4. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues

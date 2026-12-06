@@ -7,9 +7,9 @@
     "node": ">=24 <27"
   },
   "scripts": {
-    "dev": "next dev --port 3000",
+    "dev": "node server.mjs --dev",
     "build": "next build",
-    "start": "next start --port 3000",
+    "start": "node server.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",

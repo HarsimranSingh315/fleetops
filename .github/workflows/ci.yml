@@ -200,7 +200,25 @@ jobs:
         env:
           EXPECT_API_UP: "1"
           E2E_SIGN_IN: "1"
+          # FND-17: this suite signs in many times from one address; test-only, refused in staging and
+          # production. The limits themselves are proven in the next step, without it.
+          FLEETOPS_TEST_RATE_LIMIT_MULTIPLIER: "100"
         run: npm run test:e2e
+      - name: Rate-limit tests with the real thresholds (FND-17, SEC-13)
+        working-directory: apps/web
+        env:
+          # Real limits, but 90-second windows so a "fresh window" doesn't take 15 minutes (test-only).
+          FLEETOPS_TEST_RATE_LIMIT_WINDOW_SECONDS: "90"
+          E2E_ADMIN_DATABASE_URL: postgres://fleetops:ci-only-admin@localhost:5432/fleetops
+          E2E_SIGN_IN: "1"
+          E2E_RATE_LIMITS: "1"
+          E2E_REUSE_SERVER: "1"
+        run: |
+          nohup npm start > web-rate-limit.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:3000/ > /dev/null && break; sleep 1; done
+          curl -sf http://localhost:3000/ > /dev/null
+          node e2e/rate-limit-attack.mjs
+          npx playwright test e2e/rate-limit.spec.ts --project=desktop
       - name: Show the test sign-in server log and API warnings (test-only, synthetic data)
         if: failure()
         run: |
@@ -215,6 +233,7 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
             services/api/api.log
+            apps/web/web-rate-limit.log
             oidc.log
           if-no-files-found: ignore
 

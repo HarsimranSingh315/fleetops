@@ -1,7 +1,11 @@
+import { createHash } from "node:crypto";
+
 import { NextResponse } from "next/server";
 
-import { isSameOriginPost } from "@/lib/csrf";
+import { clientAddressOf, limited, LIMITS } from "@/lib/rate-limit";
+import { getAuth } from "@/lib/auth";
 import { invitationTokenAction } from "@/lib/fleetops-api";
+import { isSameOriginPost } from "@/lib/csrf";
 import { pendingInvitationToken } from "@/lib/invitations";
 
 /**
@@ -15,6 +19,15 @@ export async function POST(request: Request) {
   const back = (query: string) =>
     NextResponse.redirect(new URL(`/invitations/accept?${query}`, process.env.APP_BASE_URL), 303);
   const token = await pendingInvitationToken();
+  // FND-17 (SEC-13): this creates Auth0 logins, so it is limited per address and per invitation, BEFORE
+  // the API (and Auth0) is called.
+  const tooMany = await limited(getAuth()?.limiter ?? null, [
+    { limit: LIMITS.loginSetup, subject: clientAddressOf(request.headers) },
+    ...(token ? [{ limit: LIMITS.loginSetupPerInvitation, subject: createHash("sha256").update(token).digest("hex") }] : []),
+  ]);
+  if (tooMany) {
+    return tooMany;
+  }
   if (!token) {
     return back("error=invitation-not-valid");
   }

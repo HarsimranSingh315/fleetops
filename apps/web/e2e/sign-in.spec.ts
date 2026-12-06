@@ -1,4 +1,6 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
+
+import { expect, test } from "./fixtures";
 
 // ID-2 (#65) website sign-in tests. They need the test sign-in server (e2e/oidc/test-provider.mjs), the API
 // trusting it, and two provisioned test organizations, as set up in the CI "e2e-smoke" job. Synthetic data only.

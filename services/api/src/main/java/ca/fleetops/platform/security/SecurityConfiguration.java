@@ -24,6 +24,7 @@ import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
@@ -72,6 +73,9 @@ public class SecurityConfiguration {
         return new FailClosedJwtDecoder(decoder);
     }
 
+    /** The API only answers JSON: nothing in an answer may load, run or be framed (FND-17, SEC-14). */
+    static final String API_CONTENT_SECURITY_POLICY = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http, JwtDecoder jwtDecoder, IdentityResolver identities,
             MembershipGate gate, AuditLog audit, AccessInventory inventory) throws Exception {
@@ -99,6 +103,16 @@ public class SecurityConfiguration {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             // Bearer tokens only (sent by the web server, never a browser cookie), so CSRF doesn't apply here;
             // the web app protects its own cookie-based routes (ID-2).
+            // FND-17 (SEC-14): security headers on every answer, errors included. Spring Security's defaults
+            // stay (nosniff, frame DENY, no-store caching, HSTS over HTTPS); these add a policy that lets a
+            // JSON answer do nothing in a browser, no referrer, no device features, and an isolated opener.
+            .headers(headers -> headers
+                .frameOptions(frame -> frame.deny())
+                .addHeaderWriter(new StaticHeadersWriter("Content-Security-Policy", API_CONTENT_SECURITY_POLICY))
+                .addHeaderWriter(new StaticHeadersWriter("Referrer-Policy", "no-referrer"))
+                .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"))
+                .addHeaderWriter(new StaticHeadersWriter("Cross-Origin-Opener-Policy", "same-origin"))
+                .addHeaderWriter(new StaticHeadersWriter("Cross-Origin-Resource-Policy", "same-origin")))
             .csrf(csrf -> csrf.disable())
             .httpBasic(basic -> basic.disable())
             .formLogin(form -> form.disable())

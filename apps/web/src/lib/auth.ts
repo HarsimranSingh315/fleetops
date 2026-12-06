@@ -13,11 +13,13 @@ import type { NextRequest, NextResponse } from "next/server";
 import pg from "pg";
 
 import { apiBaseUrl } from "./api";
+import { limiterSettingsFromEnv, RateLimiter } from "./rate-limit.ts";
 import { parseKey } from "./session/crypto.ts";
 import { isPrivileged, STANDARD_LIMITS } from "./session/policy.ts";
 import { fleetops, PostgresSessionStore, type FleetOpsSessionData } from "./session/postgres-store.ts";
 
-export type Auth = { client: Auth0Client; store: PostgresSessionStore; issuer: string };
+/** limiter: FND-17 rate limits on the sign-in and invitation entry points (same database pool). */
+export type Auth = { client: Auth0Client; store: PostgresSessionStore; issuer: string; limiter: RateLimiter };
 
 /** Refresh the access token when it has less than this left (SDK and FleetOps use the same margin). */
 export const REFRESH_MARGIN_SECONDS = 60;
@@ -71,7 +73,9 @@ function build(): Auth | null {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 3000, idleTimeoutMillis: 30_000 });
   // Refresh locks only (ADR-0018): kept apart so lock waiters never starve the session reads and writes.
   const lockPool = new pg.Pool({ connectionString: databaseUrl, max: 3, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000 });
-  const store = new PostgresSessionStore({ pool, lockPool, key: parseKey(process.env.WEB_SESSION_ENCRYPTION_KEY), issuer });
+  const sessionKey = parseKey(process.env.WEB_SESSION_ENCRYPTION_KEY);
+  const store = new PostgresSessionStore({ pool, lockPool, key: sessionKey, issuer });
+  const limiter = new RateLimiter({ pool, sessionKey, settings: limiterSettingsFromEnv() });
 
   const client = new Auth0Client({
     domain,
@@ -101,7 +105,7 @@ function build(): Auth | null {
     signInReturnToPath: "/account",
     beforeSessionSaved: async (session) => enrich(session),
   });
-  return { client, store, issuer };
+  return { client, store, issuer, limiter };
 }
 
 function needsRefresh(session: SessionData): boolean {

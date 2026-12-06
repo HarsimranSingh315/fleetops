@@ -59,27 +59,37 @@ _Update this file at the end of every session that changes something. Keep it sh
   ([procedure](docs/engineering/operations/organization-status.md)). Suspended = sign in and read only;
   closed is final.
 - FND-16 (#20, SEC-08) is done: PR #74 and the review follow-up PR #75 merged on 5 Dec 2026 ("sign out
-  on every device" commits and audits locally before calling Auth0).
-- **FND-11 (#15, CR-14)** is in review on branch `feat/15-fnd11-idempotency`: one idempotency mechanism
-  for critical commands (ADR-0007, Proposed until merged), shown on "create invitation"; the website's
-  invite form sends a key per form. Keys expire after 7 days; the operator purges them with
-  `scripts/purge-idempotency-keys.sh` ([procedure](docs/engineering/operations/idempotency-keys.md)).
-  Known limit: an email handed to the mail server before a database rollback can't be undone.
-  Scope approved on #15 with the founder's correction (5 Dec 2026). The audit log is append-only under normal database permissions.
-  It records sign-ins and sign-outs (who and when only),
-  invitations, role changes, removals, operator actions and refused writes, with no free text, and only
-  the operator reads it for now ([procedure](docs/engineering/operations/audit-log.md)). Scope approved
-  on #20 with three founder clarifications (5 Dec 2026).
+  on every device" commits and audits locally before calling Auth0). The audit log is append-only under
+  normal database permissions. It records sign-ins and sign-outs (who and when only), invitations, role
+  changes, removals, operator actions and refused writes, with no free text, and only the operator reads
+  it for now ([procedure](docs/engineering/operations/audit-log.md)).
+- FND-11 (#15, CR-14) is done: PR #76 merged on 5 Dec 2026. One idempotency mechanism for critical
+  commands (ADR-0007), shown on "create invitation"; keys expire after 7 days and the operator purges them
+  with `scripts/purge-idempotency-keys.sh` ([procedure](docs/engineering/operations/idempotency-keys.md)).
+  Known limit: an email handed to the mail server before a database rollback can't be undone. Review
+  follow-up PR #77 (canonical fingerprint; ADR-0007 marked Accepted) is ready to merge.
+- **FND-17 (#21; SEC-10, SEC-13, SEC-14)** is in review on branch `feat/21-fnd17-security-hardening`:
+  rate limits on sign-in and invitation entry points (website, PostgreSQL counters with keyed hashes),
+  a trust boundary for the client address (`apps/web/server.mjs`), a strict nonce CSP and security
+  headers on every website and API answer, and reserved organization slugs
+  ([procedure](docs/engineering/operations/sign-in-protection.md)). Scope approved on #21 with the
+  founder's four clarifications (5 Dec 2026).
 - Local note: another project's Grafana container on port 3000 made `localhost:3000` answer from both
   programs; stop it before `make web` (README troubleshooting).
 
 ## Next tasks
 
-1. Founder: review of the FND-11 pull request (and merging accepts ADR-0007).
+1. Founder: merge PR #77; review the FND-17 pull request; confirm Auth0 Brute-force Protection and
+   Suspicious IP Throttling are on in the dev tenant (Security → Attack Protection).
 2. FND-19 (#23): owner/admin screens and the audit viewer, queued under the lean v0.1 direction.
 3. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues
+
+- **Staging requirements from FND-17 (#21):** the API must be reachable only privately (from the website),
+  never from the internet, because the website's rate limits protect only traffic through the website;
+  set `FLEETOPS_TRUSTED_PROXIES` to the real number of proxies in front of the website (never higher).
+- The website now always starts through `apps/web/server.mjs` (`npm run dev`, `npm start`, `make web`).
 
 - **4 Dec 2026, main CI run 47297814538:** the backend job failed once because Maven Central answered "not found" for `spring-boot-starter-parent:4.2.0` while other jobs in the same run downloaded it. Re-run passed (8/8, 71 tests). Cause: transient repository/CDN miss on a job with an empty Maven cache. If it repeats, re-run the job first; Spring Boot is not downgraded for it.
 

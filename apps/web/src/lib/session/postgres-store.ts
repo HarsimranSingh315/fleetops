@@ -275,6 +275,8 @@ export class PostgresSessionStore implements SessionDataStore {
 
   /** Deletes rows past their limits. Also runs on its own every `cleanupEvery` writes. */
   async cleanupExpired(): Promise<number> {
+    // FND-17: expired rate-limit counters (keyed address hashes) go too.
+    await this.#pool.query("DELETE FROM web_session.rate_limit WHERE expires_at <= $1", [this.#now()]);
     const result = await this.#pool.query("DELETE FROM web_session.session WHERE expires_at <= $1", [this.#now()]);
     return result.rowCount ?? 0;
   }

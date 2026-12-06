@@ -96,7 +96,10 @@ const provider = new Provider(ISSUER, {
 });
 provider.on("server_error", (_ctx, error) => console.error("[test-oidc] server_error", error));
 
-const events = { accessTokenTtl: ACCESS_TOKEN_TTL, refreshed: 0, refreshTokenReused: 0, grantRevoked: 0, refreshTokenRevoked: 0, tokenErrors: 0 };
+// managementUsersCreated / passwordTickets (FND-17): so the rate-limit test can prove no Auth0 call was
+// made once a limit was reached.
+const events = { accessTokenTtl: ACCESS_TOKEN_TTL, refreshed: 0, refreshTokenReused: 0, grantRevoked: 0, refreshTokenRevoked: 0, tokenErrors: 0,
+  managementUsersCreated: 0, passwordTickets: 0 };
 provider.on("grant.success", (ctx) => {
   if (ctx.oidc.params?.grant_type === "refresh_token") events.refreshed += 1;
 });
@@ -157,12 +160,14 @@ async function management(req, res, url) {
       identities: [{ connection: "Username-Password-Authentication" }] }] : []);
   }
   if (req.method === "POST" && url.pathname === "/api/v2/users") {
+    events.managementUsersCreated += 1;
     const body = JSON.parse(await readBody(req));
     const email = String(body.email).toLowerCase();
     logins.set(email, { userId: email, email, verified: false, passwordSet: false });
     return json(res, 201, { user_id: email, email, email_verified: false });
   }
   if (req.method === "POST" && url.pathname === "/api/v2/tickets/password-change") {
+    events.passwordTickets += 1;
     const body = JSON.parse(await readBody(req));
     ticketCount += 1;
     const id = `t${ticketCount}-${Math.random().toString(36).slice(2)}`;

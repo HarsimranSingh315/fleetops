@@ -35,7 +35,11 @@ public abstract class PostgresIntegrationTest {
     protected static final String WEB_PASSWORD = "web-test-only";
 
     // Same major version locally (compose), in CI and in tests; see ADR-0002.
-    protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+    // Every Spring test context keeps its own connection pool and the context cache keeps contexts alive,
+    // so the test database allows more connections than PostgreSQL's default 100 (FND-17: one more
+    // context crossed it). fsync=off is the container's own default, kept when the command is replaced.
+    protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
+            .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=200");
 
     static {
         POSTGRES.start();
@@ -49,6 +53,9 @@ public abstract class PostgresIntegrationTest {
         registry.add("spring.datasource.password", () -> APP_PASSWORD);
         registry.add("spring.flyway.user", () -> OWNER);
         registry.add("spring.flyway.password", () -> OWNER_PASSWORD);
+        // Small pools per test context (see above); no test needs more than a few connections at once.
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "5");
+        registry.add("spring.datasource.hikari.minimum-idle", () -> "1");
     }
 
     /** A new connection as the container's superuser: only for checks a FleetOps role can't make. */

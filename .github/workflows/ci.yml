@@ -214,6 +214,8 @@ jobs:
           E2E_RATE_LIMITS: "1"
           E2E_REUSE_SERVER: "1"
         run: |
+          # Start from empty counters: the main suite above (with the test multiplier) left its own.
+          psql "$E2E_ADMIN_DATABASE_URL" -c "DELETE FROM web_session.rate_limit"
           nohup npm start > web-rate-limit.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:3000/ > /dev/null && break; sleep 1; done
           curl -sf http://localhost:3000/ > /dev/null

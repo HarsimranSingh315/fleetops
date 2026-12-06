@@ -1,9 +1,9 @@
 # ADR-0009: Freight order, load and stops for the first demo slice
 
-- **Status:** Proposed. The founder settled the open choices on 6 Dec 2026 (section 5). Approval waits for the partner's answer (and their one field, if any), and it comes before any business schema is committed.
+- **Status:** **Accepted, 6 Dec 2026** (founder). The design partner approved the workflow and asked for no extra field ([partner check](../discovery/2026-12-06-wf01-partner-check.md)); the founder settled the choices in section 5.
 - **Date:** 2026-12-06
 - **Deciders:** Founder (approver); Claude (author)
-- **Requirements:** CR-15 (separate lifecycles), CR-16 (order and load are separate; 1 order = 1 load), CR-14 (idempotency), DSP-02 and DSP-07 (small parts of each). Issue WF-01 (#81). SRS clarification: CR-29 (Proposed).
+- **Requirements:** CR-15 (separate lifecycles), CR-16 (order and load are separate; 1 order = 1 load), CR-14 (idempotency), DSP-02 and DSP-07 (small parts of each). Issue WF-01 (#81). SRS clarification: CR-29 (Approved).
 
 ## Context
 
@@ -40,7 +40,7 @@ So the database refuses a stop whose organization differs from its load's, and a
 
 - **One initial state for each record in this slice.** No transitions are built yet.
 - Later changes are named commands with a transition table, recorded with who, when and why, and idempotent.
-- The order's lifecycle and the load's lifecycle are separate. The SRS DSP-05 single status list is clarified by CR-29 (Proposed): truck and driver assignment, and stop events, become their own lifecycles.
+- The order's lifecycle and the load's lifecycle are separate. The SRS DSP-05 single status list is clarified by CR-29 (Approved): truck and driver assignment, and stop events, become their own lifecycles.
 
 **Initial states (founder, 6 Dec 2026):**
 - **Order: `confirmed`.** Saving the order creates its load at once. A *draft* state can come later if dispatchers need to save incomplete orders.
@@ -79,7 +79,7 @@ Two commands (create the order, then its load) were considered and not chosen: t
 | Load's first state | `planned` | The load has its stops; assignment and dispatch come later |
 | One command or two | One atomic command | Order, its single load and both stops in one transaction; a retry with the same idempotency key returns the original result |
 | Roles besides the dispatcher | Owner and admin create and view; manager, support and accounting view only | Office visibility, narrow creation rights |
-| The partner's one field | **Pending the partner's answer** | If they confirm the workflow and can evaluate it with these fields, add nothing |
+| The partner's one field | **None** (partner check, 6 Dec 2026) | They approved the workflow and asked for no extra field |
 
 ## Later candidates (not in this slice)
 

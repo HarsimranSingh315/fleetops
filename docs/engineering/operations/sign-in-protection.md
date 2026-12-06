@@ -48,10 +48,18 @@ it removes any address headers the caller sent and sets its own:
 A request that didn't pass through `server.mjs` (for example if someone ran `next start` directly)
 lands in one shared bucket, which is strict rather than open, and the website logs a warning.
 
-**Staging and production requirements:**
-- The API is reachable **only privately**, from the website, never from the internet. The website's
-  limits protect only traffic that goes through the website.
-- `FLEETOPS_TRUSTED_PROXIES` matches the hosting's proxy chain (F-04).
+**Staging and production requirements** (checklist on FND-21, #25; founder review of PR #78):
+- **The web origin** is reachable **only through the trusted proxy**. A direct connection to the
+  website is refused, because a correct hop count only helps if every request comes through that
+  chain.
+- **The API** is reachable **only privately**, from the website, never from the internet. The
+  website's limits protect only traffic that goes through the website.
+- **The edge sanitizes forwarded address headers:** it sets or appends `X-Forwarded-For` with the
+  address it saw, and drops any `x-fleetops-*` headers the caller sent.
+- `FLEETOPS_TRUSTED_PROXIES` matches the real proxy chain (F-04).
+- **The limiter is tested through the deployed path:** from outside, forged `X-Forwarded-For` values
+  all land in one bucket, and the 21st sign-in start in 15 minutes gets 429. CI proves only the local
+  zero-proxy case.
 
 ## What is stored, and when it is deleted
 
@@ -103,6 +111,15 @@ The database refuses these as an organization's slug:
 - **SRS:** `api`, `www`, `app`, `mail`, `admin`;
 - **founder additions:** `auth`, `login`, `status`, `support`, `help`, `docs`, `security`, `billing`,
   `fleetops`.
+
+**Before migrating a database that already has organizations:** PostgreSQL checks existing rows when
+the constraint is added (migration `V202612061300`), so the migration fails if one already uses a
+reserved slug. Run this first, and rename any organization it finds, with the founder:
+
+```
+SELECT id, slug FROM fleetops.organization
+WHERE slug IN ('api','www','app','mail','admin','auth','login','status','support','help','docs','security','billing','fleetops');
+```
 
 Provisioning such a slug fails with "violates check constraint `organization_slug_not_reserved`".
 Nothing is created, and the failure is recorded. Slugs that only *contain* one of these words (for

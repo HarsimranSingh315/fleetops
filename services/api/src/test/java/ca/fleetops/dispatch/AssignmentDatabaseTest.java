@@ -70,7 +70,7 @@ class AssignmentDatabaseTest extends PostgresIntegrationTest {
                 }
             });
             Thread.sleep(300);
-            assertThat(waiting).isNotDone();
+            assertThat(waiting.isDone()).as("the second transaction waits").isFalse();
             // ...and is refused once the first commits.
             first.commit();
             SQLException refused = waiting.get(10, TimeUnit.SECONDS);

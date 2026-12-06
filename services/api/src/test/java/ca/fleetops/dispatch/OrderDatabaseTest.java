@@ -78,8 +78,9 @@ class OrderDatabaseTest extends PostgresIntegrationTest {
             stop(c, load, 1, "pickup");
             stop(c, load, 2, "pickup");
             stop(c, load, 3, "delivery");
-            c.commit();
+            // Read before commit: the tenant setting lasts only for this transaction.
             order = uuid(c, "SELECT order_id FROM fleetops.freight_load WHERE id = '" + load + "'");
+            c.commit();
         }
         try (Connection c = connectAs(APP, APP_PASSWORD)) {
             begin(c, org, dispatcher);

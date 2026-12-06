@@ -63,6 +63,7 @@ class AuditApiTest extends PostgresIntegrationTest {
         CATALOGUE.put("POST /api/v1/invitations/login-setup", "none: asks Auth0 for a link, changes nothing in FleetOps");
         CATALOGUE.put("PATCH /api/v1/memberships/{id}/roles", "membership.roles_changed");
         CATALOGUE.put("DELETE /api/v1/memberships/{id}", "membership.removed or membership.left");
+        CATALOGUE.put("POST /api/v1/orders", "order.created");
     }
 
     @DynamicPropertySource
@@ -166,6 +167,13 @@ class AuditApiTest extends PostgresIntegrationTest {
         given().auth().oauth2(ISSUER.accessToken(joiner)).header(HEADER, org.toString())
                 .delete("/api/v1/memberships/" + joinerMembership).then().statusCode(204);
 
+        // WF-01: an order with its load and stops; the event holds IDs only (no reference, no places).
+        as(owner).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("reference", "AUDIT-" + shortId(), "stops", List.of(
+                        Map.of("type", "pickup", "locationLabel", "Synthetic yard"),
+                        Map.of("type", "delivery", "locationLabel", "Synthetic dock"))))
+                .post("/api/v1/orders").then().statusCode(201);
+
         assertThat(events()).containsExactly(
                 "invitation.created " + ownerUser + " invitation {\"roles\": [\"dispatcher\"]}",
                 "invitation.revoked " + ownerUser + " invitation {}",
@@ -173,11 +181,13 @@ class AuditApiTest extends PostgresIntegrationTest {
                 "invitation.accepted " + joinerUser + " invitation {\"roles\": [\"support\"]}",
                 "membership.roles_changed " + ownerUser + " membership {\"to_roles\": [\"manager\"], \"from_roles\": [\"dispatcher\"]}",
                 "membership.removed " + ownerUser + " membership {}",
-                "membership.left " + joinerUser + " membership {}");
+                "membership.left " + joinerUser + " membership {}",
+                "order.created " + ownerUser + " freight_order {}");
         assertThat(text("SELECT request_id::text FROM fleetops.audit_event WHERE organization_id = ? AND action = 'membership.roles_changed'", org))
                 .isEqualTo(requestId);
         String everything = String.join(" ", strings("SELECT details::text FROM fleetops.audit_event WHERE organization_id = ?", org));
-        assertThat(everything).doesNotContain("@").doesNotContain(TOKENS.get(email));
+        assertThat(everything).doesNotContain("@").doesNotContain(TOKENS.get(email)).doesNotContain("AUDIT-")
+                .doesNotContain("Synthetic yard");
     }
 
     @Test

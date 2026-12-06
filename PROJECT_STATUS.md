@@ -49,17 +49,16 @@ _Update this file at the end of every session that changes something. Keep it sh
   PRs #66, #67 and #68 are merged (4 Dec 2026). The founder signed in on the Mac with the Auth0 dev tenant
   and a provisioned synthetic "Demo Carrier" (owner). Founder decision 4 Dec 2026: "sign out on every
   device" revokes the refresh tokens of FleetOps sessions only.
-- ID-3 (#17, FND-13, PLT-04): ID-3a (invitations, members, last-owner rule) merged in PR #69. Auth0 step 0
-  passed on the dev tenant (5 Dec 2026). **ID-3b** (invitation email, Auth0 login creation with a 1-hour
-  set-password link created on click, accept page, invite form) is in review on branch
-  `feat/17-id3b-invitation-delivery`. Founder-approved change: the email holds only the FleetOps link
-  (token in the URL fragment), so email scanners can't use up the Auth0 link.
+- ID-3 (#17, FND-13, PLT-04) is done: ID-3a (PR #69) and ID-3b (PR #70) merged on 5 Dec 2026. The founder
+  ran the whole flow on the Mac with the Auth0 dev tenant and Mailpit: invite, email, "Set up my login",
+  sign in, accept (synthetic test address). This follow-up hides "Accept" when someone else is signed in.
+- Local note: another project's Grafana container on port 3000 made `localhost:3000` answer from both
+  programs; stop it before `make web` (README troubleshooting).
 
 ## Next 3 tasks
 
-1. Founder: independent review of the ID-3b pull request; then add the new `.env` lines (mail and the
-   machine-to-machine app), restart `make api`, and try an invitation on the Mac (README, "Invitations").
-2. ID-4 (authorization rules per role for business routes), after the founder's go-ahead.
+1. Founder: review and merge the small ID-3 follow-up (wrong person signed in on the accept page).
+2. ID-4 (#18): authorization rules per role; scope on the issue for founder approval first.
 3. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues

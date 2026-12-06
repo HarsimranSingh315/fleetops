@@ -65,19 +65,27 @@ export default async function AcceptInvitationPage({
             You&apos;re invited to join <strong data-testid="invitation-organization">{lookup.data.organizationName}</strong>{" "}
             on FleetOps as <span data-testid="invitation-email">{lookup.data.email}</span>.
           </p>
-          {session ? (
-            <>
-              {session.user.email && session.user.email.toLowerCase() !== lookup.data.email.toLowerCase() ? (
-                <p className="mt-3 text-muted">
-                  You&apos;re signed in as {session.user.email}. To accept, sign in with {lookup.data.email} instead.
-                </p>
-              ) : null}
-              <form method="post" action="/api/session/invitations/accept" className="mt-4">
-                <button type="submit" className={button}>
-                  Accept invitation
-                </button>
-              </form>
-            </>
+          {session && session.user.email && session.user.email.toLowerCase() !== lookup.data.email.toLowerCase() ? (
+            // Signed in as someone else: accepting would be refused anyway, so don't offer it (#17 follow-up).
+            <div className="mt-4" data-testid="invitation-other-person">
+              <p>
+                You&apos;re signed in as {session.user.email}. This invitation is for {lookup.data.email}, so only they
+                can accept it.
+              </p>
+              <p className="mt-3">
+                Sign out, then open this page again and sign in as {lookup.data.email}. The invitation stays remembered on
+                this browser for one hour.
+              </p>
+              <a href="/auth/logout" className={`${button} mt-4 inline-block`}>
+                Sign out
+              </a>
+            </div>
+          ) : session ? (
+            <form method="post" action="/api/session/invitations/accept" className="mt-4">
+              <button type="submit" className={button}>
+                Accept invitation
+              </button>
+            </form>
           ) : (
             <>
               {existing ? (

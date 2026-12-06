@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { fleetopsOf, getAuth } from "@/lib/auth";
-import { isSameOriginPost } from "@/lib/csrf";
 import { apiAction, callApi, NotSignedIn, type Me } from "@/lib/fleetops-api";
+import { clientAddressOf, limited, LIMITS } from "@/lib/rate-limit";
+import { fleetopsOf, getAuth } from "@/lib/auth";
 import { forgetInvitation, pendingInvitationToken } from "@/lib/invitations";
 import { isPrivileged } from "@/lib/session/policy.ts";
+import { isSameOriginPost } from "@/lib/csrf";
 
 /**
  * Accept the pending invitation as the signed-in person (ID-3b, PLT-04). The API checks that their
@@ -13,6 +14,13 @@ import { isPrivileged } from "@/lib/session/policy.ts";
 export async function POST(request: Request) {
   if (!isSameOriginPost(request)) {
     return new NextResponse("Forbidden", { status: 403 });
+  }
+  // FND-17 (SEC-13): accepting counts against this address like opening an invitation.
+  const tooMany = await limited(getAuth()?.limiter ?? null, [
+    { limit: LIMITS.invitation, subject: clientAddressOf(request.headers) },
+  ]);
+  if (tooMany) {
+    return tooMany;
   }
   const auth = getAuth();
   const session = auth ? await auth.client.getSession() : null;

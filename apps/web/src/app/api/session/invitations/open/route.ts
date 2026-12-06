@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { clientAddressOf, limited, LIMITS } from "@/lib/rate-limit";
+import { getAuth } from "@/lib/auth";
 import { isSameOriginPost } from "@/lib/csrf";
 import { looksLikeToken, rememberInvitation } from "@/lib/invitations";
 
@@ -10,6 +12,13 @@ import { looksLikeToken, rememberInvitation } from "@/lib/invitations";
 export async function POST(request: Request) {
   if (!isSameOriginPost(request)) {
     return new NextResponse("Forbidden", { status: 403 });
+  }
+  // FND-17 (SEC-13): each try of an invitation token counts against this address.
+  const tooMany = await limited(getAuth()?.limiter ?? null, [
+    { limit: LIMITS.invitation, subject: clientAddressOf(request.headers) },
+  ]);
+  if (tooMany) {
+    return tooMany;
   }
   let token: unknown = null;
   try {

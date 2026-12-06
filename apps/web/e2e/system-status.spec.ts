@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+
+import { expect, test } from "./fixtures";
 
 // FND-04 smoke tests. When the API and database are running (as in CI), set EXPECT_API_UP=1.
 const expectApiUp = process.env.EXPECT_API_UP === "1";

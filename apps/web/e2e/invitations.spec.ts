@@ -1,4 +1,6 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
+
+import { expect, test } from "./fixtures";
 
 // ID-3b (#17) invitation flow end to end: owner invites → email (Mailpit) → invitee sets up a login (fake
 // Auth0 management in the test sign-in server) → signs in → accepts → is a member. Synthetic data only.

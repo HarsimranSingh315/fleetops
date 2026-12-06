@@ -22,7 +22,8 @@ export default defineConfig({
   webServer: {
     command: "npm run start",
     url: webUrl,
-    reuseExistingServer: !process.env.CI,
+    // FND-17: the rate-limit step starts its own website with the real thresholds and reuses it.
+    reuseExistingServer: !process.env.CI || process.env.E2E_REUSE_SERVER === "1",
     timeout: 60_000,
   },
 });

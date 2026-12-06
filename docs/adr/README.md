@@ -19,7 +19,7 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | 006 | Managed containers + managed PostgreSQL with point-in-time recovery + S3-compatible storage, Canadian region preferred | Pending (F-04) | Priced comparison at FND-21 |
 | 007 | One idempotency contract (planning pack, CR-14) as shared infrastructure | Accepted ([0007](0007-idempotency-contract.md)) | FND-11 (#15, PR #76) |
 | 008 | Separate state machine per object, each with a transition table in code and tests | Proposed | v0.2 |
-| 009 | Freight order and load are separate entities; 1 order → 1 load until A-04 says otherwise | Proposed | v0.2 |
+| 009 | Freight order and load are separate entities; 1 order → 1 load until A-04 says otherwise | Proposed ([0009](0009-order-and-load.md)): first-slice model for WF-01, waits for the design partner's answers and founder approval | WF-01 (#81), v0.2 |
 | 010 | Driver app as a PWA with an offline queue; at-least-once sending + idempotent processing | Moved later (CR-25): Samsara fleets use the Samsara Driver App | Experiment F-05 when the FleetOps driver app comes back |
 | 011 | Transactional outbox + in-app workers; at-least-once; idempotent consumers; order per aggregate only | Proposed | First async feature |
 | 012 | Malware scanning with ClamAV in a separate worker container | Pending (cost check) | Before v0.4 |

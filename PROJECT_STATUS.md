@@ -74,6 +74,12 @@ _Update this file at the end of every session that changes something. Keep it sh
   headers on every website and API answer, and reserved organization slugs
   ([procedure](docs/engineering/operations/sign-in-protection.md)). Staging needs a verified proxy
   boundary first (checklist on FND-21, #25).
+- **First workflow (WF-01, #81), founder direction 5 Dec 2026:** a dispatcher books a synthetic freight order,
+  which creates its load, then finds it on a dispatch board, locally on the Mac. Staging is deferred, and
+  the provider, budget and Auth0 staging plan stay undecided. Gates before any business schema: the design
+  partner confirms the workflow (questions: [first-workflow-validation.md](docs/discovery/first-workflow-validation.md))
+  and the founder approves [ADR-0009](docs/adr/0009-order-and-load.md). The smallest app shell (FND-18, #22) is
+  scoped first.
 - Local note: another project's Grafana container on port 3000 made `localhost:3000` answer from both
   programs; stop it before `make web` (README troubleshooting).
 

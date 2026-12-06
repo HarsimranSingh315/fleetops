@@ -57,12 +57,17 @@ class OrganizationLifecycleDatabaseTest extends PostgresIntegrationTest {
     @Test
     void PLT05_onlyTheOperatorCanChangeAnOrganizationsStatus() throws SQLException {
         UUID org = organization();
-        for (String[] role : new String[][] { { APP, APP_PASSWORD }, { WEB, WEB_PASSWORD }, { READONLY, READONLY_PASSWORD } }) {
-            try (Connection c = connectAs(role[0], role[1]);
-                 PreparedStatement s = c.prepareStatement("SELECT fleetops.set_organization_status(?, 'suspended', 'synthetic')")) {
-                s.setObject(1, org);
-                assertThatThrownBy(s::executeQuery).as(role[0]).isInstanceOf(SQLException.class)
-                        .satisfies(e -> assertThat(((SQLException) e).getSQLState()).isEqualTo("42501"));
+        // The read-only role can't log in (#50), so every role is tried through the administrator's SET ROLE.
+        for (String role : List.of(APP, WEB, READONLY)) {
+            try (Connection c = connectAsAdministrator()) {
+                try (Statement s = c.createStatement()) {
+                    s.execute("SET ROLE " + role);
+                }
+                try (PreparedStatement s = c.prepareStatement("SELECT fleetops.set_organization_status(?, 'suspended', 'synthetic')")) {
+                    s.setObject(1, org);
+                    assertThatThrownBy(s::executeQuery).as(role).isInstanceOf(SQLException.class)
+                            .satisfies(e -> assertThat(((SQLException) e).getSQLState()).isEqualTo("42501"));
+                }
             }
         }
         assertThat(status(org)).isEqualTo("active");

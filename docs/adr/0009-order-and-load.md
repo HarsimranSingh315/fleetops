@@ -1,6 +1,6 @@
 # ADR-0009: Freight order, load and stops for the first demo slice
 
-- **Status:** Proposed. The founder approves it after the partner check and after revising it with the partner's answer. Approval comes before any business schema is committed.
+- **Status:** Proposed. The founder settled the open choices on 6 Dec 2026 (section 5). Approval waits for the partner's answer (and their one field, if any), and it comes before any business schema is committed.
 - **Date:** 2026-12-06
 - **Deciders:** Founder (approver); Claude (author)
 - **Requirements:** CR-15 (separate lifecycles), CR-16 (order and load are separate; 1 order = 1 load), CR-14 (idempotency), DSP-02 and DSP-07 (small parts of each). Issue WF-01 (#81). SRS clarification: CR-29 (Proposed).
@@ -42,33 +42,44 @@ So the database refuses a stop whose organization differs from its load's, and a
 - Later changes are named commands with a transition table, recorded with who, when and why, and idempotent.
 - The order's lifecycle and the load's lifecycle are separate. The SRS DSP-05 single status list is clarified by CR-29 (Proposed): truck and driver assignment, and stop events, become their own lifecycles.
 
-**State names to choose** (section 5): the order's initial state (founder candidates: *draft* or *confirmed*) and the load's (founder candidate: *planned*; the planning pack's shipment table starts at *Booked*).
+**Initial states (founder, 6 Dec 2026):**
+- **Order: `confirmed`.** Saving the order creates its load at once. A *draft* state can come later if dispatchers need to save incomplete orders.
+- **Load: `planned`.** The load has its pickup and delivery stops; assignment and dispatch come later. (The planning pack's shipment table starts at *Booked*; CR-29 records that the first slice starts at *planned*.)
 
 ### 3. Commands
 
-**Recommended: one command**, `createOrderWithLoad`. It creates the order, its load and its stops in one transaction, so there is never an order without its load.
-- Idempotent through `IdempotentCommands` (CR-14), so a double click creates one order.
+**One atomic command (founder, 6 Dec 2026):** `createOrderWithLoad`. It creates the order, its single load and its pickup and delivery stops in one transaction, so there is never an order without its load.
+- Idempotent through `IdempotentCommands` (CR-14): a retry with the same key returns the original result, so a double click creates one order.
 - Audited as `order.created`, with IDs only (no free text).
 - Permission checked inside the transaction.
 
-The alternative is two commands (create the order, then create its load). It matches the milestone's wording more closely, but it allows an order with no load in between, and it needs a second idempotent command. Section 5 asks you to choose.
+Two commands (create the order, then its load) were considered and not chosen: they allow an order with no load in between, and need a second idempotent command.
 
 ### 4. Permissions, board and isolation
 
-- **Permissions:** the dispatcher creates and views, for the acceptance test. Which other roles may create or view is decided before the permission matrix is approved.
+- **Permissions (founder, 6 Dec 2026):**
+
+  | Permission | owner | admin | manager | dispatcher | support | accounting | driver |
+  |---|---|---|---|---|---|---|---|
+  | `orders.create`: create an order with its load and stops | ✓ | ✓ | | ✓ | | | |
+  | `loads.view`: see orders, loads and the board | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+
+  Creation stays narrow, and the office can see the board. Drivers see nothing here yet. These grants are in the "Proposed" table of the permission matrix; they move into its main table (and `RolePermissions`) in the pull request that adds the endpoints.
 - **Board:** a list of loads, newest first. Each row shows the order reference, the load status, and the stops in sequence (type and location label). No filters, search, sorting, maps, calendars or drag-and-drop.
 - **Isolation:**
   - an automated test that a user in organization B can't list, open or change A's records (404);
   - every new API route added to the cross-tenant catalogue;
   - a manual two-organization check on the Mac as the demo minimum.
 
-## 5. Open choices (decide after the partner check)
+## 5. Choices (founder, 6 Dec 2026)
 
-1. **Order's initial state:** *draft* or *confirmed*?
-2. **Load's initial state:** *planned* or *booked*?
-3. **One command or two** for creating the order and its load?
-4. **Which roles besides the dispatcher** may create and view?
-5. **The partner's one field,** if any: add it here, and to #81, before approval.
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Order's first state | `confirmed` | Saving the order creates its load at once. *Draft* later if dispatchers need to save incomplete orders |
+| Load's first state | `planned` | The load has its stops; assignment and dispatch come later |
+| One command or two | One atomic command | Order, its single load and both stops in one transaction; a retry with the same idempotency key returns the original result |
+| Roles besides the dispatcher | Owner and admin create and view; manager, support and accounting view only | Office visibility, narrow creation rights |
+| The partner's one field | **Pending the partner's answer** | If they confirm the workflow and can evaluate it with these fields, add nothing |
 
 ## Later candidates (not in this slice)
 

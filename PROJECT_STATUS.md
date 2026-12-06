@@ -105,9 +105,10 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
 
 1. Founder: confirm Auth0 Brute-force Protection and Suspicious IP Throttling are on in the dev tenant
    (Security → Attack Protection). (#17, #14 and #28 were closed with evidence on 5 Dec 2026.)
-2. WF-01 (#81), the first workflow, **in build**: the partner approved it with no extra field, and the founder
-   accepted ADR-0009 and approved CR-29 (6 Dec 2026). Next: the schema, API and board for the minimal slice,
-   then the two-organization acceptance test.
+2. WF-01 (#81), the first workflow, **built, PR open** (6 Dec 2026): one save creates a confirmed order, its
+   planned load and both stops; the board lists loads with their stops; another company gets nothing
+   (API, cross-tenant catalogue and a two-company Playwright test). Next: the founder's local demo on the Mac
+   (README, "Try the first workflow"), then a dispatcher decides whether assignment is workflow 2.
 3. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

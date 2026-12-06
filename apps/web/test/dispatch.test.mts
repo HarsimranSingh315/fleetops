@@ -1,0 +1,42 @@
+// WF-01 (#81): the new-order form's checks and who sees the "New order" button. The API checks both again.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { mayCreateOrders, orderErrorMessage, orderFromForm } from "../src/lib/dispatch.ts";
+
+describe("WF-01 new-order form", () => {
+  it("DSP02_formBecomesOneOrderWithAPickupThenADelivery", () => {
+    const result = orderFromForm({ reference: "  SYN-1001 ", pickup: " Calgary yard", delivery: "Red Deer DC " });
+    assert.deepEqual(result, {
+      ok: true,
+      body: {
+        reference: "SYN-1001",
+        stops: [
+          { type: "pickup", locationLabel: "Calgary yard" },
+          { type: "delivery", locationLabel: "Red Deer DC" },
+        ],
+      },
+    });
+  });
+
+  it("DSP02_formRefusesEmptyLongOrControlCharacterValues", () => {
+    for (const reference of ["", "   ", "x".repeat(41), "SYN\u00071"]) {
+      assert.deepEqual(orderFromForm({ reference, pickup: "A", delivery: "B" }), { ok: false, code: "invalid-reference" });
+    }
+    for (const label of ["", "x".repeat(81), "line\nbreak"]) {
+      assert.deepEqual(orderFromForm({ reference: "SYN-1", pickup: label, delivery: "B" }), { ok: false, code: "invalid-location" });
+      assert.deepEqual(orderFromForm({ reference: "SYN-1", pickup: "A", delivery: label }), { ok: false, code: "invalid-location" });
+    }
+  });
+
+  it("DSP02_onlyOwnerAdminAndDispatcherSeeTheNewOrderButton", () => {
+    for (const role of ["owner", "admin", "dispatcher"]) assert.equal(mayCreateOrders([role]), true, role);
+    for (const role of ["manager", "support", "accounting", "driver"]) assert.equal(mayCreateOrders([role]), false, role);
+    assert.equal(mayCreateOrders(["support", "dispatcher"]), true);
+  });
+
+  it("DSP02_errorCodesBecomePlainMessagesAndUnknownCodesAGeneralOne", () => {
+    assert.match(orderErrorMessage("reference-taken"), /already exists/);
+    assert.match(orderErrorMessage("http-500"), /couldn't be saved/);
+  });
+});

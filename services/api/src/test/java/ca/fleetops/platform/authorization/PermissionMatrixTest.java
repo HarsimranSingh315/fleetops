@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -90,6 +91,10 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         EXPECTED.put("GET /api/v1/memberships",                new int[] {200, 200, 403, 403, 403, 403, 403, 404, 403, 401});
         EXPECTED.put("PATCH /api/v1/memberships/{id}/roles",   new int[] {200, 200, 403, 403, 403, 403, 403, 404, 403, 401});
         EXPECTED.put("DELETE /api/v1/memberships/{id}",        new int[] {204, 204, 403, 403, 403, 403, 403, 404, 403, 401});
+        // WF-01 (#81, founder 6 Dec 2026): owner, admin and dispatcher create; the office roles view; drivers neither.
+        EXPECTED.put("POST /api/v1/orders",                    new int[] {201, 201, 403, 201, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/loads",                      new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/loads/{id}",                 new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
     }
 
     @Autowired
@@ -166,6 +171,15 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
                     .patch("/api/v1/memberships/" + freshMember() + "/roles").statusCode();
             case "DELETE /api/v1/memberships/{id}" -> request.header(HEADER, inOrganization)
                     .delete("/api/v1/memberships/" + freshMember()).statusCode();
+            case "POST /api/v1/orders" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("reference", "PM-" + shortId(), "stops", List.of(
+                            Map.of("type", "pickup", "locationLabel", "Synthetic yard"),
+                            Map.of("type", "delivery", "locationLabel", "Synthetic dock"))))
+                    .post("/api/v1/orders").statusCode();
+            case "GET /api/v1/loads" -> request.header(HEADER, inOrganization).get("/api/v1/loads").statusCode();
+            case "GET /api/v1/loads/{id}" -> request.header(HEADER, inOrganization)
+                    .get("/api/v1/loads/" + freshLoad()).statusCode();
             default -> throw new AssertionError("No request written for " + endpoint + "; add one here and a row in EXPECTED");
         };
     }
@@ -203,6 +217,27 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
                 id, orgA, "pending-" + shortId() + "@example.test", UUID.randomUUID().toString().replace("-", "")
                         + UUID.randomUUID().toString().replace("-", ""), ownerA);
         return id;
+    }
+
+    /** A synthetic order with its load and two stops in organization A, made in one statement. */
+    private UUID freshLoad() throws SQLException {
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement("""
+                WITH o AS (INSERT INTO fleetops.freight_order (organization_id, reference, created_by_membership)
+                           VALUES (?, ?, ?) RETURNING organization_id, id),
+                     l AS (INSERT INTO fleetops.freight_load (organization_id, order_id)
+                           SELECT organization_id, id FROM o RETURNING organization_id, id)
+                INSERT INTO fleetops.load_stop (organization_id, load_id, sequence, stop_type, location_label)
+                SELECT l.organization_id, l.id, s.seq, s.kind, s.label FROM l,
+                       (VALUES (1, 'pickup', 'Synthetic yard'), (2, 'delivery', 'Synthetic dock')) AS s (seq, kind, label)
+                RETURNING load_id""")) {
+            s.setObject(1, orgA);
+            s.setString(2, "PM-LOAD-" + shortId());
+            s.setObject(3, ownerA);
+            try (ResultSet rs = s.executeQuery()) {
+                rs.next();
+                return rs.getObject(1, UUID.class);
+            }
+        }
     }
 
     private UUID freshMember() throws SQLException {

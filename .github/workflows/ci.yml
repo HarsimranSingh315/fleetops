@@ -174,7 +174,7 @@ jobs:
           nohup java -jar target/fleetops-api-*.jar --spring.profiles.active=dev > api.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://localhost:8080/actuator/health && break; sleep 2; done
           curl -sf http://localhost:8080/actuator/health
-      - name: Provision three synthetic test organizations
+      - name: Provision synthetic test organizations
         env:
           PGPASSWORD: ci-only-admin
           FLEETOPS_DB_ADMIN_PSQL: psql -h localhost -U fleetops -d fleetops
@@ -183,6 +183,20 @@ jobs:
           bash scripts/provision-organization.sh e2e-carrier-b "E2E Carrier B" https://oidc.fleetops.test/ "auth0|e2e-owner-b" owner-b@example.test "E2E Owner B"
           # FND-18: the app-shell tests sign in as their own owner, so other suites' sign-outs can't end them.
           bash scripts/provision-organization.sh e2e-carrier-c "E2E Carrier C" https://oidc.fleetops.test/ "auth0|e2e-shell" owner-c@example.test "E2E Shell Owner"
+          # WF-01 (#81): company A (D) with a dispatcher, and company B (E) that must not see A's loads.
+          bash scripts/provision-organization.sh e2e-carrier-d "E2E Carrier D" https://oidc.fleetops.test/ "auth0|e2e-wf01-owner" owner-d@example.test "E2E WF01 Owner"
+          bash scripts/provision-organization.sh e2e-carrier-e "E2E Carrier E" https://oidc.fleetops.test/ "auth0|e2e-wf01-other" owner-e@example.test "E2E WF01 Other"
+          psql -h localhost -U fleetops -d fleetops -v ON_ERROR_STOP=1 -q <<'SQL'
+          WITH u AS (INSERT INTO fleetops.user_account (email, display_name)
+                     VALUES ('dispatcher-d@example.test', 'E2E WF01 Dispatcher') RETURNING id),
+               i AS (INSERT INTO fleetops.external_identity (issuer, subject, user_id)
+                     SELECT 'https://oidc.fleetops.test/', 'auth0|e2e-wf01-dispatcher', id FROM u),
+               m AS (INSERT INTO fleetops.membership (organization_id, user_id)
+                     SELECT o.id, u.id FROM u, fleetops.organization o WHERE o.slug = 'e2e-carrier-d'
+                     RETURNING organization_id, id)
+          INSERT INTO fleetops.membership_role (organization_id, membership_id, role)
+          SELECT organization_id, id, 'dispatcher' FROM m;
+          SQL
           echo "E2E_FOREIGN_ORG_ID=$(psql -h localhost -U fleetops -d fleetops -tAc "select id from fleetops.organization where slug = 'e2e-carrier-b'")" >> "$GITHUB_ENV"
       - name: Session store and session audit tests against PostgreSQL as fleetops_web (ID-2, FND-16)
         working-directory: apps/web

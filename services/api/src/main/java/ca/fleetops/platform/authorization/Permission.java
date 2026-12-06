@@ -9,7 +9,11 @@ public enum Permission {
     PROFILE_READ("profile.read"),
     INVITATIONS_MANAGE("invitations.manage"),
     MEMBERS_MANAGE("members.manage"),
-    MEMBERSHIP_LEAVE("membership.leave");
+    MEMBERSHIP_LEAVE("membership.leave"),
+    /** WF-01 (#81, ADR-0009): create an order with its load and stops. */
+    ORDERS_CREATE("orders.create"),
+    /** WF-01 (#81, ADR-0009): see orders, loads and the dispatch board. */
+    LOADS_VIEW("loads.view");
 
     private final String key;
 

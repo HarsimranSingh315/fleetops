@@ -26,6 +26,8 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `membership.leave` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `invitations.manage` | ✓ | ✓ | | | | | |
 | `members.manage` | ✓ | ✓ | | | | | |
+| `orders.create` | ✓ | ✓ | | ✓ | | | |
+| `loads.view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 
 **`/me` and `profile.read`.** Every active FleetOps account may read its own account through
 `GET /api/v1/me`, including **before choosing an organization**: the website needs it to show the
@@ -34,16 +36,10 @@ organization selected, the caller must be an active member there, or the answer 
 is granted to every role, so the table agrees with that. It is kept for future per-organization profile
 screens. (Clarified after the independent review of PR #72.)
 
-## Proposed (not yet in code)
-
-Founder choice, 6 Dec 2026, for the first workflow (WF-01, #81; ADR-0009, Accepted). These move into the
-main table above, and into `RolePermissions`, in the pull request that adds the order and load endpoints.
-Until then they grant nothing.
-
-| Proposed permission | owner | admin | manager | dispatcher | support | accounting | driver |
-|---|---|---|---|---|---|---|---|
-| `orders.create` (an order with its load and stops) | ✓ | ✓ | | ✓ | | | |
-| `loads.view` (orders, loads and the dispatch board) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+**`orders.create` and `loads.view`** (WF-01, #81; ADR-0009; founder choice, 6 Dec 2026). Owner, admin and
+dispatcher create an order with its load and stops; manager, support and accounting see the dispatch board
+but don't create; drivers see neither until the driver features. The services check both permissions again
+inside their transaction (`CurrentPermissions`).
 
 ## Endpoints
 
@@ -59,6 +55,9 @@ Until then they grant nothing.
 | `GET /api/v1/memberships` | `members.manage` |
 | `PATCH /api/v1/memberships/{id}/roles` | `members.manage` (plus the owner-only rules) |
 | `DELETE /api/v1/memberships/{id}` | account; your own membership needs `membership.leave`, someone else's needs `members.manage` |
+| `POST /api/v1/orders` | `orders.create` (idempotent: needs an `Idempotency-Key`) |
+| `GET /api/v1/loads` | `loads.view` |
+| `GET /api/v1/loads/{id}` | `loads.view` (another organization's load: 404) |
 
 Expected answers per endpoint and caller (including other organizations, people without an account and
 anonymous callers) are written out by hand in `PermissionMatrixTest`, independently of this table and of

@@ -14,16 +14,22 @@ import java.util.Set;
 public final class RolePermissions {
 
     private static final Set<Permission> EVERY_MEMBER = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE);
+    /** Owner and admin: people, plus creating and viewing orders and loads (WF-01, founder 6 Dec 2026). */
     private static final Set<Permission> PEOPLE_MANAGERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
-            Permission.INVITATIONS_MANAGE, Permission.MEMBERS_MANAGE);
+            Permission.INVITATIONS_MANAGE, Permission.MEMBERS_MANAGE, Permission.ORDERS_CREATE, Permission.LOADS_VIEW);
+    private static final Set<Permission> DISPATCHERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
+            Permission.ORDERS_CREATE, Permission.LOADS_VIEW);
+    /** Manager, support and accounting see the board but don't create (WF-01, founder 6 Dec 2026). */
+    private static final Set<Permission> OFFICE_VIEWERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
+            Permission.LOADS_VIEW);
 
     static final Map<String, Set<Permission>> MATRIX = Map.of(
             "owner", PEOPLE_MANAGERS,
             "admin", PEOPLE_MANAGERS,
-            "manager", EVERY_MEMBER,
-            "dispatcher", EVERY_MEMBER,
-            "support", EVERY_MEMBER,
-            "accounting", EVERY_MEMBER,
+            "manager", OFFICE_VIEWERS,
+            "dispatcher", DISPATCHERS,
+            "support", OFFICE_VIEWERS,
+            "accounting", OFFICE_VIEWERS,
             "driver", EVERY_MEMBER);
 
     private RolePermissions() {

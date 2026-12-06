@@ -64,7 +64,7 @@ Two commands (create the order, then its load) were considered and not chosen: t
   | `orders.create`: create an order with its load and stops | ✓ | ✓ | | ✓ | | | |
   | `loads.view`: see orders, loads and the board | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 
-  Creation stays narrow, and the office can see the board. Drivers see nothing here yet. These grants are in the "Proposed" table of the permission matrix; they move into its main table (and `RolePermissions`) in the pull request that adds the endpoints.
+  Creation stays narrow, and the office can see the board. Drivers see nothing here yet. These grants are in the permission matrix and in `RolePermissions` since the WF-01 build pull request.
 - **Board:** a list of loads, newest first. Each row shows the order reference, the load status, and the stops in sequence (type and location label). No filters, search, sorting, maps, calendars or drag-and-drop.
 - **Isolation:**
   - an automated test that a user in organization B can't list, open or change A's records (404);

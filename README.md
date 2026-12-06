@@ -128,6 +128,19 @@ this; synthetic data only until written authorization). Full procedure:
 bash scripts/provision-organization.sh demo-carrier "Demo Carrier" https://YOUR-TENANT/ "auth0|YOUR-USER-ID" you@example.com "Your Name"
 ```
 
+**Try the first workflow (WF-01, #81).** Synthetic data only. After `git pull`, restart `make api` (it
+adds the order and load tables) and `make web`, then:
+
+1. Open http://localhost:3000/dispatch, sign in, and choose your organization at the top.
+2. Click **New order**. Enter a made-up reference (for example `SYN-1001`), a pickup and a delivery location,
+   and click **Save order**. The board shows the load as *Planned*, with both stops.
+3. To check that another company can't see it: create a second synthetic login in the Auth0 dev tenant
+   (User Management → Users), provision a second organization for it with the script above (another slug
+   and name), and sign in as that person in a private window. Their board says "No loads yet".
+
+Owners, administrators and dispatchers can create orders; managers, support and accounting only see the
+board (`docs/engineering/permission-matrix.md`).
+
 **Website sign-in (ID-2).** The website keeps sessions in PostgreSQL (ADR-0018), so it needs its own
 database role and keys. Copy the new lines from `.env.example` into your `.env` (`FLEETOPS_WEB_DB_PASSWORD`,
 `FLEETOPS_AUTH_JWK_SET_URI`, the `AUTH0_*` lines, `WEB_SESSION_ENCRYPTION_KEY`, `APP_BASE_URL`), then run

@@ -1,5 +1,8 @@
 package ca.fleetops.platform.membership.api;
 
+import ca.fleetops.platform.authorization.Access;
+import ca.fleetops.platform.authorization.AccessLevel;
+import ca.fleetops.platform.authorization.Permission;
 import java.util.List;
 import java.util.UUID;
 
@@ -50,34 +53,40 @@ public class InvitationController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.INVITATIONS_MANAGE)
     public InvitationView invite(@RequestBody InviteRequest request) {
         return invitations.invite(request.email(), request.roles());
     }
 
     @GetMapping
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.INVITATIONS_MANAGE)
     public List<InvitationView> list() {
         return invitations.list();
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.INVITATIONS_MANAGE)
     public void revoke(@PathVariable("id") UUID id) {
         invitations.revoke(id);
     }
 
     /** Needs no sign-in, only the token. POST, so the token never appears in a URL or a log line. */
     @PostMapping("/lookup")
+    @Access(AccessLevel.PUBLIC)
     public OpenInvitation lookup(@RequestBody TokenRequest request) {
         return invitations.open(request.token());
     }
 
     /** Needs no sign-in, only the token. Returns a one-time set-password link, or "existing-login". */
     @PostMapping("/login-setup")
+    @Access(AccessLevel.PUBLIC)
     public LoginSetupResult setUpLogin(@RequestBody TokenRequest request) {
         return invitations.setUpLogin(request.token());
     }
 
     @PostMapping("/accept")
+    @Access(AccessLevel.IDENTITY)
     public Accepted accept(@RequestBody AcceptRequest request, @AuthenticationPrincipal Jwt jwt) {
         return new Accepted(invitations.accept(request.token(), String.valueOf(jwt.getIssuer()), jwt.getSubject(),
                 jwt.getTokenValue()));

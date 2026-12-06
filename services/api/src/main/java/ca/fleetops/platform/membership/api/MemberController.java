@@ -1,5 +1,8 @@
 package ca.fleetops.platform.membership.api;
 
+import ca.fleetops.platform.authorization.Access;
+import ca.fleetops.platform.authorization.AccessLevel;
+import ca.fleetops.platform.authorization.Permission;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,17 +37,22 @@ public class MemberController {
     }
 
     @GetMapping
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.MEMBERS_MANAGE)
     public List<MemberView> list() {
         return members.list();
     }
 
     @PatchMapping("/{id}/roles")
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.MEMBERS_MANAGE)
     public RolesView changeRoles(@PathVariable("id") UUID id, @RequestBody RolesRequest request) {
         return new RolesView(members.changeRoles(id, request.roles()));
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    // Leaving (your own membership) needs membership.leave; removing someone else needs members.manage.
+    // Which one applies depends on the target, so MemberService decides inside its transaction.
+    @Access(AccessLevel.ACCOUNT)
     public void remove(@PathVariable("id") UUID id) {
         members.remove(id);
     }

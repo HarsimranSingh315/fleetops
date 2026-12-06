@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.dao.DataAccessException;
+
+import ca.fleetops.platform.authorization.Permission;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -40,9 +42,7 @@ public class MemberService {
         Caller.organization();
         return transactions.execute(status -> {
             Caller caller = Caller.load(jdbc);
-            if (!Roles.managesPeople(caller.roles())) {
-                throw new MembershipProblem(MembershipProblem.Kind.NOT_ALLOWED);
-            }
+            Roles.require(caller.roles(), Permission.MEMBERS_MANAGE);
             return jdbc.query("""
                     SELECT m.id, u.id, u.display_name, u.email,
                            coalesce(array_agg(r.role ORDER BY r.role) FILTER (WHERE r.role IS NOT NULL), '{}')
@@ -76,10 +76,7 @@ public class MemberService {
             added.removeAll(target.roles());
             List<String> touched = new ArrayList<>(removed);
             touched.addAll(added);
-            if (!Roles.managesPeople(caller.roles())) {
-                throw new MembershipProblem(MembershipProblem.Kind.NOT_ALLOWED);
-            }
-            Roles.requireMayGrant(caller.roles(), touched);
+            Roles.requireMayGrant(caller.roles(), touched, Permission.MEMBERS_MANAGE);
             for (String role : removed) {
                 jdbc.update("DELETE FROM fleetops.membership_role WHERE organization_id = ? AND membership_id = ? AND role = ?",
                         caller.organizationId(), membershipId, role);
@@ -101,11 +98,10 @@ public class MemberService {
             Caller caller = Caller.load(jdbc);
             Target target = target(membershipId);
             boolean leaving = target.userId().equals(caller.userId());
-            if (!leaving) {
-                if (!Roles.managesPeople(caller.roles())
-                        || (target.roles().contains(Roles.OWNER) && !caller.roles().contains(Roles.OWNER))) {
-                    throw new MembershipProblem(MembershipProblem.Kind.NOT_ALLOWED);
-                }
+            if (leaving) {
+                Roles.require(caller.roles(), Permission.MEMBERSHIP_LEAVE);
+            } else {
+                Roles.requireMayGrant(caller.roles(), target.roles(), Permission.MEMBERS_MANAGE);
             }
             jdbc.update("""
                     UPDATE fleetops.membership SET status = 'removed', updated_at = now(), version = version + 1
@@ -117,19 +113,22 @@ public class MemberService {
     private record Target(UUID userId, List<String> roles) {
     }
 
-    /** An active membership of the selected organization (row-level security hides every other one). */
+    /**
+     * An active membership of the selected organization (row-level security hides every other one), LOCKED
+     * before its roles are read. Every role change locks the same row first (V202612052200), so a concurrent
+     * change to the target's roles (for example a promotion to owner) either finishes before this read or
+     * waits until this transaction ends: the decision about the target can't be based on stale roles.
+     */
     private Target target(UUID membershipId) {
-        List<Target> found = jdbc.query("""
-                SELECT m.user_id, coalesce(array_agg(r.role) FILTER (WHERE r.role IS NOT NULL), '{}')
-                FROM fleetops.membership m
-                LEFT JOIN fleetops.membership_role r ON r.organization_id = m.organization_id AND r.membership_id = m.id
-                WHERE m.id = ? AND m.status = 'active'
-                GROUP BY m.user_id""",
-                (rs, n) -> new Target(rs.getObject(1, UUID.class), Caller.strings(rs.getArray(2))), membershipId);
-        if (found.isEmpty()) {
+        List<UUID> locked = jdbc.queryForList(
+                "SELECT user_id FROM fleetops.membership WHERE id = ? AND status = 'active' FOR NO KEY UPDATE",
+                UUID.class, membershipId);
+        if (locked.isEmpty()) {
             throw new MembershipProblem(MembershipProblem.Kind.NOT_FOUND);
         }
-        return found.get(0);
+        // A new statement after the lock: it sees every role change committed before the lock was granted.
+        return new Target(locked.get(0), jdbc.queryForList(
+                "SELECT role FROM fleetops.membership_role WHERE membership_id = ? ORDER BY role", String.class, membershipId));
     }
 
     private List<String> roles(UUID membershipId) {

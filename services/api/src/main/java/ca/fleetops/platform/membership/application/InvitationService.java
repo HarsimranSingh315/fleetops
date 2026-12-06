@@ -8,6 +8,8 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import org.springframework.dao.DataAccessException;
+
+import ca.fleetops.platform.authorization.Permission;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -100,7 +102,7 @@ public class InvitationService {
         List<String> roles = Roles.checked(requestedRoles);
         return transactions.execute(status -> {
             Caller caller = Caller.load(jdbc);
-            Roles.requireMayGrant(caller.roles(), roles);
+            Roles.requireMayGrant(caller.roles(), roles, Permission.INVITATIONS_MANAGE);
             Integer members = jdbc.queryForObject("""
                     SELECT count(*) FROM fleetops.membership m JOIN fleetops.user_account u ON u.id = m.user_id
                     WHERE m.status = 'active' AND lower(u.email) = lower(?)""", Integer.class, address);
@@ -196,9 +198,7 @@ public class InvitationService {
     }
 
     private static void requireManager(Caller caller) {
-        if (!Roles.managesPeople(caller.roles())) {
-            throw new MembershipProblem(MembershipProblem.Kind.NOT_ALLOWED);
-        }
+        Roles.require(caller.roles(), Permission.INVITATIONS_MANAGE);
     }
 
     private static Instant instant(Timestamp timestamp) {

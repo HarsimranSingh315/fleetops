@@ -72,6 +72,9 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("GET /api/v1/memberships", Scope.ORGANIZATION);
         CATALOGUE.put("PATCH /api/v1/memberships/{id}/roles", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("DELETE /api/v1/memberships/{id}", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/orders", Scope.ORGANIZATION);
+        CATALOGUE.put("GET /api/v1/loads", Scope.ORGANIZATION);
+        CATALOGUE.put("GET /api/v1/loads/{id}", Scope.ORGANIZATION_RECORD);
     }
 
     @Autowired
@@ -84,6 +87,7 @@ class CrossTenantTest extends PostgresIntegrationTest {
     private UUID orgB;
     private UUID memberA;
     private UUID invitationA;
+    private UUID loadA;
     private String ownerB;
 
     @Test
@@ -131,6 +135,14 @@ class CrossTenantTest extends PostgresIntegrationTest {
             case "PATCH /api/v1/memberships/{id}/roles" -> request.contentType(ContentType.JSON)
                     .body(Map.of("roles", List.of("owner"))).patch("/api/v1/memberships/" + memberA + "/roles").statusCode();
             case "DELETE /api/v1/memberships/{id}" -> request.delete("/api/v1/memberships/" + memberA).statusCode();
+            case "POST /api/v1/orders" -> request.header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON)
+                    .body(Map.of("reference", "CT-" + shortId(), "stops", List.of(
+                            Map.of("type", "pickup", "locationLabel", "Synthetic yard"),
+                            Map.of("type", "delivery", "locationLabel", "Synthetic dock"))))
+                    .post("/api/v1/orders").statusCode();
+            case "GET /api/v1/loads" -> request.get("/api/v1/loads").statusCode();
+            case "GET /api/v1/loads/{id}" -> request.get("/api/v1/loads/" + loadA).statusCode();
             default -> throw new AssertionError("No cross-tenant request written for " + endpoint);
         };
     }
@@ -142,6 +154,9 @@ class CrossTenantTest extends PostgresIntegrationTest {
         assertThat(text("SELECT string_agg(role, ',' ORDER BY role) FROM fleetops.membership_role WHERE membership_id = ?", memberA))
                 .isEqualTo("dispatcher");
         assertThat(text("SELECT count(*)::text FROM fleetops.invitation WHERE organization_id = ?", orgA)).isEqualTo("1");
+        // WF-01: A still has exactly its one order, whose one load has its two stops.
+        assertThat(text("SELECT count(*)::text FROM fleetops.freight_order WHERE organization_id = ?", orgA)).isEqualTo("1");
+        assertThat(text("SELECT count(*)::text FROM fleetops.load_stop WHERE load_id = ?", loadA)).isEqualTo("2");
     }
 
     private void syntheticOrganizations() throws SQLException {
@@ -154,9 +169,31 @@ class CrossTenantTest extends PostgresIntegrationTest {
                 + "VALUES (?, ?, ?, '{dispatcher}', ?, ?, now() + interval '1 day')", invitationA, orgA,
                 "a-invitee-" + shortId() + "@example.test",
                 UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", ""), ownerMembershipA);
+        loadA = syntheticLoad(orgA, ownerMembershipA);
         ownerB = "auth0|b-owner-" + shortId();
         member(orgB, person(ownerB), "owner");
         member(orgB, person("auth0|b-member-" + shortId()), "dispatcher");
+    }
+
+    /** A synthetic order with its load and two stops, made in one statement (one transaction). */
+    private static UUID syntheticLoad(UUID org, UUID creatorMembership) throws SQLException {
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement("""
+                WITH o AS (INSERT INTO fleetops.freight_order (organization_id, reference, created_by_membership)
+                           VALUES (?, ?, ?) RETURNING organization_id, id),
+                     l AS (INSERT INTO fleetops.freight_load (organization_id, order_id)
+                           SELECT organization_id, id FROM o RETURNING organization_id, id)
+                INSERT INTO fleetops.load_stop (organization_id, load_id, sequence, stop_type, location_label)
+                SELECT l.organization_id, l.id, s.seq, s.kind, s.label FROM l,
+                       (VALUES (1, 'pickup', 'Synthetic yard'), (2, 'delivery', 'Synthetic dock')) AS s (seq, kind, label)
+                RETURNING load_id""")) {
+            s.setObject(1, org);
+            s.setString(2, "CT-A-" + shortId());
+            s.setObject(3, creatorMembership);
+            try (ResultSet rs = s.executeQuery()) {
+                rs.next();
+                return rs.getObject(1, UUID.class);
+            }
+        }
     }
 
     private static String text(String sql, Object param) throws SQLException {

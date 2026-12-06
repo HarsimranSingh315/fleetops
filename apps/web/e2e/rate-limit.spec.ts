@@ -153,6 +153,6 @@ test("SEC13_aRealSignInIsRefusedOverTheCallbackLimitAndWorksInAFreshWindow", asy
     await signInAt(page, "auth0|e2e-owner");
   }
   await page.waitForURL((url) => url.host === new URL(baseUrl()).host && url.pathname === "/account");
-  await expect(page.getByText("E2E Carrier A")).toBeVisible();
+  await expect(page.getByText("E2E Carrier A", { exact: true })).toBeVisible();
   expect((await context.cookies()).some((c) => c.name === "__fleetops_session")).toBe(true);
 });

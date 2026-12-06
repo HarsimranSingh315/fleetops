@@ -38,6 +38,13 @@ async function seriousProblems(page: Page) {
 test("PLT03_signedOutVisitorOpeningTheBoardIsSentToSignIn", async ({ browser }) => {
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   const page = await context.newPage();
+  // A real HTTP redirect, never a 200 page that redirects later in the browser (no streaming boundary
+  // around signed-in pages).
+  for (const path of ["/dispatch", "/account"]) {
+    const response = await page.request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(307);
+    expect(response.headers()["location"], path).toContain(`/auth/login?returnTo=${path}`);
+  }
   await page.goto("/dispatch");
   await expect.poll(() => new URL(page.url()).hostname).toBe(SIGN_IN_HOST);
   await context.close();

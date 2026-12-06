@@ -9,6 +9,7 @@ import { after, before, describe, it } from "node:test";
 import pg from "pg";
 
 import { PostgresSessionStore } from "../src/lib/session/postgres-store.ts";
+import { signOutEverywhere } from "../src/lib/sign-out-everywhere.ts";
 
 const webUrl = process.env.WEB_SESSION_TEST_DATABASE_URL;
 const adminUrl = process.env.AUDIT_ADMIN_TEST_DATABASE_URL;
@@ -79,25 +80,26 @@ describe("Session audit events (FND-16)", { skip: webUrl && adminUrl ? false : "
     }
   });
 
-  it("SEC08_signOutEverywhereRecordsSessionsEndedAndRevocationsOnly", async () => {
+  it("SEC08_signOutEverywhereRecordsSessionsEndedThenTheRevocationResult", async () => {
     const sub = `auth0|audit-${randomUUID()}`;
     const userId = await person(sub);
     await store.set(randomUUID(), session(sub));
     await store.set(randomUUID(), session(sub));
 
     let offered: string[] = [];
-    const result = await store.revokeAllForUser(sub, async (tokens) => {
+    const result = await signOutEverywhere(store, sub, async (tokens) => {
       offered = tokens;
       return { revoked: 1, failed: 1 };
     });
-    assert.equal(result.ended, 2);
+    assert.deepEqual(result, { ended: 2, revoked: 1, failed: 1 });
     assert.equal(offered.length, 2);
 
-    const found = await events(userId);
-    const everywhere = found.filter((e) => e.action === "session.signed_out_everywhere");
-    assert.equal(everywhere.length, 1);
-    assert.deepEqual(everywhere[0].details, { sessions_ended: 2, revocations_ok: 1, revocations_failed: 1 });
-    const text = JSON.stringify(found);
+    const found = (await events(userId)).filter((e) => e.action !== "session.signed_in");
+    assert.deepEqual(found.map((e) => [e.action, e.details]), [
+      ["session.signed_out_everywhere", { sessions_ended: 2 }],
+      ["session.token_revocation_result", { revocations_ok: 1, revocations_failed: 1 }],
+    ]);
+    const text = JSON.stringify(await events(userId));
     assert.ok(!text.includes("secret"), "no token in the audit log");
     assert.ok(!text.includes("@"), "no email address in the audit log");
   });
@@ -106,11 +108,70 @@ describe("Session audit events (FND-16)", { skip: webUrl && adminUrl ? false : "
     const sub = `auth0|audit-${randomUUID()}`;
     const userId = await person(sub);
     await store.set(randomUUID(), session(sub));
-    await store.revokeAllForUser(sub, async () => {
+    await signOutEverywhere(store, sub, async () => {
       throw new Error("provider down");
     });
-    const everywhere = (await events(userId)).filter((e) => e.action === "session.signed_out_everywhere");
-    assert.deepEqual(everywhere[0].details, { sessions_ended: 1, revocations_ok: 0, revocations_failed: 1 });
+    const results = (await events(userId)).filter((e) => e.action === "session.token_revocation_result");
+    assert.deepEqual(results.map((e) => e.details), [{ revocations_ok: 0, revocations_failed: 1 }]);
+  });
+
+  it("SEC13_aSlowProviderHoldsNoSessionConnectionAndCannotUndoTheSignOut", async () => {
+    // One website process with a single session connection, like a busy pool.
+    const onePool = new pg.Pool({ connectionString: webUrl, max: 1, connectionTimeoutMillis: 2000 });
+    const oneLock = new pg.Pool({ connectionString: webUrl, max: 1 });
+    const small = new PostgresSessionStore({ pool: onePool, lockPool: oneLock, key: randomBytes(32), issuer: ISSUER, log: () => {}, cleanupEvery: 0 });
+    try {
+      const sub = `auth0|slow-${randomUUID()}`;
+      const userId = await person(sub);
+      const first = randomUUID();
+      await small.set(first, session(sub));
+      await small.set(randomUUID(), session(sub));
+
+      let started!: () => void;
+      const providerCalled = new Promise<void>((resolve) => (started = resolve));
+      let answer!: (value: { revoked: number; failed: number }) => void;
+      const providerAnswer = new Promise<{ revoked: number; failed: number }>((resolve) => (answer = resolve));
+      const signingOut = signOutEverywhere(small, sub, async () => {
+        started();
+        return providerAnswer; // the provider is slow: it hasn't answered yet
+      });
+      await providerCalled;
+
+      // While the provider is still thinking: the sessions are already gone and audited...
+      const left = await admin.query("SELECT count(*)::int AS n FROM web_session.session WHERE user_sub = $1", [sub]);
+      assert.equal(left.rows[0].n, 0);
+      assert.equal(await small.get(first), null);
+      assert.deepEqual((await events(userId)).map((e) => e.action),
+        ["session.signed_in", "session.signed_in", "session.signed_out_everywhere"]);
+      // ...and the only session connection is free: someone else can sign in right now.
+      const other = `auth0|other-${randomUUID()}`;
+      const otherId = randomUUID();
+      const started_at = Date.now();
+      await small.set(otherId, session(other));
+      assert.ok(Date.now() - started_at < 1500, "another sign-in did not wait for the provider");
+      assert.equal((await small.get(otherId))?.user.sub, other);
+
+      answer({ revoked: 2, failed: 0 });
+      assert.deepEqual(await signingOut, { ended: 2, revoked: 2, failed: 0 });
+      const results = (await events(userId)).filter((e) => e.action === "session.token_revocation_result");
+      assert.deepEqual(results.map((e) => e.details), [{ revocations_ok: 2, revocations_failed: 0 }]);
+    } finally {
+      await onePool.end();
+      await oneLock.end();
+    }
+  });
+
+  it("SEC08_aFailedRevocationRecordIsLoggedForTheOperatorNotThrown", async () => {
+    const closedPool = new pg.Pool({ connectionString: webUrl, max: 1 });
+    const closedLock = new pg.Pool({ connectionString: webUrl, max: 1 });
+    const logged: string[] = [];
+    const broken = new PostgresSessionStore({ pool: closedPool, lockPool: closedLock, key: randomBytes(32), issuer: ISSUER,
+      log: (message) => logged.push(message), cleanupEvery: 0 });
+    await closedPool.end();
+    await closedLock.end();
+    // The database can't be reached: the person is already signed out (step 1), so nothing is thrown.
+    await broken.recordRevocationResult(`auth0|audit-${randomUUID()}`, 1, 0);
+    assert.deepEqual(logged, ["AUDIT_WRITE_FAILED action=session.token_revocation_result"]);
   });
 
   it("SEC08_withoutAFleetOpsAccountNothingIsRecorded", async () => {

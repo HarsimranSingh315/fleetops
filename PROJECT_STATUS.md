@@ -58,20 +58,23 @@ _Update this file at the end of every session that changes something. Keep it sh
   closes an organization with `scripts/organization-status.sh` and a reason
   ([procedure](docs/engineering/operations/organization-status.md)). Suspended = sign in and read only;
   closed is final.
-- **FND-16 (#20, SEC-08)** is in review on branch `feat/20-fnd16-audit-log`: an append-only audit log
-  (append-only under normal database permissions). It records sign-ins and sign-outs (who and when only),
+- FND-16 (#20, SEC-08) is done: PR #74 merged on 5 Dec 2026. **Review follow-up in review** on branch
+  `fix/20-sign-out-everywhere-outside-transaction`: "sign out on every device" now ends and audits the
+  sessions first (committed), then calls Auth0 with no database connection held, then records the
+  revocation result as its own event. The audit log is append-only under normal database permissions.
+  It records sign-ins and sign-outs (who and when only),
   invitations, role changes, removals, operator actions and refused writes, with no free text, and only
   the operator reads it for now ([procedure](docs/engineering/operations/audit-log.md)). Scope approved
   on #20 with three founder clarifications (5 Dec 2026).
 - Local note: another project's Grafana container on port 3000 made `localhost:3000` answer from both
   programs; stop it before `make web` (README troubleshooting).
 
-## Next 3 tasks
+## Next tasks
 
-1. Founder: independent review of the FND-16 pull request.
-2. FND-19 (#23): owner/admin screens, including the audit viewer (needs a read API with its own
-   permission).
-3. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
+1. Founder: review of the FND-16 follow-up pull request.
+2. FND-11 (#15): idempotency for critical commands (CR-14), as the review recommended.
+3. FND-19 (#23): owner/admin screens and the audit viewer, queued under the lean v0.1 direction.
+4. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues
 

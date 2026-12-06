@@ -25,7 +25,8 @@ The log is **append-only under normal database permissions**:
 | --- | --- | --- |
 | `session.signed_in` | A website session was created | person |
 | `session.signed_out` | A website session was ended | person |
-| `session.signed_out_everywhere` | All the person's FleetOps sessions were ended. `details`: sessions ended, Auth0 revocations answered OK and failed | person |
+| `session.signed_out_everywhere` | All the person's FleetOps sessions were ended (committed before Auth0 is called). `details`: sessions ended | person |
+| `session.token_revocation_result` | After that, Auth0 was asked to revoke the refresh tokens. `details`: revocations Auth0 answered OK and failed. Only the counts are claimed | person |
 | `invitation.created` | An invitation was saved. The email was handed to the mail server; delivery is not claimed | person |
 | `invitation.revoked` | An open invitation was revoked or replaced | person |
 | `invitation.accepted` | An invitation was accepted and the membership saved | person (the one who accepted) |
@@ -72,8 +73,13 @@ If a refusal can't be recorded, the person still gets the original 403 or 404, a
 there is, search the API logs for `AUDIT_WRITE_FAILED` after any incident. When monitoring arrives,
 it alerts on that marker.
 
-A failure to record any other event fails the change itself (they commit together), so the person
-sees an error and nothing is changed.
+The same applies to `session.token_revocation_result`: the sessions already ended, so a failure is
+logged with `AUDIT_WRITE_FAILED` and the person is still signed out. A failure to record any other
+event fails the change itself (they commit together), so the person sees an error and nothing is
+changed.
+
+Auth0 is never called while a database transaction or connection is held. A slow provider can't
+delay other sign-ins or undo a sign-out (review of PR #74).
 
 ## Keeping and deleting
 

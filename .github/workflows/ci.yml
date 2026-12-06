@@ -197,6 +197,8 @@ jobs:
           INSERT INTO fleetops.membership_role (organization_id, membership_id, role)
           SELECT organization_id, id, 'dispatcher' FROM m;
           SQL
+          # WF-02 (#87): company D's synthetic fleet; truck S-103 out of service 2027-03-02 08:00-12:00.
+          FLEETOPS_DB_ADMIN_PSQL="psql -h localhost -U fleetops -d fleetops" bash scripts/seed-synthetic-fleet.sh e2e-carrier-d 2027-03-02
           echo "E2E_FOREIGN_ORG_ID=$(psql -h localhost -U fleetops -d fleetops -tAc "select id from fleetops.organization where slug = 'e2e-carrier-b'")" >> "$GITHUB_ENV"
       - name: Session store and session audit tests against PostgreSQL as fleetops_web (ID-2, FND-16)
         working-directory: apps/web

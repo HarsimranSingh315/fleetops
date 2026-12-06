@@ -67,12 +67,13 @@ export type Me = {
 export type ApiAction<T> = { ok: true; status: number; data: T | null } | { ok: false; status: number; code: string };
 
 /**
- * A change through the API as the signed-in person (ID-3b): POST/PATCH/DELETE with a JSON body. Keeps the
+ * A call through the API as the signed-in person (ID-3b): POST/PATCH/DELETE with a JSON body, or a GET whose
+ * refusal code the page needs (WF-02 availability). Keeps the
  * API's problem `code`, so pages can explain a refusal. Throws NotSignedIn like callApi.
  */
 export async function apiAction<T>(
   path: string,
-  options: { method: "POST" | "PATCH" | "DELETE"; body?: unknown; organizationId?: string | null; idempotencyKey?: string },
+  options: { method: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; organizationId?: string | null; idempotencyKey?: string },
 ): Promise<ApiAction<T>> {
   const auth = getAuth();
   const session = auth ? await auth.client.getSession() : null;

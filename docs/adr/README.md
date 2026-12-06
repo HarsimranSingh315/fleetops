@@ -28,4 +28,5 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | 015 | Testing stack: JUnit 5, Mockito, Testcontainers PostgreSQL, REST Assured, Playwright, k6; test names start with requirement IDs | Proposed | FND-03 |
 | 017 | Provider-independent fleet/ELD integration boundary; Samsara first; FleetOps is the system of record; works without a provider | Proposed ([0017](0017-fleet-provider-integration-boundary.md)); implementation blocked | INT-01 (#51) verify access; INT-02 (#52) approve |
 | 018 | Server-side web sessions in PostgreSQL (`web_session` schema, `fleetops_web` role); the only direct database access from Next.js | Accepted ([0018](0018-web-session-store.md)); pending independent review of ID-2 | ID-2 (#65) |
+| 019 | Driver and truck assignment: separate assignment lifecycle, one exclusion constraint over half-open bookings (K-08), organization time zone | Accepted ([0019](0019-driver-and-truck-assignment.md)), 6 Dec 2026 | WF-02 (#87), v0.2 |
 | 016 | One coding agent per branch; every change by pull request with CI and founder review; no agent approves its own work | Accepted | `AGENTS.md`, `CONTRIBUTING.md` |

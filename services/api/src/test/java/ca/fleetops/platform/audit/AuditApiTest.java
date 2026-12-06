@@ -64,6 +64,7 @@ class AuditApiTest extends PostgresIntegrationTest {
         CATALOGUE.put("PATCH /api/v1/memberships/{id}/roles", "membership.roles_changed");
         CATALOGUE.put("DELETE /api/v1/memberships/{id}", "membership.removed or membership.left");
         CATALOGUE.put("POST /api/v1/orders", "order.created");
+        CATALOGUE.put("POST /api/v1/loads/{id}/assignment", "assignment.created");
     }
 
     @DynamicPropertySource
@@ -168,11 +169,21 @@ class AuditApiTest extends PostgresIntegrationTest {
                 .delete("/api/v1/memberships/" + joinerMembership).then().statusCode(204);
 
         // WF-01: an order with its load and stops; the event holds IDs only (no reference, no places).
-        as(owner).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+        String loadId = as(owner).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                 .body(Map.of("reference", "AUDIT-" + shortId(), "stops", List.of(
                         Map.of("type", "pickup", "locationLabel", "Synthetic yard"),
                         Map.of("type", "delivery", "locationLabel", "Synthetic dock"))))
-                .post("/api/v1/orders").then().statusCode(201);
+                .post("/api/v1/orders").then().statusCode(201).extract().path("loadId");
+
+        // WF-02: a driver and truck assigned; IDs only again (no names, no unit numbers).
+        UUID driver = UUID.randomUUID();
+        UUID truck = UUID.randomUUID();
+        admin("INSERT INTO fleetops.driver (id, organization_id, display_name) VALUES (?, ?, 'Synthetic Audit Driver')", driver, org);
+        admin("INSERT INTO fleetops.truck (id, organization_id, unit_number) VALUES (?, ?, 'AUD-1')", truck, org);
+        as(owner).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("driverId", driver.toString(), "truckId", truck.toString(),
+                        "start", "2027-05-04T10:00", "end", "2027-05-04T14:00"))
+                .post("/api/v1/loads/" + loadId + "/assignment").then().statusCode(201);
 
         assertThat(events()).containsExactly(
                 "invitation.created " + ownerUser + " invitation {\"roles\": [\"dispatcher\"]}",
@@ -182,12 +193,13 @@ class AuditApiTest extends PostgresIntegrationTest {
                 "membership.roles_changed " + ownerUser + " membership {\"to_roles\": [\"manager\"], \"from_roles\": [\"dispatcher\"]}",
                 "membership.removed " + ownerUser + " membership {}",
                 "membership.left " + joinerUser + " membership {}",
-                "order.created " + ownerUser + " freight_order {}");
+                "order.created " + ownerUser + " freight_order {}",
+                "assignment.created " + ownerUser + " load_assignment {}");
         assertThat(text("SELECT request_id::text FROM fleetops.audit_event WHERE organization_id = ? AND action = 'membership.roles_changed'", org))
                 .isEqualTo(requestId);
         String everything = String.join(" ", strings("SELECT details::text FROM fleetops.audit_event WHERE organization_id = ?", org));
         assertThat(everything).doesNotContain("@").doesNotContain(TOKENS.get(email)).doesNotContain("AUDIT-")
-                .doesNotContain("Synthetic yard");
+                .doesNotContain("Synthetic yard").doesNotContain("Synthetic Audit Driver");
     }
 
     @Test

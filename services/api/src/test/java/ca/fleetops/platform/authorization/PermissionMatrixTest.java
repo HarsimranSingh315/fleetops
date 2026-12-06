@@ -95,6 +95,9 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         EXPECTED.put("POST /api/v1/orders",                    new int[] {201, 201, 403, 201, 403, 403, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/loads",                      new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/loads/{id}",                 new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
+        // WF-02 (#87, founder 6 Dec 2026): owner, admin and dispatcher assign; the office roles see who is free.
+        EXPECTED.put("POST /api/v1/loads/{id}/assignment",     new int[] {201, 201, 403, 201, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/resources/availability",     new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
     }
 
     @Autowired
@@ -180,6 +183,14 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
             case "GET /api/v1/loads" -> request.header(HEADER, inOrganization).get("/api/v1/loads").statusCode();
             case "GET /api/v1/loads/{id}" -> request.header(HEADER, inOrganization)
                     .get("/api/v1/loads/" + freshLoad()).statusCode();
+            case "POST /api/v1/loads/{id}/assignment" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("driverId", freshDriver().toString(), "truckId", freshTruck().toString(),
+                            "start", "2027-05-04T10:00", "end", "2027-05-04T14:00"))
+                    .post("/api/v1/loads/" + freshLoad() + "/assignment").statusCode();
+            case "GET /api/v1/resources/availability" -> request.header(HEADER, inOrganization)
+                    .queryParam("start", "2027-05-04T10:00").queryParam("end", "2027-05-04T14:00")
+                    .get("/api/v1/resources/availability").statusCode();
             default -> throw new AssertionError("No request written for " + endpoint + "; add one here and a row in EXPECTED");
         };
     }
@@ -238,6 +249,19 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
                 return rs.getObject(1, UUID.class);
             }
         }
+    }
+
+    /** A synthetic driver and truck of organization A, new for each call so no booking overlaps. */
+    private UUID freshDriver() throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.driver (id, organization_id, display_name) VALUES (?, ?, 'Synthetic Driver')", id, orgA);
+        return id;
+    }
+
+    private UUID freshTruck() throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.truck (id, organization_id, unit_number) VALUES (?, ?, ?)", id, orgA, "PM-" + shortId());
+        return id;
     }
 
     private UUID freshMember() throws SQLException {

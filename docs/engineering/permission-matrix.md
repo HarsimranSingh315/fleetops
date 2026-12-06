@@ -28,6 +28,7 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `members.manage` | ✓ | ✓ | | | | | |
 | `orders.create` | ✓ | ✓ | | ✓ | | | |
 | `loads.view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `loads.assign` | ✓ | ✓ | | ✓ | | | |
 
 **`/me` and `profile.read`.** Every active FleetOps account may read its own account through
 `GET /api/v1/me`, including **before choosing an organization**: the website needs it to show the
@@ -40,6 +41,10 @@ screens. (Clarified after the independent review of PR #72.)
 dispatcher create an order with its load and stops; manager, support and accounting see the dispatch board
 but don't create; drivers see neither until the driver features. The services check both permissions again
 inside their transaction (`CurrentPermissions`).
+
+**`loads.assign`** (WF-02, #87; ADR-0019; founder choice, 6 Dec 2026). Owner, admin and dispatcher assign a
+driver and a truck to a planned load. Seeing who is free uses `loads.view`, so the office roles see
+availability and assignments but don't assign.
 
 ## Endpoints
 
@@ -58,6 +63,8 @@ inside their transaction (`CurrentPermissions`).
 | `POST /api/v1/orders` | `orders.create` (idempotent: needs an `Idempotency-Key`) |
 | `GET /api/v1/loads` | `loads.view` |
 | `GET /api/v1/loads/{id}` | `loads.view` (another organization's load: 404) |
+| `POST /api/v1/loads/{id}/assignment` | `loads.assign` (idempotent: needs an `Idempotency-Key`; another organization's load: 404) |
+| `GET /api/v1/resources/availability` | `loads.view` |
 
 Expected answers per endpoint and caller (including other organizations, people without an account and
 anonymous callers) are written out by hand in `PermissionMatrixTest`, independently of this table and of

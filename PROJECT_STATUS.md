@@ -90,6 +90,19 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## Next tasks
 
+**Workflow order (founder, 6 Dec 2026).** One workflow at a time, each usable on the Mac before the next.
+The local demo of each one decides the next; hosting, Samsara and AI extraction stay out of the way.
+
+| Order | Workflow | What proves it works |
+| --- | --- | --- |
+| 1. WF-01 (#81) | Enter an order and find its load: a confirmed order, its planned load, pickup and delivery stops, in one save | A dispatcher in company A finds it on the board; company B can't see or change it; retrying the save creates one load |
+| 2 | Dispatch a load: assign a driver and equipment, then dispatch | The dispatcher sees what's assigned and what needs attention; a conflicting assignment is refused |
+| 3 | Complete delivery: record delivery, attach proof of delivery | An office user finds the delivery evidence and sees what's missing |
+| 4 | Prepare an invoice: review charges and POD, issue the invoice, prepare the factoring packet | Accounting traces the invoice to the load and reconciles the packet with the expected amount |
+| 5 | Track payment and settlements | Accounting can explain what was billed, received and paid out |
+
+Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment is their next bottleneck.
+
 1. Founder: confirm Auth0 Brute-force Protection and Suspicious IP Throttling are on in the dev tenant
    (Security → Attack Protection). (#17, #14 and #28 were closed with evidence on 5 Dec 2026.)
 2. WF-01 (#81), the first workflow: the founder chose the initial states (order `confirmed`, load `planned`),

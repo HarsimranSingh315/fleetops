@@ -72,7 +72,7 @@ export type ApiAction<T> = { ok: true; status: number; data: T | null } | { ok: 
  */
 export async function apiAction<T>(
   path: string,
-  options: { method: "POST" | "PATCH" | "DELETE"; body?: unknown; organizationId?: string | null },
+  options: { method: "POST" | "PATCH" | "DELETE"; body?: unknown; organizationId?: string | null; idempotencyKey?: string },
 ): Promise<ApiAction<T>> {
   const auth = getAuth();
   const session = auth ? await auth.client.getSession() : null;
@@ -92,6 +92,9 @@ export async function apiAction<T>(
   const organizationId = options.organizationId === undefined ? fleetopsOf(session).organizationId : options.organizationId;
   if (organizationId) {
     headers["FleetOps-Organization"] = organizationId;
+  }
+  if (options.idempotencyKey) {
+    headers["Idempotency-Key"] = options.idempotencyKey;
   }
   return send<T>(path, options.method, headers, options.body);
 }

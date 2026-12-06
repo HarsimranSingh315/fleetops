@@ -1,12 +1,11 @@
 package ca.fleetops.platform.membership.api;
 
-import ca.fleetops.platform.authorization.Access;
-import ca.fleetops.platform.authorization.AccessLevel;
-import ca.fleetops.platform.authorization.Permission;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -14,14 +13,19 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import ca.fleetops.platform.membership.application.InvitationService;
+import ca.fleetops.platform.authorization.Access;
+import ca.fleetops.platform.authorization.AccessLevel;
+import ca.fleetops.platform.authorization.Permission;
 import ca.fleetops.platform.membership.application.InvitationService.InvitationView;
 import ca.fleetops.platform.membership.application.InvitationService.LoginSetupResult;
 import ca.fleetops.platform.membership.application.InvitationService.OpenInvitation;
+import ca.fleetops.platform.membership.application.InvitationService;
+import ca.fleetops.shared.idempotency.IdempotentCommands;
 
 /**
  * Invitations (ID-3a, PLT-04). Managing them needs an organization selected with the
@@ -46,16 +50,24 @@ public class InvitationController {
     }
 
     private final InvitationService invitations;
+    private final IdempotentCommands commands;
 
-    public InvitationController(InvitationService invitations) {
+    public InvitationController(InvitationService invitations, IdempotentCommands commands) {
         this.invitations = invitations;
+        this.commands = commands;
     }
 
+    /**
+     * Idempotent (FND-11, CR-14): needs an {@code Idempotency-Key} header. A retry with the same key and
+     * request gets the first answer again and creates nothing (no second invitation, no second email).
+     */
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
     @Access(value = AccessLevel.PERMISSION, permission = Permission.INVITATIONS_MANAGE)
-    public InvitationView invite(@RequestBody InviteRequest request) {
-        return invitations.invite(request.email(), request.roles());
+    public ResponseEntity<String> invite(@RequestBody InviteRequest request,
+            @RequestHeader(value = IdempotentCommands.HEADER, required = false) String idempotencyKey) {
+        return commands.run("invitation.create", idempotencyKey, request, Map.of(), HttpStatus.CREATED,
+                () -> invitations.requireMayInvite(request.roles()),
+                () -> invitations.invite(request.email(), request.roles()));
     }
 
     @GetMapping

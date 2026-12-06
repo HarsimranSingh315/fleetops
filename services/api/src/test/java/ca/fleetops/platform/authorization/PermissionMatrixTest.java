@@ -151,7 +151,8 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         return switch (endpoint) {
             case "GET /api/v1/me" -> request.header(HEADER, inOrganization).get("/api/v1/me").statusCode();
             case "GET /api/v1/invitations" -> request.header(HEADER, inOrganization).get("/api/v1/invitations").statusCode();
-            case "POST /api/v1/invitations" -> request.header(HEADER, inOrganization).contentType(ContentType.JSON)
+            case "POST /api/v1/invitations" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                     .body(Map.of("email", "new-" + shortId() + "@example.test", "roles", List.of("dispatcher")))
                     .post("/api/v1/invitations").statusCode();
             case "DELETE /api/v1/invitations/{id}" -> request.header(HEADER, inOrganization)

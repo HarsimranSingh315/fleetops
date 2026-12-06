@@ -92,6 +92,18 @@ public class InvitationService {
                 .orElseGet(() -> new LoginSetupResult("existing-login", null));
     }
 
+    /**
+     * The permission check for inviting with these roles, against the caller's CURRENT roles. Runs inside
+     * the idempotent command's transaction before a stored response is returned or the command runs
+     * (FND-11; founder review on #15).
+     */
+    public void requireMayInvite(List<String> requestedRoles) {
+        Caller.organization();
+        List<String> roles = Roles.checked(requestedRoles);
+        Caller caller = Caller.load(jdbc);
+        Roles.requireMayGrant(caller.roles(), roles, Permission.INVITATIONS_MANAGE);
+    }
+
     /** Invites {@code email} into the selected organization. The invitation is saved only if it was sent. */
     public InvitationView invite(String email, List<String> requestedRoles) {
         Caller.organization();

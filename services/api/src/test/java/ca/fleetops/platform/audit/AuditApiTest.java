@@ -130,14 +130,15 @@ class AuditApiTest extends PostgresIntegrationTest {
     void SEC08_everyListedWriteLeavesItsEvent() throws SQLException {
         // Invitation created, then revoked.
         String email = "audit-" + shortId() + "@example.test";
-        Response created = as(owner).contentType(ContentType.JSON)
+        Response created = as(owner).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                 .body(Map.of("email", email, "roles", List.of("dispatcher"))).post("/api/v1/invitations");
         created.then().statusCode(201);
         UUID invitation = UUID.fromString(created.path("id"));
         as(owner).delete("/api/v1/invitations/" + invitation).then().statusCode(204);
 
         // A new invitation, accepted by a new person.
-        as(owner).contentType(ContentType.JSON).body(Map.of("email", email, "roles", List.of("support")))
+        as(owner).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("email", email, "roles", List.of("support")))
                 .post("/api/v1/invitations").then().statusCode(201);
         String joiner = "auth0|joiner-" + shortId();
         ISSUER.setUserInfo(joiner, email, true);

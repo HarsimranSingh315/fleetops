@@ -17,7 +17,7 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | 004 | Tenant isolation: owner / app / read-only database roles; RLS enabled and forced; deny when tenant unset; `SET LOCAL` per transaction; composite foreign keys | Accepted for roles ([0004](0004-tenant-isolation-database-roles.md)); RLS and tenant context Proposed | FND-07 (#11); FND-08, FND-09 |
 | 005 | Managed OIDC identity service for sign-in, MFA, reset, lockout; the app keeps memberships and roles | Accepted: Auth0 ([0005](0005-managed-identity-auth0.md)) | ID-1 to ID-6 ([identity plan](../engineering/identity-plan.md)) |
 | 006 | Managed containers + managed PostgreSQL with point-in-time recovery + S3-compatible storage, Canadian region preferred | Pending (F-04) | Priced comparison at FND-21 |
-| 007 | One idempotency contract (planning pack, CR-14) as shared infrastructure | Proposed | FND-11 |
+| 007 | One idempotency contract (planning pack, CR-14) as shared infrastructure | Proposed ([0007](0007-idempotency-contract.md)); accepted when the FND-11 pull request is merged | FND-11 (#15) |
 | 008 | Separate state machine per object, each with a transition table in code and tests | Proposed | v0.2 |
 | 009 | Freight order and load are separate entities; 1 order → 1 load until A-04 says otherwise | Proposed | v0.2 |
 | 010 | Driver app as a PWA with an offline queue; at-least-once sending + idempotent processing | Moved later (CR-25): Samsara fleets use the Samsara Driver App | Experiment F-05 when the FleetOps driver app comes back |

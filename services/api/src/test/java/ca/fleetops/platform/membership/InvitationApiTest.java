@@ -422,6 +422,7 @@ class InvitationApiTest extends PostgresIntegrationTest {
 
     private static Response invite(String subject, UUID org, String email, String... roles) {
         return given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, org.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(ContentType.JSON).body(Map.of("email", email, "roles", List.of(roles)))
                 .when().post("/api/v1/invitations");
     }

@@ -34,6 +34,17 @@ organization selected, the caller must be an active member there, or the answer 
 is granted to every role, so the table agrees with that. It is kept for future per-organization profile
 screens. (Clarified after the independent review of PR #72.)
 
+## Proposed (not yet in code)
+
+Founder choice, 6 Dec 2026, for the first workflow (WF-01, #81; ADR-0009, Proposed). These move into the
+main table above, and into `RolePermissions`, in the pull request that adds the order and load endpoints.
+Until then they grant nothing.
+
+| Proposed permission | owner | admin | manager | dispatcher | support | accounting | driver |
+|---|---|---|---|---|---|---|---|
+| `orders.create` (an order with its load and stops) | ✓ | ✓ | | ✓ | | | |
+| `loads.view` (orders, loads and the dispatch board) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+
 ## Endpoints
 
 | Endpoint | Access |

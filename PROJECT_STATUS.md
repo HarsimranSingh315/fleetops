@@ -83,7 +83,7 @@ _Update this file at the end of every session that changes something. Keep it sh
   and a location label) and CR-29. The minimal app shell (FND-18, #22) was approved on 6 Dec 2026.
 - Local note: another project's Grafana container on port 3000 made `localhost:3000` answer from both
   programs; stop it before `make web` (README troubleshooting).
-- **FND-18 (#22) minimal app shell, PR open (founder approved the narrowed scope, 6 Dec 2026):** signed-in
+- **FND-18 (#22) minimal app shell, merged 6 Dec 2026 (PR #83; founder checked `/dispatch` on the Mac):** signed-in
   layout with the organization switch, a left navigation (Dispatch board, Account), the existing Account
   page, an empty Dispatch board at `/dispatch`, skip link, visible focus, axe and keyboard tests. Public pages
   keep their own header. The stop form, sortable table and time/currency formatters moved to WF-01 (#81).
@@ -92,8 +92,9 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 1. Founder: confirm Auth0 Brute-force Protection and Suspicious IP Throttling are on in the dev tenant
    (Security → Attack Protection). (#17, #14 and #28 were closed with evidence on 5 Dec 2026.)
-2. WF-01 (#81), the first workflow: the founder's partner check, then approval of ADR-0009 and CR-29
-   (PR #82), then the schema, API and board for the minimal slice, then the two-organization test.
+2. WF-01 (#81), the first workflow: the founder chose the initial states (order `confirmed`, load `planned`),
+   one atomic command and the role grants on 6 Dec 2026. Waiting for the partner's answer; then approval of
+   ADR-0009 and CR-29, then the schema, API and board for the minimal slice, then the two-organization test.
 3. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

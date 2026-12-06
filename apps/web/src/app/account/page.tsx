@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { redirect } from "next/navigation";
 
 import { getAuth, fleetopsOf } from "@/lib/auth";
@@ -172,6 +174,8 @@ export default async function AccountPage({
                 Invite someone
               </h2>
               <form method="post" action="/api/session/invitations/create" className="mt-3 flex flex-wrap items-end gap-3">
+                {/* FND-11 (CR-14): one key per form shown, so a double-click or a resubmitted form is one invitation. */}
+                <input type="hidden" name="idempotencyKey" value={randomUUID()} />
                 <label className="flex flex-col text-sm">
                   Email
                   <input name="email" type="email" required maxLength={320} autoComplete="off"

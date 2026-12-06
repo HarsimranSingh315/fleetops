@@ -76,16 +76,21 @@ _Update this file at the end of every session that changes something. Keep it sh
   boundary first (checklist on FND-21, #25).
 - Local note: another project's Grafana container on port 3000 made `localhost:3000` answer from both
   programs; stop it before `make web` (README troubleshooting).
+- **FND-18 (#22) minimal app shell, PR open (founder approved the narrowed scope, 6 Dec 2026):** signed-in
+  layout with the organization switch, a left navigation (Dispatch board, Account), the existing Account
+  page, an empty Dispatch board at `/dispatch`, skip link, visible focus, axe and keyboard tests. Public pages
+  keep their own header. The stop form, sortable table and time/currency formatters moved to WF-01 (#81).
 
 ## Next tasks
 
 1. Founder: confirm Auth0 Brute-force Protection and Suspicious IP Throttling are on in the dev tenant
    (Security → Attack Protection). (#17, #14 and #28 were closed with evidence on 5 Dec 2026.)
-2. FND-21 (#25) Step 1 is in review: the priced staging hosting comparison
-   ([hosting-comparison.md](docs/engineering/hosting-comparison.md)). Founder decisions after it: provider and
-   region (F-04), a monthly cap, the Auth0 staging plan, then Step 2 (deployment) separately.
-3. Queued: FND-20 (#24) synthetic data generator, FND-18 (#22) design tokens and app shell, FND-19 (#23)
-   audit viewer, scale fixtures.
+2. WF-01 (#81), the first workflow: the founder's partner check, then approval of ADR-0009 and CR-29
+   (PR #82), then the schema, API and board for the minimal slice, then the two-organization test.
+3. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
+   a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
+   Auth0 staging plan and FND-21 Step 2 stay undecided.
+   Queued: FND-20 (#24) full synthetic data generator, FND-19 (#23) audit viewer, scale fixtures.
 4. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues

@@ -230,15 +230,12 @@ export class PostgresSessionStore implements SessionDataStore {
   }
 
   /**
-   * "Sign out everywhere": ends every session of this person and returns the refresh tokens those
-   * sessions held. `revoke` (best effort) revokes them at the identity provider before the transaction
-   * commits, so the audit event (FND-16) records what FleetOps saw: how many sessions ended and how many
-   * revocations the provider answered OK. It never claims more than that.
+   * "Sign out everywhere", step 1: ends every session of this person and records it (FND-16) in one
+   * transaction, then returns the refresh tokens those sessions held. Nothing outside the database runs
+   * inside the transaction: the caller revokes the tokens at the identity provider afterwards, with no
+   * connection held (review of PR #74), and reports the result with `recordRevocationResult`.
    */
-  async revokeAllForUser(
-    sub: string,
-    revoke: (refreshTokens: string[]) => Promise<{ revoked: number; failed: number }> = async () => ({ revoked: 0, failed: 0 }),
-  ): Promise<{ ended: number; refreshTokens: string[]; revoked: number; failed: number }> {
+  async revokeAllForUser(sub: string): Promise<{ ended: number; refreshTokens: string[] }> {
     return this.#inTransaction(async (client) => {
       const result = await client.query<{ id_hash: string; data: Buffer }>(
         "DELETE FROM web_session.session WHERE issuer = $1 AND user_sub = $2 RETURNING id_hash, data",
@@ -255,19 +252,25 @@ export class PostgresSessionStore implements SessionDataStore {
           this.#log("could not read an ended session's refresh token", error);
         }
       }
-      const tokens = [...refreshTokens];
-      let outcome = { revoked: 0, failed: 0 };
-      try {
-        outcome = await revoke(tokens);
-      } catch (error) {
-        this.#log("could not revoke refresh tokens", error);
-        outcome = { revoked: 0, failed: tokens.length };
-      }
       const ended = result.rowCount ?? 0;
-      await client.query("SELECT web_session.record_session_event($1, $2, 'session.signed_out_everywhere', $3, $4, $5)",
-        [this.#issuer, sub, ended, outcome.revoked, outcome.failed]);
-      return { ended, refreshTokens: tokens, ...outcome };
+      await client.query("SELECT web_session.record_session_event($1, $2, 'session.signed_out_everywhere', $3)",
+        [this.#issuer, sub, ended]);
+      return { ended, refreshTokens: [...refreshTokens] };
     });
+  }
+
+  /**
+   * "Sign out everywhere", step 3: records how many revocations the identity provider answered OK and
+   * how many failed. The sessions are already gone (step 1), so a failure here changes nothing for the
+   * person: it is logged with AUDIT_WRITE_FAILED for the operator, never thrown.
+   */
+  async recordRevocationResult(sub: string, revoked: number, failed: number): Promise<void> {
+    try {
+      await this.#pool.query("SELECT web_session.record_session_event($1, $2, 'session.token_revocation_result', NULL, $3, $4)",
+        [this.#issuer, sub, revoked, failed]);
+    } catch (error) {
+      this.#log("AUDIT_WRITE_FAILED action=session.token_revocation_result", error);
+    }
   }
 
   /** Deletes rows past their limits. Also runs on its own every `cleanupEvery` writes. */

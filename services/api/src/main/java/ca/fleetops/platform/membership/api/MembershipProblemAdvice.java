@@ -22,6 +22,8 @@ class MembershipProblemAdvice {
             case INVALID_REQUEST -> problem(HttpStatus.BAD_REQUEST, "invalid-request",
                     "Check the email address and roles.");
             case NOT_ALLOWED -> problem(HttpStatus.FORBIDDEN, "not-allowed", "You can't do this in this organization.");
+            case ORGANIZATION_SUSPENDED -> problem(HttpStatus.FORBIDDEN, "organization-suspended",
+                    "This organization is suspended. You can sign in and view, but not change anything. Contact FleetOps.");
             case OWN_ROLES -> problem(HttpStatus.FORBIDDEN, "own-roles", "You can't change your own roles.");
             case EMAIL_NOT_VERIFIED -> problem(HttpStatus.FORBIDDEN, "email-not-verified",
                     "Verify your email address, then open the invitation again.");

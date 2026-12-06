@@ -7,6 +7,8 @@ package ca.fleetops.platform.membership.application;
 public final class MembershipProblem extends RuntimeException {
 
     public enum Kind {
+        /** The organization is suspended: read only, every change refused (PLT-05, FND-14). */
+        ORGANIZATION_SUSPENDED,
         /** No organization selected (FleetOps-Organization header missing). */
         ORGANIZATION_REQUIRED,
         /** The caller's roles don't allow this (only owners and admins manage people; see the rules). */

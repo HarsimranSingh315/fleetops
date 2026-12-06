@@ -23,6 +23,10 @@ record Caller(UUID organizationId, UUID userId, UUID membershipId, List<String> 
     static final String LAST_OWNER_STATE = "FO409";
     static final String INVITATION_NOT_VALID_STATE = "FO404";
     static final String UNIQUE_VIOLATION_STATE = "23505";
+    /** Raised by the database when anything is written in a suspended organization (V202612060900). */
+    static final String ORGANIZATION_SUSPENDED_STATE = "FO423";
+    /** Raised by the database when anything is written in a closed organization (V202612060900). */
+    static final String ORGANIZATION_CLOSED_STATE = "FO410";
 
     /** The selected organization, or {@code ORGANIZATION_REQUIRED}. */
     static TenantId organization() {

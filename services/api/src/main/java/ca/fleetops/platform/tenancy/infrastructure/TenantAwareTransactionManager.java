@@ -37,7 +37,9 @@ public class TenantAwareTransactionManager extends JdbcTransactionManager {
             + "JOIN fleetops.user_account u ON u.id = m.user_id "
             + "WHERE m.user_id = ? AND m.organization_id = ? "
             + "AND m.status = 'active' AND o.status <> 'closed' AND u.status = 'active' "
-            + "FOR SHARE OF m";
+            // FND-14: the organization row too, so a suspension or closure waits for this transaction and
+            // every later transaction sees the new status (PLT-05).
+            + "FOR SHARE OF m, o";
 
     public TenantAwareTransactionManager(DataSource dataSource) {
         super(dataSource);

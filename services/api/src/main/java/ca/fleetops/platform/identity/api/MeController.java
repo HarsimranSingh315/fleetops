@@ -21,7 +21,9 @@ import ca.fleetops.platform.tenancy.application.TenantContext;
 @RestController
 public class MeController {
 
-    public record Membership(UUID organizationId, String organizationName, String organizationSlug, List<String> roles) {
+    /** {@code organizationStatus}: {@code active} or {@code suspended} (read only, PLT-05); closed ones aren't listed. */
+    public record Membership(UUID organizationId, String organizationName, String organizationSlug, List<String> roles,
+            String organizationStatus) {
     }
 
     public record Me(UUID userId, String displayName, String email, UUID selectedOrganizationId,
@@ -48,15 +50,16 @@ public class MeController {
                     user);
             List<Membership> memberships = jdbc.query("""
                     SELECT m.organization_id, o.name, o.slug,
-                           coalesce(array_agg(r.role ORDER BY r.role) FILTER (WHERE r.role IS NOT NULL), '{}')
+                           coalesce(array_agg(r.role ORDER BY r.role) FILTER (WHERE r.role IS NOT NULL), '{}'), o.status
                     FROM fleetops.membership m
                     JOIN fleetops.organization o ON o.id = m.organization_id
                     LEFT JOIN fleetops.membership_role r
                            ON r.organization_id = m.organization_id AND r.membership_id = m.id
                     WHERE m.user_id = ? AND m.status = 'active'
-                    GROUP BY m.organization_id, o.name, o.slug
+                    GROUP BY m.organization_id, o.name, o.slug, o.status
                     ORDER BY o.name""",
-                    (rs, n) -> new Membership(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), roles(rs.getArray(4))),
+                    (rs, n) -> new Membership(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), roles(rs.getArray(4)),
+                            rs.getString(5)),
                     user);
             return new Me(person.userId(), person.displayName(), person.email(), selected, memberships);
         });

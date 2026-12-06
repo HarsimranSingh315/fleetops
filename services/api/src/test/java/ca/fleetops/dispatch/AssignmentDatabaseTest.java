@@ -74,7 +74,7 @@ class AssignmentDatabaseTest extends PostgresIntegrationTest {
             // ...and is refused once the first commits.
             first.commit();
             SQLException refused = waiting.get(10, TimeUnit.SECONDS);
-            assertThat(refused).isNotNull();
+            assertThat(refused != null).as("the second transaction is refused").isTrue();
             assertThat(refused.getSQLState()).isEqualTo("23P01");
         }
         assertThat(count("SELECT count(*) FROM fleetops.resource_booking WHERE truck_id = ?", truck)).isEqualTo(1);
@@ -123,7 +123,7 @@ class AssignmentDatabaseTest extends PostgresIntegrationTest {
                 "America/Toronto", "America/Halifax", "America/Chicago", "America/Denver", "America/Los_Angeles"}) {
             for (String instant : new String[] {"2026-01-15T12:00:00Z", "2026-07-15T12:00:00Z", "2027-01-15T12:00:00Z",
                     "2027-07-15T12:00:00Z"}) {
-                ZoneOffset java = Instant.parse(instant).atZone(ZoneId.of(zone)).getOffset();
+                ZoneOffset javaOffset = Instant.parse(instant).atZone(ZoneId.of(zone)).getOffset();
                 try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement(
                         "SELECT extract(epoch FROM (?::timestamptz AT TIME ZONE ?) - (?::timestamptz AT TIME ZONE 'UTC'))::int")) {
                     s.setString(1, instant);
@@ -131,8 +131,8 @@ class AssignmentDatabaseTest extends PostgresIntegrationTest {
                     s.setString(3, instant);
                     try (ResultSet rs = s.executeQuery()) {
                         rs.next();
-                        assertThat(rs.getInt(1)).as("%s at %s: PostgreSQL vs Java (%s)", zone, instant, java)
-                                .isEqualTo(java.getTotalSeconds());
+                        assertThat(rs.getInt(1)).as("%s at %s: PostgreSQL vs Java (%s)", zone, instant, javaOffset)
+                                .isEqualTo(javaOffset.getTotalSeconds());
                     }
                 }
             }

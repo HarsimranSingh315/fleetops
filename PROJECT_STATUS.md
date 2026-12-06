@@ -68,27 +68,32 @@ _Update this file at the end of every session that changes something. Keep it sh
   with `scripts/purge-idempotency-keys.sh` ([procedure](docs/engineering/operations/idempotency-keys.md)).
   Known limit: an email handed to the mail server before a database rollback can't be undone. Review
   follow-up PR #77 merged on 5 Dec 2026 (canonical fingerprint; ADR-0007 marked Accepted).
-- **FND-17 (#21; SEC-10, SEC-13, SEC-14)** is in review on branch `feat/21-fnd17-security-hardening`:
-  rate limits on sign-in and invitation entry points (website, PostgreSQL counters with keyed hashes),
+- FND-17 (#21; SEC-10, SEC-13, SEC-14) is done: PR #78 merged on 5 Dec 2026, approved for local use.
+  Rate limits on sign-in and invitation entry points (website, PostgreSQL counters with keyed hashes),
   a trust boundary for the client address (`apps/web/server.mjs`), a strict nonce CSP and security
   headers on every website and API answer, and reserved organization slugs
-  ([procedure](docs/engineering/operations/sign-in-protection.md)). Scope approved on #21 with the
-  founder's four clarifications (5 Dec 2026).
+  ([procedure](docs/engineering/operations/sign-in-protection.md)). Staging needs a verified proxy
+  boundary first (checklist on FND-21, #25).
 - Local note: another project's Grafana container on port 3000 made `localhost:3000` answer from both
   programs; stop it before `make web` (README troubleshooting).
 
 ## Next tasks
 
-1. Founder: review the FND-17 pull request; confirm Auth0 Brute-force Protection and Suspicious IP
-   Throttling are on in the dev tenant (Security → Attack Protection).
-2. FND-19 (#23): owner/admin screens and the audit viewer, queued unless the founder brings it forward.
-3. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
+1. Founder: confirm Auth0 Brute-force Protection and Suspicious IP Throttling are on in the dev tenant
+   (Security → Attack Protection). Decide whether to close #17 (FND-13, done in ID-3), #14 (FND-10,
+   done in ID-4) and #28 (FND-24, done in B2), which are still open.
+2. Suggested next: FND-20 (#24) synthetic data generator (fits "synthetic data only", CR-26); then
+   FND-18 (#22) design tokens and app shell. Scope first, founder chooses.
+3. FND-19 (#23): owner/admin screens and the audit viewer, queued unless the founder brings it forward.
+4. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues
 
-- **Staging requirements from FND-17 (#21):** the API must be reachable only privately (from the website),
-  never from the internet, because the website's rate limits protect only traffic through the website;
-  set `FLEETOPS_TRUSTED_PROXIES` to the real number of proxies in front of the website (never higher).
+- **Staging prerequisites** (checklist on FND-21, #25, from the FND-16 and FND-17 reviews): the web origin
+  reachable only through the trusted proxy and the API only privately; the edge sanitizes forwarded address
+  headers; `FLEETOPS_TRUSTED_PROXIES` equals the real chain; the limiter tested through the deployed path;
+  Auth0 Attack Protection on in the staging tenant; the reserved-slug check before migrating a populated
+  database; an alert on `AUDIT_WRITE_FAILED`.
 - The website now always starts through `apps/web/server.mjs` (`npm run dev`, `npm start`, `make web`).
 
 - **4 Dec 2026, main CI run 47297814538:** the backend job failed once because Maven Central answered "not found" for `spring-boot-starter-parent:4.2.0` while other jobs in the same run downloaded it. Re-run passed (8/8, 71 tests). Cause: transient repository/CDN miss on a job with an empty Maven cache. If it repeats, re-run the job first; Spring Boot is not downgraded for it.

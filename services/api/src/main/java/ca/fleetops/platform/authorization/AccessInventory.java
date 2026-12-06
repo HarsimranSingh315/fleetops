@@ -4,12 +4,16 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeSet;
 
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import org.springframework.http.server.PathContainer;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
@@ -44,6 +48,21 @@ public class AccessInventory implements SmartInitializingSingleton {
 
     public List<Endpoint> endpoints() {
         return endpoints;
+    }
+
+    /**
+     * The endpoint pattern (for example {@code /api/v1/memberships/{id}/roles}) that a method and path
+     * match, most specific first; used to audit a request without its full address (FND-16).
+     */
+    public Optional<String> patternFor(String method, String path) {
+        PathContainer container = PathContainer.parsePath(path == null ? "" : path);
+        return endpoints.stream()
+                .filter(e -> e.method().equals(method))
+                .map(e -> PathPatternParser.defaultInstance.parse(e.path()))
+                .filter(pattern -> pattern.matches(container))
+                .sorted(PathPattern.SPECIFICITY_COMPARATOR)
+                .map(PathPattern::getPatternString)
+                .findFirst();
     }
 
     /** Lists FleetOps endpoints; throws if any lacks a valid {@link Access}. Framework endpoints are skipped. */

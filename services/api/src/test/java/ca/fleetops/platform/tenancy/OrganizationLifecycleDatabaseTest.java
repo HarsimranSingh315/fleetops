@@ -39,8 +39,12 @@ import ca.fleetops.testsupport.PostgresIntegrationTest;
 @SpringBootTest
 class OrganizationLifecycleDatabaseTest extends PostgresIntegrationTest {
 
-    /** Operational records the operator writes; they must stay writable whatever the status. */
-    private static final List<String> EXEMPT = List.of("fleetops.organization_status_change", "fleetops.provisioning_record");
+    /**
+     * Records that must stay writable whatever the status: the operator's own records, and the audit log
+     * (FND-16), which records refusals in suspended organizations too.
+     */
+    private static final List<String> EXEMPT = List.of("fleetops.organization_status_change", "fleetops.provisioning_record",
+            "fleetops.audit_event");
 
     @Autowired
     MembershipGate gate;

@@ -18,7 +18,7 @@
 import type { LogoutToken, SessionData, SessionDataStore } from "@auth0/nextjs-auth0/types";
 import { createHash } from "node:crypto";
 
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 import { decrypt, encrypt, hashSessionId } from "./crypto.ts";
 import { expiresAt, isExpired } from "./policy.ts";
@@ -104,22 +104,48 @@ export class PostgresSessionStore implements SessionDataStore {
     }
   }
 
+  /**
+   * Saves a session. A new row is a sign-in: its audit event (FND-16, SEC-08: who and when only) commits
+   * in the same transaction, so there is no session without its event and no event without a session.
+   */
   async set(id: string, session: SessionData): Promise<void> {
     const idHash = hashSessionId(id);
     const now = this.#now();
     const createdAt = createdAtOf(session, now);
     const privileged = fleetops(session).privileged === true;
-    await this.#pool.query(
-      `INSERT INTO web_session.session
-         (id_hash, issuer, user_sub, sid, privileged, data, created_at, updated_at, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       ON CONFLICT (id_hash) DO UPDATE SET
-         sid = EXCLUDED.sid, privileged = EXCLUDED.privileged, data = EXCLUDED.data,
-         updated_at = EXCLUDED.updated_at, expires_at = EXCLUDED.expires_at`,
-      [idHash, this.#issuer, session.user.sub, session.internal?.sid ?? null, privileged,
-        encrypt(JSON.stringify(session), this.#key, idHash), createdAt, now, expiresAt(createdAt, now, privileged)],
-    );
+    await this.#inTransaction(async (client) => {
+      const saved = await client.query<{ inserted: boolean }>(
+        `INSERT INTO web_session.session
+           (id_hash, issuer, user_sub, sid, privileged, data, created_at, updated_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (id_hash) DO UPDATE SET
+           sid = EXCLUDED.sid, privileged = EXCLUDED.privileged, data = EXCLUDED.data,
+           updated_at = EXCLUDED.updated_at, expires_at = EXCLUDED.expires_at
+         RETURNING (xmax = 0) AS inserted`,
+        [idHash, this.#issuer, session.user.sub, session.internal?.sid ?? null, privileged,
+          encrypt(JSON.stringify(session), this.#key, idHash), createdAt, now, expiresAt(createdAt, now, privileged)],
+      );
+      if (saved.rows[0]?.inserted) {
+        await client.query("SELECT web_session.record_session_event($1, $2, 'session.signed_in')", [this.#issuer, session.user.sub]);
+      }
+    });
     await this.#maybeCleanup();
+  }
+
+  /** Runs `work` in one database transaction on one connection. */
+  async #inTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.#pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await work(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   /**
@@ -172,9 +198,19 @@ export class PostgresSessionStore implements SessionDataStore {
     return true;
   }
 
+  /** Signs out: ends the session and records it (FND-16) in the same transaction. */
   async delete(id: string): Promise<void> {
     try {
-      await this.#pool.query("DELETE FROM web_session.session WHERE id_hash = $1", [hashSessionId(id)]);
+      await this.#inTransaction(async (client) => {
+        const ended = await client.query<{ issuer: string; user_sub: string }>(
+          "DELETE FROM web_session.session WHERE id_hash = $1 RETURNING issuer, user_sub",
+          [hashSessionId(id)],
+        );
+        const row = ended.rows[0];
+        if (row) {
+          await client.query("SELECT web_session.record_session_event($1, $2, 'session.signed_out')", [row.issuer, row.user_sub]);
+        }
+      });
     } catch (error) {
       this.#log("could not delete a session", error);
       throw error;
@@ -195,25 +231,43 @@ export class PostgresSessionStore implements SessionDataStore {
 
   /**
    * "Sign out everywhere": ends every session of this person and returns the refresh tokens those
-   * sessions held, so the caller can revoke them at the identity provider.
+   * sessions held. `revoke` (best effort) revokes them at the identity provider before the transaction
+   * commits, so the audit event (FND-16) records what FleetOps saw: how many sessions ended and how many
+   * revocations the provider answered OK. It never claims more than that.
    */
-  async revokeAllForUser(sub: string): Promise<{ ended: number; refreshTokens: string[] }> {
-    const result = await this.#pool.query<{ id_hash: string; data: Buffer }>(
-      "DELETE FROM web_session.session WHERE issuer = $1 AND user_sub = $2 RETURNING id_hash, data",
-      [this.#issuer, sub],
-    );
-    const refreshTokens = new Set<string>();
-    for (const row of result.rows) {
-      try {
-        const ended = JSON.parse(decrypt(row.data, this.#key, row.id_hash)) as SessionData;
-        if (ended.tokenSet?.refreshToken) {
-          refreshTokens.add(ended.tokenSet.refreshToken);
+  async revokeAllForUser(
+    sub: string,
+    revoke: (refreshTokens: string[]) => Promise<{ revoked: number; failed: number }> = async () => ({ revoked: 0, failed: 0 }),
+  ): Promise<{ ended: number; refreshTokens: string[]; revoked: number; failed: number }> {
+    return this.#inTransaction(async (client) => {
+      const result = await client.query<{ id_hash: string; data: Buffer }>(
+        "DELETE FROM web_session.session WHERE issuer = $1 AND user_sub = $2 RETURNING id_hash, data",
+        [this.#issuer, sub],
+      );
+      const refreshTokens = new Set<string>();
+      for (const row of result.rows) {
+        try {
+          const ended = JSON.parse(decrypt(row.data, this.#key, row.id_hash)) as SessionData;
+          if (ended.tokenSet?.refreshToken) {
+            refreshTokens.add(ended.tokenSet.refreshToken);
+          }
+        } catch (error) {
+          this.#log("could not read an ended session's refresh token", error);
         }
-      } catch (error) {
-        this.#log("could not read an ended session's refresh token", error);
       }
-    }
-    return { ended: result.rowCount ?? 0, refreshTokens: [...refreshTokens] };
+      const tokens = [...refreshTokens];
+      let outcome = { revoked: 0, failed: 0 };
+      try {
+        outcome = await revoke(tokens);
+      } catch (error) {
+        this.#log("could not revoke refresh tokens", error);
+        outcome = { revoked: 0, failed: tokens.length };
+      }
+      const ended = result.rowCount ?? 0;
+      await client.query("SELECT web_session.record_session_event($1, $2, 'session.signed_out_everywhere', $3, $4, $5)",
+        [this.#issuer, sub, ended, outcome.revoked, outcome.failed]);
+      return { ended, refreshTokens: tokens, ...outcome };
+    });
   }
 
   /** Deletes rows past their limits. Also runs on its own every `cleanupEvery` writes. */

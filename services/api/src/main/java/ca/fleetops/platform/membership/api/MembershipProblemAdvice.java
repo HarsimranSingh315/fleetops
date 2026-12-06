@@ -5,7 +5,9 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import ca.fleetops.platform.audit.Refusals;
 import ca.fleetops.platform.membership.application.MembershipProblem;
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * RFC 9457 answers for invitation and membership refusals (ADR-013). Fixed text only: nothing about other
@@ -15,7 +17,16 @@ import ca.fleetops.platform.membership.application.MembershipProblem;
 class MembershipProblemAdvice {
 
     @ExceptionHandler(MembershipProblem.class)
-    ProblemDetail refused(MembershipProblem problem) {
+    ProblemDetail refused(MembershipProblem problem, HttpServletRequest request) {
+        ProblemDetail answer = answer(problem);
+        // FND-16: the refusal audit records the code the person got (RefusalAuditFilter).
+        if (answer.getProperties() != null && answer.getProperties().get("code") instanceof String code) {
+            Refusals.code(request, code);
+        }
+        return answer;
+    }
+
+    private static ProblemDetail answer(MembershipProblem problem) {
         return switch (problem.kind()) {
             case ORGANIZATION_REQUIRED -> problem(HttpStatus.BAD_REQUEST, "organization-required",
                     "Select an organization first.");

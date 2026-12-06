@@ -28,6 +28,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 
+import ca.fleetops.platform.audit.AuditLog;
+import ca.fleetops.platform.authorization.AccessInventory;
 import ca.fleetops.platform.tenancy.application.IdentityResolver;
 import ca.fleetops.platform.tenancy.application.MembershipGate;
 
@@ -72,7 +74,7 @@ public class SecurityConfiguration {
 
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http, JwtDecoder jwtDecoder, IdentityResolver identities,
-            MembershipGate gate) throws Exception {
+            MembershipGate gate, AuditLog audit, AccessInventory inventory) throws Exception {
         http
             .authorizeHttpRequests(routes -> routes
                 .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
@@ -100,6 +102,8 @@ public class SecurityConfiguration {
             .csrf(csrf -> csrf.disable())
             .httpBasic(basic -> basic.disable())
             .formLogin(form -> form.disable())
+            // FND-16: the refusal recorder goes first, so it runs around the tenant filter and sees its answers.
+            .addFilterAfter(new RefusalAuditFilter(audit, inventory), BearerTokenAuthenticationFilter.class)
             .addFilterAfter(new TenantRequestFilter(identities, gate), BearerTokenAuthenticationFilter.class);
         return http.build();
     }

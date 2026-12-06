@@ -182,10 +182,12 @@ jobs:
           bash scripts/provision-organization.sh e2e-carrier-a "E2E Carrier A" https://oidc.fleetops.test/ "auth0|e2e-owner" owner-a@example.test "E2E Owner A"
           bash scripts/provision-organization.sh e2e-carrier-b "E2E Carrier B" https://oidc.fleetops.test/ "auth0|e2e-owner-b" owner-b@example.test "E2E Owner B"
           echo "E2E_FOREIGN_ORG_ID=$(psql -h localhost -U fleetops -d fleetops -tAc "select id from fleetops.organization where slug = 'e2e-carrier-b'")" >> "$GITHUB_ENV"
-      - name: Session store tests against PostgreSQL as fleetops_web (ID-2)
+      - name: Session store and session audit tests against PostgreSQL as fleetops_web (ID-2, FND-16)
         working-directory: apps/web
         env:
           WEB_SESSION_TEST_DATABASE_URL: postgres://fleetops_web:ci-only-web@localhost:5432/fleetops
+          # FND-16: creates synthetic people and reads the audit log in the session audit tests.
+          AUDIT_ADMIN_TEST_DATABASE_URL: postgres://fleetops:ci-only-admin@localhost:5432/fleetops
           REQUIRE_DB_TESTS: "1"
         run: npm test
       - name: Build the web app and install the test browser

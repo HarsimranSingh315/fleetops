@@ -54,19 +54,23 @@ _Update this file at the end of every session that changes something. Keep it sh
   Mailpit: invite, email, "Set up my login", sign in, accept (synthetic test address).
 - ID-4 (#19 FND-15, #14 FND-10; SEC-07, SEC-06) is done: PR #72 merged on 5 Dec 2026 after the
   independent review fix (the target membership is locked before its roles are read).
-- **FND-14 (#18, PLT-05)** is in review on branch `feat/18-fnd14-tenant-lifecycle`. The operator suspends,
-  reactivates or closes an organization with `scripts/organization-status.sh` and a reason
-  ([procedure](docs/engineering/operations/organization-status.md)). Suspended = sign in and read only:
-  the API answers writes with 403 `organization-suspended`, and a database trigger on every tenant table
-  refuses them too. Closed is final. Scope approved by the founder on #18 (5 Dec 2026).
+- FND-14 (#18, PLT-05) is done: PR #73 merged on 5 Dec 2026. The operator suspends, reactivates or
+  closes an organization with `scripts/organization-status.sh` and a reason
+  ([procedure](docs/engineering/operations/organization-status.md)). Suspended = sign in and read only;
+  closed is final.
+- **FND-16 (#20, SEC-08)** is in review on branch `feat/20-fnd16-audit-log`: an append-only audit log
+  (append-only under normal database permissions). It records sign-ins and sign-outs (who and when only),
+  invitations, role changes, removals, operator actions and refused writes, with no free text, and only
+  the operator reads it for now ([procedure](docs/engineering/operations/audit-log.md)). Scope approved
+  on #20 with three founder clarifications (5 Dec 2026).
 - Local note: another project's Grafana container on port 3000 made `localhost:3000` answer from both
   programs; stop it before `make web` (README troubleshooting).
 
 ## Next 3 tasks
 
-1. Founder: independent review of the FND-14 pull request.
-2. FND-16 (#20, SEC-08) audit log: provisioning and status changes then also write to it (today they have their own
-   operator-only records).
+1. Founder: independent review of the FND-16 pull request.
+2. FND-19 (#23): owner/admin screens, including the audit viewer (needs a read API with its own
+   permission).
 3. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues

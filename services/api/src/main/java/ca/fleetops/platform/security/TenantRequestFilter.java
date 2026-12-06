@@ -15,6 +15,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import ca.fleetops.platform.audit.Refusals;
 import ca.fleetops.platform.tenancy.application.IdentityResolver;
 import ca.fleetops.platform.tenancy.application.MembershipGate;
 import ca.fleetops.platform.tenancy.application.TenantAccessDenied;
@@ -71,13 +72,21 @@ final class TenantRequestFilter extends OncePerRequestFilter {
             return;
         }
         String requested = request.getHeader(ORGANIZATION_HEADER);
+        // FND-16: trusted facts for the refusal audit (RefusalAuditFilter), set by the server only.
+        request.setAttribute(Refusals.ACTOR, user.get().value());
         try {
             if (requested == null) {
                 gate.asPerson(user.get(), () -> proceed(chain, request, response));
             } else {
-                gate.asMember(user.get(), parse(requested), () -> proceed(chain, request, response));
+                TenantId organization = parse(requested);
+                gate.asMember(user.get(), organization, () -> {
+                    // Reached only after the membership check passed.
+                    request.setAttribute(Refusals.ORGANIZATION, organization.value());
+                    return proceed(chain, request, response);
+                });
             }
         } catch (TenantAccessDenied denied) {
+            Refusals.code(request, "not-found");
             ProblemResponses.notFound(response);
         } catch (ChainFailure failure) {
             failure.rethrow();

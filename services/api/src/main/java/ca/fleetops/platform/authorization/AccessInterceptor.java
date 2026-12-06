@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 
+import ca.fleetops.platform.audit.Refusals;
 import ca.fleetops.platform.tenancy.application.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -46,7 +47,7 @@ public class AccessInterceptor implements HandlerInterceptor {
         Access access = method.getMethodAnnotation(Access.class);
         if (access == null) {
             // Can't happen: AccessInventory refuses to start. Deny anyway.
-            return refuse(response, 403, "not-allowed", "You can't do this.");
+            return refuse(request, response, 403, "not-allowed", "You can't do this.");
         }
         TenantContext.Current current = TenantContext.current();
         // FND-14 (PLT-05): a suspended organization is read only. Every write in it is refused here, before
@@ -58,22 +59,22 @@ public class AccessInterceptor implements HandlerInterceptor {
             if (status != null && !"active".equals(status)) {
                 LOG.warn("Write refused: organization {} is {} ({} {})", current.organization().get().value(), status,
                         request.getMethod(), request.getRequestURI());
-                return refuse(response, 403, "organization-suspended", SUSPENDED);
+                return refuse(request, response, 403, "organization-suspended", SUSPENDED);
             }
         }
         return switch (access.value()) {
             case PUBLIC, IDENTITY -> true;
-            case ACCOUNT -> current.user().isPresent() || refuse(response, 403, "not-allowed", "You can't do this.");
+            case ACCOUNT -> current.user().isPresent() || refuse(request, response, 403, "not-allowed", "You can't do this.");
             case PERMISSION -> {
                 if (current.user().isEmpty()) {
-                    yield refuse(response, 403, "not-allowed", "You can't do this.");
+                    yield refuse(request, response, 403, "not-allowed", "You can't do this.");
                 }
                 if (current.organization().isEmpty()) {
-                    yield refuse(response, 400, "organization-required", "Select an organization first.");
+                    yield refuse(request, response, 400, "organization-required", "Select an organization first.");
                 }
                 List<String> roles = transactions.execute(status -> currentRoles(current.user().get().value()));
                 yield RolePermissions.allows(roles, access.permission()[0])
-                        || refuse(response, 403, "not-allowed", "You can't do this in this organization.");
+                        || refuse(request, response, 403, "not-allowed", "You can't do this in this organization.");
             }
         };
     }
@@ -86,7 +87,9 @@ public class AccessInterceptor implements HandlerInterceptor {
                 WHERE m.user_id = ? AND m.status = 'active'""", String.class, user);
     }
 
-    private static boolean refuse(HttpServletResponse response, int status, String code, String detail) throws IOException {
+    private static boolean refuse(HttpServletRequest request, HttpServletResponse response, int status, String code,
+            String detail) throws IOException {
+        Refusals.code(request, code);
         response.setStatus(status);
         response.setContentType("application/problem+json");
         String title = status == 400 ? "Bad Request" : "Forbidden";

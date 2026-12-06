@@ -10,6 +10,9 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import ca.fleetops.platform.audit.Refusals;
+import jakarta.servlet.http.HttpServletRequest;
+
 /**
  * FND-14 (PLT-05): when the database refuses a write because the organization was suspended after the
  * early check (SQLSTATE FO423, V202612060900), the person gets the same clear answer as from the early
@@ -22,10 +25,11 @@ class ReadOnlyOrganizationAdvice {
     static final String READ_ONLY_STATE = "FO423";
 
     @ExceptionHandler(DataAccessException.class)
-    ProblemDetail readOnly(DataAccessException e) {
+    ProblemDetail readOnly(DataAccessException e, HttpServletRequest request) {
         if (!READ_ONLY_STATE.equals(sqlState(e))) {
             throw e;
         }
+        Refusals.code(request, "organization-suspended");
         LOG.warn("Write refused by the database: organization not active");
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, AccessInterceptor.SUSPENDED);
         problem.setTitle("Forbidden");

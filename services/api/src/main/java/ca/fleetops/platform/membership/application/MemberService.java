@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import org.springframework.dao.DataAccessException;
 
+import ca.fleetops.platform.audit.AuditLog;
 import ca.fleetops.platform.authorization.Permission;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -32,10 +33,12 @@ public class MemberService {
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
+    private final AuditLog audit;
 
-    public MemberService(JdbcTemplate jdbc, TransactionTemplate transactions) {
+    public MemberService(JdbcTemplate jdbc, TransactionTemplate transactions, AuditLog audit) {
         this.jdbc = jdbc;
         this.transactions = transactions;
+        this.audit = audit;
     }
 
     public List<MemberView> list() {
@@ -87,7 +90,12 @@ public class MemberService {
             }
             jdbc.update("UPDATE fleetops.membership SET updated_at = now(), version = version + 1 WHERE id = ?",
                     membershipId);
-            return roles(membershipId);
+            List<String> now = roles(membershipId);
+            if (!removed.isEmpty() || !added.isEmpty()) {
+                // FND-16 (SEC-08): one event per change, committed with it.
+                audit.rolesChanged(caller.organizationId(), caller.userId(), membershipId, target.roles(), now);
+            }
+            return now;
         })));
     }
 

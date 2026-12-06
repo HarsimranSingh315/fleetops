@@ -10,6 +10,7 @@ import javax.sql.DataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 
+import ca.fleetops.platform.tenancy.application.RequestId;
 import ca.fleetops.platform.tenancy.application.TenantAccessDenied;
 import ca.fleetops.platform.tenancy.application.TenantContext;
 
@@ -30,7 +31,7 @@ public class TenantAwareTransactionManager extends JdbcTransactionManager {
 
     private static final String SET_CONTEXT = "SELECT set_config('app.org_id', ?, true), "
             + "set_config('app.user_id', ?, true), set_config('app.idp_issuer', ?, true), "
-            + "set_config('app.idp_subject', ?, true)";
+            + "set_config('app.idp_subject', ?, true), set_config('app.request_id', ?, true)";
 
     private static final String RECHECK_MEMBERSHIP = "SELECT 1 FROM fleetops.membership m "
             + "JOIN fleetops.organization o ON o.id = m.organization_id "
@@ -55,6 +56,7 @@ public class TenantAwareTransactionManager extends JdbcTransactionManager {
             statement.setString(2, current.user().map(Object::toString).orElse(""));
             statement.setString(3, current.identity().map(i -> i.issuer()).orElse(""));
             statement.setString(4, current.identity().map(i -> i.subject()).orElse(""));
+            statement.setString(5, RequestId.currentOrEmpty());
             statement.execute();
         }
         if (current.organization().isPresent() && current.user().isPresent()) {

@@ -115,7 +115,8 @@ test("PLT04_newPersonIsInvitedSetsUpALoginAndJoins", async ({ browser, request }
   await invitee.getByRole("button", { name: "Accept invitation" }).click();
   await expect(invitee).toHaveURL(/\/account\?joined=1$/);
   await expect(invitee.getByTestId("account-notice")).toContainText("You joined");
-  await expect(invitee.getByText(ORGANIZATION, { exact: true })).toBeVisible();
+  // The top bar (FND-18) also names the organization: check the Account page itself.
+  await expect(invitee.getByRole("main").getByText(ORGANIZATION, { exact: true })).toBeVisible();
   await expect(invitee.getByText("Dispatcher", { exact: true })).toBeVisible();
   await expect(invitee.getByTestId("selected-organization")).toBeVisible();
 

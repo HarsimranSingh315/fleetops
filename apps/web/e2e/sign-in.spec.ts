@@ -64,7 +64,8 @@ test("PLT03_signedOutVisitorIsSentToSignInWithPkce", async ({ browser }) => {
 test("PLT03_ownerSignsInAndSeesTheirOrganization", async ({ browser }) => {
   const { context, page } = await newSignedInContext(browser, OWNER);
   await expect(page.getByTestId("display-name")).toBeVisible();
-  await expect(page.getByText(ORGANIZATION, { exact: true })).toBeVisible();
+  // The top bar (FND-18) also names the organization: check the Account page itself.
+  await expect(page.getByRole("main").getByText(ORGANIZATION, { exact: true })).toBeVisible();
   await expect(page.getByText("Owner", { exact: true })).toBeVisible();
   await context.close();
 });

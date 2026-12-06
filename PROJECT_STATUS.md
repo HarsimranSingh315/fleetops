@@ -60,12 +60,12 @@ _Update this file at the end of every session that changes something. Keep it sh
   closed is final.
 - FND-16 (#20, SEC-08) is done: PR #74 and the review follow-up PR #75 merged on 5 Dec 2026 ("sign out
   on every device" commits and audits locally before calling Auth0).
-- **FND-11 (#15, CR-14)** is in review on branch `feat/15-fnd11-idempotency`: one idempotency mechanism
-  for critical commands (ADR-0007, Proposed until merged), shown on "create invitation"; the website's
-  invite form sends a key per form. Keys expire after 7 days; the operator purges them with
-  `scripts/purge-idempotency-keys.sh` ([procedure](docs/engineering/operations/idempotency-keys.md)).
+- FND-11 (#15, CR-14) is done: PR #76 merged on 5 Dec 2026; ADR-0007 accepted. One idempotency mechanism
+  for critical commands, shown on "create invitation"; keys expire after 7 days and the operator purges
+  them with `scripts/purge-idempotency-keys.sh` ([procedure](docs/engineering/operations/idempotency-keys.md)).
   Known limit: an email handed to the mail server before a database rollback can't be undone.
-  Scope approved on #15 with the founder's correction (5 Dec 2026). The audit log is append-only under normal database permissions.
+  **Review follow-up in review** on branch `fix/15-canonical-fingerprint`: fingerprints use a canonical
+  body (fields sorted at every level), and ADR-0007 is marked Accepted. The audit log is append-only under normal database permissions.
   It records sign-ins and sign-outs (who and when only),
   invitations, role changes, removals, operator actions and refused writes, with no free text, and only
   the operator reads it for now ([procedure](docs/engineering/operations/audit-log.md)). Scope approved
@@ -75,9 +75,10 @@ _Update this file at the end of every session that changes something. Keep it sh
 
 ## Next tasks
 
-1. Founder: review of the FND-11 pull request (and merging accepts ADR-0007).
-2. FND-19 (#23): owner/admin screens and the audit viewer, queued under the lean v0.1 direction.
-3. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
+1. Founder: review of the FND-11 follow-up pull request.
+2. FND-17 (#21): security hardening, as the review recommended (scope first).
+3. FND-19 (#23): owner/admin screens and the audit viewer, queued unless the founder brings it forward.
+4. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues
 

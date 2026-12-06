@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import ca.fleetops.platform.tenancy.application.TenantContext;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -131,14 +132,55 @@ public class IdempotentCommands {
                 .header(REPLAY_HEADER, "true").body(stored.body());
     }
 
-    /** SHA-256 of the canonical request body and path parameters (sorted by name). */
+    /**
+     * SHA-256 of the canonical request body and path parameters. Canonical means object fields are sorted
+     * by name at every level, so the same request with its fields in another order (a map-backed or
+     * nested body, or a client that orders keys differently) gets the same fingerprint and replays,
+     * instead of a false 422. Array order and values still count (review of PR #76).
+     */
     String fingerprint(Object request, Map<String, String> pathParameters) {
-        String canonical = json.writeValueAsString(request) + "\n"
-                + json.writeValueAsString(new TreeMap<>(pathParameters == null ? Map.of() : pathParameters));
+        StringBuilder canonical = new StringBuilder();
+        canonical(json.valueToTree(request), canonical);
+        canonical.append('\n');
+        canonical(json.valueToTree(new TreeMap<>(pathParameters == null ? Map.of() : pathParameters)), canonical);
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is not available", e);
+        }
+    }
+
+    /** Writes {@code node} as JSON with every object's fields sorted by name. */
+    private void canonical(JsonNode node, StringBuilder out) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            out.append("null");
+        } else if (node.isObject()) {
+            TreeMap<String, JsonNode> fields = new TreeMap<>();
+            node.properties().forEach(field -> fields.put(field.getKey(), field.getValue()));
+            out.append('{');
+            boolean first = true;
+            for (Map.Entry<String, JsonNode> field : fields.entrySet()) {
+                if (!first) {
+                    out.append(',');
+                }
+                first = false;
+                out.append(json.writeValueAsString(field.getKey())).append(':');
+                canonical(field.getValue(), out);
+            }
+            out.append('}');
+        } else if (node.isArray()) {
+            out.append('[');
+            boolean first = true;
+            for (JsonNode item : node) {
+                if (!first) {
+                    out.append(',');
+                }
+                first = false;
+                canonical(item, out);
+            }
+            out.append(']');
+        } else {
+            out.append(json.writeValueAsString(node));
         }
     }
 

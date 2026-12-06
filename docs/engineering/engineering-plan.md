@@ -301,9 +301,11 @@ All three have Canadian regions. Prices change, so the comparison uses current p
 | --- | --- | --- | --- | --- |
 | DigitalOcean | App Platform (containers) | Managed PostgreSQL | Toronto | Simplest to run; low fixed cost |
 | Microsoft Azure | Container Apps or App Service | Azure Database for PostgreSQL (Flexible Server) | Canada Central, Canada East | Familiar from your plans; more settings to manage; startup credits possible |
-| Amazon Web Services | App Runner or ECS | RDS PostgreSQL | Montreal, Calgary | Most options; most complexity |
+| Amazon Web Services | ECS on Fargate (ECS Express Mode); App Runner closed to new customers on 30 April 2026 | RDS PostgreSQL | Montreal, Calgary | Most options; most complexity |
 
 What we compare: monthly cost at pilot size, backups and point-in-time recovery, deployment effort, data residency, logs and monitoring, and how hard it is to move away later. Containers keep the move possible.
+
+The priced comparison for staging (FND-21 Step 1, 5 Dec 2026) is in [hosting-comparison.md](hosting-comparison.md).
 
 ### Cost estimate (planning ranges, not quotes)
 
@@ -419,7 +421,7 @@ Four decisions are needed before B1. Two more (identity and hosting) can wait un
 | E-03 | Who owns the repo | Your personal account / a free GitHub organization for the company | An organization: the company owns the code, and adding people later is easier (private-repo branch protection on an organization needs the Team plan, so if cost matters, start personal and transfer later) | B0 |
 | E-04 | Where Claude works | This cloud workspace pushing to GitHub / Claude Code on your Mac / both | Both: cloud now (no setup needed), Claude Code on your Mac once installed; the repo rules make them interchangeable | B1 |
 | F-03 | Identity service vendor | Managed OIDC / built with Spring Security | Managed, after a price and data-residency check | B4 |
-| F-04 | Hosting provider | DigitalOcean / Azure / AWS (Canadian regions) | Decide from a priced comparison at FND-21 | B5 |
+| F-04 | Hosting provider | DigitalOcean / Azure / AWS (Canadian regions) | Decide from the priced comparison ([hosting-comparison.md](hosting-comparison.md), FND-21 Step 1) | B5 |
 
 **Next step:** reply with your choices for E-01 to E-04, create the repository, and paste the Mac check output. I start B1 as soon as I can reach the repo.
 

@@ -43,7 +43,7 @@ public class LoadBoard {
 
     private static final RowMapper<LoadView> ROW = (rs, n) -> new LoadView(rs.getObject(1, UUID.class), rs.getString(2),
             rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getTimestamp(6).toInstant(), List.of(),
-            rs.getObject(7) == null ? null : new LoadView.AssignmentView(rs.getObject(7, UUID.class), rs.getString(8),
+            rs.getObject(7) == null ? null : LoadView.AssignmentView.of(rs.getObject(7, UUID.class), rs.getString(8),
                     rs.getObject(9, UUID.class), rs.getString(10), rs.getObject(11, UUID.class), rs.getString(12),
                     rs.getTimestamp(13).toInstant(), rs.getTimestamp(14).toInstant(), rs.getString(15)));
 

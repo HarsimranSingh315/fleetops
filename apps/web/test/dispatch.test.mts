@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { assignmentErrorMessage, formatWindow, mayAssign, mayCreateOrders, orderErrorMessage, orderFromForm } from "../src/lib/dispatch.ts";
+import { assignmentErrorMessage, mayAssign, mayCreateOrders, orderErrorMessage, orderFromForm } from "../src/lib/dispatch.ts";
 
 describe("WF-01 new-order form", () => {
   it("DSP02_formBecomesOneOrderWithAPickupThenADelivery", () => {
@@ -42,19 +42,6 @@ describe("WF-01 new-order form", () => {
 });
 
 describe("WF-02 assignment", () => {
-  it("UX06_windowsShowTheTimeZoneAndTheClockChange", () => {
-    assert.equal(formatWindow("2027-05-04T14:00:00Z", "2027-05-04T18:00:00Z", "America/Toronto"), "May 4, 10:00–14:00 EDT");
-    assert.equal(
-      formatWindow("2027-05-05T02:00:00Z", "2027-05-05T10:00:00Z", "America/Toronto"),
-      "May 4, 22:00 EDT – May 5, 06:00 EDT",
-    );
-    // Across the fall clock change the two times carry different zone names.
-    assert.equal(
-      formatWindow("2027-11-07T05:30:00Z", "2027-11-07T10:00:00Z", "America/Toronto"),
-      "Nov 7, 01:30 EDT – Nov 7, 05:00 EST",
-    );
-  });
-
   it("DSP04_onlyOwnerAdminAndDispatcherSeeTheAssignAction", () => {
     for (const role of ["owner", "admin", "dispatcher"]) assert.equal(mayAssign([role]), true, role);
     for (const role of ["manager", "support", "accounting", "driver"]) assert.equal(mayAssign([role]), false, role);

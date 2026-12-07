@@ -106,10 +106,12 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
 1. Founder: confirm Auth0 Brute-force Protection and Suspicious IP Throttling are on in the dev tenant
    (Security → Attack Protection). (#17, #14 and #28 were closed with evidence on 5 Dec 2026.)
 2. WF-01 (#81) is merged and demoed on the Mac (6 Dec 2026). **WF-02 (#87), assign a driver and a truck, is
-   built, PR open:** one exclusion constraint over half-open bookings (K-08), an organization time zone,
-   a seed script for synthetic drivers and trucks, and the side panel on the board (ADR-0019). The founder asks
-   the partner the WF-02 question in parallel; if they say no, stop before merging. Next: the founder's demo
-   (README, "Try workflow 2").
+   merged (PR #88, 6 Dec 2026)** before the partner's answer; the founder chose to keep it and fix forward.
+   One exclusion constraint over half-open bookings (K-08), an organization time zone, a seed script for
+   synthetic drivers and trucks, and the side panel on the board (ADR-0019). **Follow-up #89, PR open:** the
+   database enforces that each reservation has exactly its own driver and truck bookings, and shown times come
+   from the API with an explicit UTC offset (Alberta Time, UTC-06:00). Further WF-02 work waits for the
+   partner's answer.
 3. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

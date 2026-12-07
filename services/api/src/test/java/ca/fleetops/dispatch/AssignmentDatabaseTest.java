@@ -80,6 +80,69 @@ class AssignmentDatabaseTest extends PostgresIntegrationTest {
         assertThat(count("SELECT count(*) FROM fleetops.resource_booking WHERE truck_id = ?", truck)).isEqualTo(1);
     }
 
+    /**
+     * #89: a reserved assignment has exactly one active driver booking and one active truck booking, with its
+     * own driver, truck and window. Each case runs as the API role in one transaction.
+     */
+    @Test
+    void DSP04_aReservationMustHaveExactlyItsOwnDriverAndTruckBookings() throws SQLException {
+        UUID membership = UUID.randomUUID();
+        admin("INSERT INTO fleetops.membership (id, organization_id, user_id) VALUES (?, ?, ?)", membership, org, user);
+        UUID driver = UUID.randomUUID();
+        admin("INSERT INTO fleetops.driver (id, organization_id, display_name) VALUES (?, ?, 'Synthetic Driver')", driver, org);
+        UUID otherTruck = UUID.randomUUID();
+        admin("INSERT INTO fleetops.truck (id, organization_id, unit_number) VALUES (?, ?, ?)", otherTruck, org, "T-" + shortId());
+        String driverRow = "INSERT INTO fleetops.resource_booking (organization_id, booking_type, driver_id, assignment_id, window_range) "
+                + "SELECT organization_id, 'assignment', driver_id, id, window_range FROM fleetops.load_assignment WHERE id = '%1$s'";
+        String truckRow = "INSERT INTO fleetops.resource_booking (organization_id, booking_type, truck_id, assignment_id, window_range) "
+                + "SELECT organization_id, 'assignment', truck_id, id, window_range FROM fleetops.load_assignment WHERE id = '%1$s'";
+        String[][] cases = {
+            // what is written after the assignment, the expected SQLSTATE (null: commits)
+            {driverRow + "; " + truckRow, null},
+            {"SELECT 1", "FO422"},
+            {driverRow, "FO422"},
+            {driverRow + "; INSERT INTO fleetops.resource_booking (organization_id, booking_type, truck_id, assignment_id, window_range) "
+                    + "SELECT organization_id, 'assignment', '" + otherTruck + "', id, window_range FROM fleetops.load_assignment WHERE id = '%1$s'",
+                "23503"},
+            {driverRow + "; INSERT INTO fleetops.resource_booking (organization_id, booking_type, truck_id, assignment_id, window_range) "
+                    + "SELECT organization_id, 'assignment', truck_id, id, tstzrange(lower(window_range), upper(window_range) + interval '1 hour', '[)') "
+                    + "FROM fleetops.load_assignment WHERE id = '%1$s'", "23503"},
+            {driverRow + "; " + truckRow + "; INSERT INTO fleetops.resource_booking (organization_id, booking_type, driver_id, assignment_id, window_range) "
+                    + "SELECT organization_id, 'assignment', driver_id, id, tstzrange(upper(window_range), upper(window_range) + interval '1 hour', '[)') "
+                    + "FROM fleetops.load_assignment WHERE id = '%1$s'", "23505"},
+            {driverRow + "; " + truckRow + "; UPDATE fleetops.resource_booking SET status = 'released' WHERE assignment_id = '%1$s' AND truck_id IS NOT NULL",
+                "FO422"},
+        };
+        int month = 1;
+        for (String[] c : cases) {
+            UUID load = syntheticLoad(membership);
+            UUID assignment = UUID.randomUUID();
+            String day = "2028-%02d-10".formatted(month++);
+            SQLException failure = null;
+            try (Connection conn = connectAs(APP, APP_PASSWORD)) {
+                begin(conn);
+                try (Statement st = conn.createStatement()) {
+                    st.execute("INSERT INTO fleetops.load_assignment (id, organization_id, load_id, driver_id, truck_id, window_range, "
+                            + "created_by_membership) VALUES ('" + assignment + "', fleetops.current_org_id(), '" + load + "', '" + driver
+                            + "', '" + truck + "', tstzrange('" + day + " 10:00+00', '" + day + " 14:00+00', '[)'), '" + membership + "')");
+                    for (String statement : c[0].formatted(assignment).split("; ")) {
+                        st.execute(statement);
+                    }
+                    conn.commit();
+                } catch (SQLException e) {
+                    failure = e;
+                }
+            }
+            if (c[1] == null) {
+                assertThat(failure == null).as("complete reservation commits: %s", failure == null ? "" : failure.getMessage()).isTrue();
+            } else {
+                assertThat(failure != null).as("expected %s for: %s", c[1], c[0]).isTrue();
+                assertThat(failure.getSQLState()).as("%s", c[0]).isEqualTo(c[1]);
+            }
+        }
+        assertThat(count("SELECT count(*) FROM fleetops.load_assignment WHERE organization_id = ?", org)).isEqualTo(1);
+    }
+
     @Test
     void DSP04_onlyHalfOpenBoundedWindowsOfAtMostFourteenDaysAreStored() {
         for (String range : new String[] {
@@ -157,6 +220,27 @@ class AssignmentDatabaseTest extends PostgresIntegrationTest {
             s.setString(2, from);
             s.setString(3, to);
             s.executeUpdate();
+        }
+    }
+
+    /** A planned synthetic load with two stops, made by the administrator in one statement. */
+    private UUID syntheticLoad(UUID membership) throws SQLException {
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement("""
+                WITH o AS (INSERT INTO fleetops.freight_order (organization_id, reference, created_by_membership)
+                           VALUES (?, ?, ?) RETURNING organization_id, id),
+                     l AS (INSERT INTO fleetops.freight_load (organization_id, order_id)
+                           SELECT organization_id, id FROM o RETURNING organization_id, id)
+                INSERT INTO fleetops.load_stop (organization_id, load_id, sequence, stop_type, location_label)
+                SELECT l.organization_id, l.id, s.seq, s.kind, 'Synthetic place' FROM l,
+                       (VALUES (1, 'pickup'), (2, 'delivery')) AS s (seq, kind)
+                RETURNING load_id""")) {
+            s.setObject(1, org);
+            s.setString(2, "AD-" + shortId());
+            s.setObject(3, membership);
+            try (ResultSet rs = s.executeQuery()) {
+                rs.next();
+                return rs.getObject(1, UUID.class);
+            }
         }
     }
 

@@ -141,6 +141,20 @@ adds the order and load tables) and `make web`, then:
 Owners, administrators and dispatchers can create orders; managers, support and accounting only see the
 board (`docs/engineering/permission-matrix.md`).
 
+**Try workflow 2: assign a driver and a truck (WF-02, #87).** After `git pull`, run `make up` once (it adds
+the `btree_gist` database extension), then restart `make api` and `make web`. Add a synthetic fleet to your
+organization (use its slug):
+
+```
+bash scripts/seed-synthetic-fleet.sh demo-carrier
+```
+
+That adds drivers "Synthetic Driver A/B/C" and trucks S-101 to S-103, with S-103 out of service tomorrow
+08:00–12:00. On the board, click **Assign resources** on a planned load, pick a start and an end (in the
+organization's time zone, America/Edmonton by default), click **Check availability**, choose a driver and a
+truck, and click **Save assignment**. Try a second load in an overlapping window: the busy truck shows its
+reason and can't be chosen.
+
 **Website sign-in (ID-2).** The website keeps sessions in PostgreSQL (ADR-0018), so it needs its own
 database role and keys. Copy the new lines from `.env.example` into your `.env` (`FLEETOPS_WEB_DB_PASSWORD`,
 `FLEETOPS_AUTH_JWK_SET_URI`, the `AUTH0_*` lines, `WEB_SESSION_ENCRYPTION_KEY`, `APP_BASE_URL`), then run

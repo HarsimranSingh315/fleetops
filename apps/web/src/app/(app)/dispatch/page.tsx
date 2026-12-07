@@ -2,9 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { fleetopsOf, getAuth } from "@/lib/auth";
-import { type LoadView, mayCreateOrders, STOP_NAMES, statusName } from "@/lib/dispatch";
+import { formatWindow, type LoadView, mayAssign, mayCreateOrders, STOP_NAMES, statusName } from "@/lib/dispatch";
 import { type ApiResult, callApi, NotSignedIn } from "@/lib/fleetops-api";
 import { getMe } from "@/lib/me";
+
+import { AssignPanel } from "./assign-panel";
 
 // Personal data: never cached.
 export const dynamic = "force-dynamic";
@@ -15,8 +17,14 @@ export const metadata = { title: "Dispatch board · FleetOps" };
  * The dispatch board (FND-18 frame, WF-01 #81 content): the selected organization's loads, newest first,
  * each with its order reference, status and stops in sequence. Also the other states a person can be in:
  * no FleetOps account, sign-in refused, API down, no organization selected, no permission, no loads yet.
+ * WF-02 (#87): each load shows its assignment, or "Unassigned" with an "Assign resources" action that opens
+ * the side panel (?assign=<load id>).
  */
-export default async function DispatchBoardPage({ searchParams }: { searchParams: Promise<{ created?: string }> }) {
+export default async function DispatchBoardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ created?: string; assigned?: string; assign?: string; start?: string; end?: string; error?: string }>;
+}) {
   const auth = getAuth();
   if (!auth) {
     return (
@@ -38,9 +46,10 @@ export default async function DispatchBoardPage({ searchParams }: { searchParams
     throw e;
   }
   const selectedId = fleetopsOf(session).organizationId ?? null;
-  const { created } = await searchParams;
+  const { created, assigned, assign, start, end, error } = await searchParams;
   const membership = result.kind === "ok" ? result.data.memberships.find((m) => m.organizationId === selectedId) : undefined;
   const mayCreate = membership !== undefined && membership.organizationStatus === "active" && mayCreateOrders(membership.roles);
+  const mayAssignHere = membership !== undefined && membership.organizationStatus === "active" && mayAssign(membership.roles);
   let loads: ApiResult<LoadView[]> | null = null;
   if (membership) {
     try {
@@ -50,6 +59,12 @@ export default async function DispatchBoardPage({ searchParams }: { searchParams
       throw e;
     }
   }
+
+  // WF-02: the side panel, for a planned, unassigned load of this board, when the person may assign.
+  const panelLoad =
+    mayAssignHere && assign && loads?.kind === "ok"
+      ? loads.data.find((l) => l.loadId === assign && l.status === "planned" && !l.assignment)
+      : undefined;
 
   let body: React.ReactNode;
   if (result.kind === "no-access") {
@@ -115,6 +130,7 @@ export default async function DispatchBoardPage({ searchParams }: { searchParams
             <th scope="col">Order</th>
             <th scope="col">Load</th>
             <th scope="col">Stops</th>
+            <th scope="col">Assignment</th>
           </tr>
         </thead>
         <tbody>
@@ -140,6 +156,41 @@ export default async function DispatchBoardPage({ searchParams }: { searchParams
                   ))}
                 </ol>
               </td>
+              <td data-testid="board-assignment">
+                {load.assignment ? (
+                  <>
+                    <span className="status-badge" data-status="assigned">
+                      Assigned
+                    </span>
+                    <ul className="stop-list mt-1">
+                      <li>
+                        <span className="text-muted">Driver:</span> {load.assignment.driverName}
+                      </li>
+                      <li>
+                        <span className="text-muted">Truck:</span> {load.assignment.truckUnitNumber}
+                      </li>
+                      <li>{formatWindow(load.assignment.start, load.assignment.end, load.assignment.timeZone)}</li>
+                    </ul>
+                  </>
+                ) : (
+                  <>
+                    <span className="status-badge" data-status="unassigned">
+                      Unassigned
+                    </span>
+                    {mayAssignHere ? (
+                      <div className="mt-1">
+                        <Link
+                          href={`/dispatch?${new URLSearchParams({ assign: load.loadId })}#assign-panel`}
+                          className="underline underline-offset-4"
+                          aria-label={`Assign resources to ${load.orderReference}`}
+                        >
+                          Assign resources
+                        </Link>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -157,11 +208,17 @@ export default async function DispatchBoardPage({ searchParams }: { searchParams
           </Link>
         ) : null}
       </div>
+      {assigned === "1" ? (
+        <p role="status" data-testid="assignment-saved" className="notice mt-4">
+          Assignment saved. The load stays Planned until it is dispatched.
+        </p>
+      ) : null}
       {created === "1" ? (
         <p role="status" data-testid="order-created" className="notice mt-4">
           Order saved. Its load is on the board.
         </p>
       ) : null}
+      {panelLoad ? <AssignPanel load={panelLoad} start={start} end={end} error={error} /> : null}
       {body}
     </>
   );

@@ -14,11 +14,13 @@ import java.util.Set;
 public final class RolePermissions {
 
     private static final Set<Permission> EVERY_MEMBER = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE);
-    /** Owner and admin: people, plus creating and viewing orders and loads (WF-01, founder 6 Dec 2026). */
+    /** Owner and admin: people, plus creating, viewing and assigning orders and loads (WF-01, WF-02). */
     private static final Set<Permission> PEOPLE_MANAGERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
-            Permission.INVITATIONS_MANAGE, Permission.MEMBERS_MANAGE, Permission.ORDERS_CREATE, Permission.LOADS_VIEW);
+            Permission.INVITATIONS_MANAGE, Permission.MEMBERS_MANAGE, Permission.ORDERS_CREATE, Permission.LOADS_VIEW,
+            Permission.LOADS_ASSIGN);
+    /** Dispatchers create orders and assign drivers and trucks (WF-01 and WF-02, founder 6 Dec 2026). */
     private static final Set<Permission> DISPATCHERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
-            Permission.ORDERS_CREATE, Permission.LOADS_VIEW);
+            Permission.ORDERS_CREATE, Permission.LOADS_VIEW, Permission.LOADS_ASSIGN);
     /** Manager, support and accounting see the board but don't create (WF-01, founder 6 Dec 2026). */
     private static final Set<Permission> OFFICE_VIEWERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.LOADS_VIEW);

@@ -6,12 +6,13 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import ca.fleetops.dispatch.application.DispatchProblem;
+import ca.fleetops.dispatch.domain.InvalidAssignment;
 import ca.fleetops.dispatch.domain.InvalidOrder;
 import ca.fleetops.platform.audit.Refusals;
 import jakarta.servlet.http.HttpServletRequest;
 
 /** RFC 9457 answers for the dispatch module (ADR-013). Fixed text only; nothing about other organizations. */
-@RestControllerAdvice(assignableTypes = { OrderController.class, LoadController.class })
+@RestControllerAdvice(assignableTypes = { OrderController.class, LoadController.class, ResourceController.class })
 class DispatchProblemAdvice {
 
     @ExceptionHandler(DispatchProblem.class)
@@ -22,6 +23,11 @@ class DispatchProblemAdvice {
             case NOT_FOUND -> problem(HttpStatus.NOT_FOUND, "not-found", "Not found.");
             case REFERENCE_TAKEN -> problem(HttpStatus.CONFLICT, "reference-taken",
                     "An order with this reference already exists. Use another reference.");
+            case ALREADY_ASSIGNED -> problem(HttpStatus.CONFLICT, "already-assigned",
+                    "This load already has a driver and a truck.");
+            // The detail is built by FleetOps from this organization's own records (which load, which window).
+            case RESOURCE_UNAVAILABLE -> problem(HttpStatus.CONFLICT, "resource-unavailable",
+                    problem.detail() != null ? problem.detail() : "The driver or truck isn't free in that window.");
         });
     }
 
@@ -34,6 +40,17 @@ class DispatchProblemAdvice {
                     "A load needs 2 to 20 stops: the first a pickup, the last a delivery.");
             case LOCATION -> problem(HttpStatus.BAD_REQUEST, "invalid-location",
                     "Enter a location of 1 to 80 characters for every stop.");
+        });
+    }
+
+    @ExceptionHandler(InvalidAssignment.class)
+    ProblemDetail invalid(InvalidAssignment invalid, HttpServletRequest request) {
+        return recorded(request, switch (invalid.problem()) {
+            case WINDOW -> problem(HttpStatus.BAD_REQUEST, "invalid-window",
+                    "Enter a start and an end. The end must be after the start, at most 14 days later.");
+            case TIME_SKIPPED -> problem(HttpStatus.BAD_REQUEST, "time-skipped",
+                    "That time doesn't exist on that day because the clocks change. Pick another time.");
+            case RESOURCE -> problem(HttpStatus.BAD_REQUEST, "invalid-resource", "Choose a driver and a truck from the list.");
         });
     }
 

@@ -95,6 +95,9 @@ public class SecurityConfiguration {
                 // WF-01 (#81): orders and the dispatch board; permissions are checked by @Access and the services.
                 .requestMatchers(HttpMethod.POST, "/api/v1/orders").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/loads", "/api/v1/loads/*").authenticated()
+                // WF-02 (#87): assigning a driver and truck, and checking who is free.
+                .requestMatchers(HttpMethod.POST, "/api/v1/loads/*/assignment").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/v1/resources/availability").authenticated()
                 .anyRequest().denyAll())
             .oauth2ResourceServer(resource -> resource
                 .jwt(jwt -> jwt.decoder(jwtDecoder))

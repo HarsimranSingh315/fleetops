@@ -59,6 +59,11 @@ REVOKE ALL ON SCHEMA web_session FROM PUBLIC;
 GRANT USAGE ON SCHEMA web_session TO fleetops_web;
 REVOKE ALL ON SCHEMA fleetops FROM fleetops_web;
 
+-- WF-02 (#87, DSP-04, K-08): the exclusion constraint that refuses overlapping bookings compares uuid and
+-- text columns with "=" inside a GiST index, which needs btree_gist. Extensions are the administrator's job;
+-- the migration role can't create them (it has no CREATE right on the database), so it is created here.
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
+
 -- Nobody but the administrator creates objects in the public schema (already the default since
 -- PostgreSQL 15; repeated so older or hand-made databases end up the same).
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;

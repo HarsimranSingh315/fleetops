@@ -6,6 +6,19 @@
 
 export type StopView = { sequence: number; type: "pickup" | "delivery"; locationLabel: string };
 
+/** WF-02: the load's current assignment; times are instants, shown in timeZone. */
+export type AssignmentView = {
+  assignmentId: string;
+  status: string;
+  driverId: string;
+  driverName: string;
+  truckId: string;
+  truckUnitNumber: string;
+  start: string;
+  end: string;
+  timeZone: string;
+};
+
 export type LoadView = {
   loadId: string;
   status: string;
@@ -14,6 +27,18 @@ export type LoadView = {
   orderStatus: string;
   createdAt: string;
   stops: StopView[];
+  assignment: AssignmentView | null;
+};
+
+/** WF-02: a driver or truck in the assignment panel. */
+export type ResourceView = { id: string; name: string; status: "available" | "busy" | "out_of_service"; reason: string | null };
+
+export type Availability = { timeZone: string; start: string; end: string; drivers: ResourceView[]; trucks: ResourceView[] };
+
+export const RESOURCE_STATUS_NAMES: Record<ResourceView["status"], string> = {
+  available: "Available",
+  busy: "Busy",
+  out_of_service: "Out of service",
 };
 
 /** Who may create orders (permission orders.create, founder choice 6 Dec 2026). Used only to show the button. */
@@ -21,6 +46,49 @@ const CREATORS = new Set(["owner", "admin", "dispatcher"]);
 
 export function mayCreateOrders(roles: readonly string[]): boolean {
   return roles.some((role) => CREATORS.has(role));
+}
+
+/** Who may assign drivers and trucks (permission loads.assign, founder choice 6 Dec 2026). Shows the action only. */
+export function mayAssign(roles: readonly string[]): boolean {
+  return roles.some((role) => CREATORS.has(role));
+}
+
+/**
+ * UX-06: a window in the organization's zone, the zone always shown. "May 4, 10:00–14:00 MDT" on one day,
+ * "May 4, 22:00 MDT – May 5, 06:00 MDT" across days.
+ */
+export function formatWindow(start: string, end: string, timeZone: string): string {
+  const part = (iso: string, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone, hourCycle: "h23", ...options }).format(new Date(iso));
+  const day = (iso: string) => part(iso, { month: "short", day: "numeric" });
+  const time = (iso: string) => part(iso, { hour: "2-digit", minute: "2-digit" });
+  const zone = (iso: string) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone, timeZoneName: "short" })
+      .formatToParts(new Date(iso))
+      .find((p) => p.type === "timeZoneName")?.value ?? timeZone;
+  if (day(start) === day(end) && zone(start) === zone(end)) {
+    return `${day(start)}, ${time(start)}–${time(end)} ${zone(end)}`;
+  }
+  return `${day(start)}, ${time(start)} ${zone(start)} – ${day(end)}, ${time(end)} ${zone(end)}`;
+}
+
+/** A local date-time as typed in a datetime-local field, for example 2027-05-04T10:00. */
+export const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+const ASSIGNMENT_ERRORS: Record<string, string> = {
+  "invalid-window": "Enter a start and an end. The end must be after the start, at most 14 days later.",
+  "time-skipped": "That time doesn't exist on that day because the clocks change. Pick another time.",
+  "invalid-resource": "Choose an available driver and truck from the list.",
+  "resource-unavailable": "The driver or truck was booked in that window. Check availability again.",
+  "already-assigned": "This load already has a driver and a truck.",
+  "not-allowed": "You can't assign drivers and trucks in this organization. Ask an owner or administrator.",
+  "not-found": "That load isn't on this organization's board.",
+  "organization-suspended": "This organization is suspended. You can view, but not change anything. Contact FleetOps.",
+  "request-in-progress": "This assignment is still being saved. Check the board in a moment.",
+};
+
+export function assignmentErrorMessage(code: string): string {
+  return ASSIGNMENT_ERRORS[code] ?? "The assignment couldn't be saved. Try again in a minute.";
 }
 
 const STATUS_NAMES: Record<string, string> = {

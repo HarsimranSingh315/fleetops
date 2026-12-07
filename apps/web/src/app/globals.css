@@ -145,6 +145,49 @@ main:focus {
     font-size: 0.75rem;
     font-weight: 600;
   }
+  .status-badge[data-status="assigned"] {
+    border-color: var(--color-good);
+    color: var(--color-good);
+  }
+  .status-badge[data-status="unassigned"] {
+    border-color: var(--color-muted);
+    color: var(--color-muted);
+  }
+  /* WF-02 side panel: beside the board on wide screens, above it on narrow ones. */
+  .side-panel {
+    margin-top: 1.5rem;
+    max-width: 28rem;
+    border: 1px solid var(--color-rule);
+    border-radius: 0.375rem;
+    background: var(--color-surface);
+    padding: 1rem 1.25rem;
+  }
+  @media (min-width: 1280px) {
+    .side-panel {
+      float: right;
+      width: 26rem;
+      margin: 1.5rem 0 1rem 1.5rem;
+    }
+  }
+  .resource-option {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.5rem;
+    font-size: 0.875rem;
+  }
+  /* Availability: the word first, then a colour (never colour alone). */
+  .resource-status {
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .resource-status[data-status="available"] {
+    color: var(--color-good);
+  }
+  .resource-status[data-status="busy"],
+  .resource-status[data-status="out_of_service"] {
+    color: var(--color-bad);
+  }
   .empty-state {
     max-width: 40rem;
     border: 1px dashed var(--color-rule);

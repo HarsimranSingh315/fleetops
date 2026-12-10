@@ -24,7 +24,7 @@ class LocalDiskDocumentStore implements DocumentStore {
     private final Path quarantine;
 
     LocalDiskDocumentStore(DocumentsProperties properties) {
-        Path root = properties.root().toAbsolutePath().normalize();
+        Path root = properties.rootPath();
         this.store = root.resolve("store");
         this.quarantine = root.resolve("quarantine");
     }

@@ -15,12 +15,18 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param scanTimeout how long one scan may take before the upload is answered "scanner unavailable"
  */
 @ConfigurationProperties("fleetops.documents")
-public record DocumentsProperties(Path root, String clamdHost, Integer clamdPort, Duration scanTimeout) {
+public record DocumentsProperties(String root, String clamdHost, Integer clamdPort, Duration scanTimeout) {
 
     public DocumentsProperties {
-        root = root == null ? Path.of(".data", "documents") : root;
+        // A plain string: Spring's own String-to-Path conversion reads it as a resource and refuses "../..".
+        root = root == null || root.isBlank() ? ".data/documents" : root.trim();
         clamdHost = clamdHost == null || clamdHost.isBlank() ? "127.0.0.1" : clamdHost.trim();
         clamdPort = clamdPort == null ? 3310 : clamdPort;
         scanTimeout = scanTimeout == null ? Duration.ofSeconds(30) : scanTimeout;
+    }
+
+    /** The documents folder, as an absolute path. */
+    public Path rootPath() {
+        return Path.of(root).toAbsolutePath().normalize();
     }
 }

@@ -262,6 +262,30 @@ class AssignmentApiTest extends PostgresIntegrationTest {
         assertThat(skipped.jsonPath().getString("code")).isEqualTo("time-skipped");
     }
 
+    /**
+     * #89: Alberta Time (ABT) is UTC-06:00 all year since November 2026. An Edmonton window entered as
+     * 10:00-14:00 comes back as 10:00-14:00 with its offset, from the same rules that read it, on the save
+     * answer and on the board.
+     */
+    @Test
+    void UX06_anEdmontonWindowAfterTheAlbertaChangeComesBackAsEntered() {
+        String load = load(dispatcherA, orgA, "SYN-ABT");
+        Response assigned = given().auth().oauth2(ISSUER.accessToken(dispatcherA)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("driverId", driver(orgA, "Synthetic Driver A").toString(), "truckId", truck(orgA, "S-1201").toString(),
+                        "start", "2026-12-16T10:00", "end", "2026-12-16T14:00"))
+                .post("/api/v1/loads/" + load + "/assignment");
+        assertThat(assigned.statusCode()).isEqualTo(201);
+        for (JsonPath assignment : List.of(assigned.jsonPath().setRootPath("assignment"),
+                board(dispatcherA, orgA).setRootPath("find { it.loadId == '" + load + "' }.assignment"))) {
+            assertThat(assignment.getString("start")).isEqualTo("2026-12-16T16:00:00Z");
+            assertThat(assignment.getString("startLocal")).isEqualTo("2026-12-16T10:00");
+            assertThat(assignment.getString("endLocal")).isEqualTo("2026-12-16T14:00");
+            assertThat(assignment.getString("startOffset")).isEqualTo("-06:00");
+            assertThat(assignment.getString("window")).isEqualTo("Dec 16, 10:00–14:00 (UTC-06:00)");
+        }
+    }
+
     // ---- helpers -----------------------------------------------------------------------------
 
     private Response assign(String subject, UUID organization, String loadId, UUID key, UUID driver, UUID truck,

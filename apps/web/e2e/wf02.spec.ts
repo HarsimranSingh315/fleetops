@@ -80,7 +80,9 @@ test("DSP04_dispatcherAssignsADriverAndATruckAndSeesThemOnTheBoard", async ({ br
   await expect(row.getByTestId("board-assignment")).toContainText("Assigned");
   await expect(row.getByTestId("board-assignment")).toContainText("Driver: Synthetic Driver A");
   await expect(row.getByTestId("board-assignment")).toContainText("Truck: S-101");
-  await expect(row.getByTestId("board-assignment")).toContainText("Mar 3, 10:00–14:00");
+  // #89: entered as 10:00-14:00 in Edmonton after Alberta's 2026 change (old rules would say UTC-07:00 in
+  // March), shown as 10:00-14:00 with its explicit offset after saving.
+  await expect(row.getByTestId("assignment-window")).toHaveText("Mar 3, 10:00–14:00 (UTC-06:00)");
   await page.context().close();
 });
 

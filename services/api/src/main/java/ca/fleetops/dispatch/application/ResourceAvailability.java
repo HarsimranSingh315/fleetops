@@ -4,11 +4,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import ca.fleetops.dispatch.domain.BookingWindow;
+import ca.fleetops.dispatch.domain.ShownTime;
 
 /**
  * Which drivers and trucks are free for a window (WF-02, DSP-03/DSP-04), for the assignment panel, and the
@@ -39,9 +37,6 @@ public class ResourceAvailability {
     static final String BUSY = "busy";
     static final String OUT_OF_SERVICE = "out_of_service";
 
-    private static final DateTimeFormatter DAY_TIME = DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.ENGLISH);
-    private static final DateTimeFormatter TIME_ZONE = DateTimeFormatter.ofPattern("HH:mm z", Locale.ENGLISH);
-    private static final DateTimeFormatter DAY_TIME_ZONE = DateTimeFormatter.ofPattern("MMM d, HH:mm z", Locale.ENGLISH);
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -101,7 +96,7 @@ public class ResourceAvailability {
                 rs.getString(4), rs.getTimestamp(5).toInstant(), rs.getTimestamp(6).toInstant()), args.toArray());
     }
 
-    /** "Truck S-101 is out of service (Mar 2, 08:00–12:00 MST)." for a 409 answer. */
+    /** "Truck S-101 is out of service (Mar 2, 08:00–12:00 (UTC-06:00))." for a 409 answer. */
     String sentence(String kind, String name, Conflict conflict, ZoneId zone) {
         String what = ("driver".equals(kind) ? "Driver " : "Truck ") + name;
         String when = range(conflict.start(), conflict.end(), zone);
@@ -131,14 +126,9 @@ public class ResourceAvailability {
         return new ResourceView(id, name, AVAILABLE, null);
     }
 
-    /** "Mar 2, 10:00–14:00 MST", or "Mar 2, 22:00 MST – Mar 3, 06:00 MST" across days (UX-06: zone always shown). */
+    /** UX-06 (#89): the window as people read it, with the explicit UTC offset. */
     static String range(Instant start, Instant end, ZoneId zone) {
-        ZonedDateTime from = start.atZone(zone);
-        ZonedDateTime to = end.atZone(zone);
-        if (from.toLocalDate().equals(to.toLocalDate()) && from.getOffset().equals(to.getOffset())) {
-            return DAY_TIME.format(from) + "–" + TIME_ZONE.format(to);
-        }
-        return DAY_TIME_ZONE.format(from) + " – " + DAY_TIME_ZONE.format(to);
+        return ShownTime.window(start, end, zone);
     }
 
     static OffsetDateTime utc(Instant instant) {

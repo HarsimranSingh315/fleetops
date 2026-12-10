@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { fleetopsOf, getAuth } from "@/lib/auth";
-import { formatWindow, type LoadView, mayAssign, mayCreateOrders, STOP_NAMES, statusName } from "@/lib/dispatch";
+import { type LoadView, mayAssign, mayCreateOrders, STOP_NAMES, statusName } from "@/lib/dispatch";
 import { type ApiResult, callApi, NotSignedIn } from "@/lib/fleetops-api";
 import { getMe } from "@/lib/me";
 
@@ -169,7 +169,7 @@ export default async function DispatchBoardPage({
                       <li>
                         <span className="text-muted">Truck:</span> {load.assignment.truckUnitNumber}
                       </li>
-                      <li>{formatWindow(load.assignment.start, load.assignment.end, load.assignment.timeZone)}</li>
+                      <li data-testid="assignment-window">{load.assignment.window}</li>
                     </ul>
                   </>
                 ) : (

@@ -155,6 +155,16 @@ organization's time zone, America/Edmonton by default), click **Check availabili
 truck, and click **Save assignment**. Try a second load in an overlapping window: the busy truck shows its
 reason and can't be chosen.
 
+Times are shown with their UTC offset, for example "Dec 16, 10:00–14:00 (UTC-06:00)". Alberta Time is
+UTC-06:00 all year since November 2026. If an Edmonton time shows "(UTC-07:00)" for a date after that, your
+JDK's time-zone rules are older than the change. Check with:
+
+```
+echo 'System.out.println(java.time.ZoneId.of("America/Edmonton").getRules().getOffset(java.time.Instant.parse("2026-12-16T17:00:00Z")))' | jshell -q
+```
+
+It should print `-06:00`. If not, update the JDK (for example `brew upgrade temurin@21`).
+
 **Website sign-in (ID-2).** The website keeps sessions in PostgreSQL (ADR-0018), so it needs its own
 database role and keys. Copy the new lines from `.env.example` into your `.env` (`FLEETOPS_WEB_DB_PASSWORD`,
 `FLEETOPS_AUTH_JWK_SET_URI`, the `AUTH0_*` lines, `WEB_SESSION_ENCRYPTION_KEY`, `APP_BASE_URL`), then run

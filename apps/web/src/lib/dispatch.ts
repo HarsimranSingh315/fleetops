@@ -6,7 +6,12 @@
 
 export type StopView = { sequence: number; type: "pickup" | "delivery"; locationLabel: string };
 
-/** WF-02: the load's current assignment; times are instants, shown in timeZone. */
+/**
+ * WF-02: the load's current assignment. start and end are instants. What people see is `window`, made by the
+ * API from the same time-zone rules it used to read the entered times, with an explicit UTC offset, for
+ * example "May 4, 10:00–14:00 (UTC-06:00)". The website never converts time zones itself (#89): runtimes
+ * carry different copies of the rules, and Alberta Time (ABT) is UTC-06:00 all year since November 2026.
+ */
 export type AssignmentView = {
   assignmentId: string;
   status: string;
@@ -17,6 +22,11 @@ export type AssignmentView = {
   start: string;
   end: string;
   timeZone: string;
+  startLocal: string;
+  endLocal: string;
+  startOffset: string;
+  endOffset: string;
+  window: string;
 };
 
 export type LoadView = {
@@ -51,25 +61,6 @@ export function mayCreateOrders(roles: readonly string[]): boolean {
 /** Who may assign drivers and trucks (permission loads.assign, founder choice 6 Dec 2026). Shows the action only. */
 export function mayAssign(roles: readonly string[]): boolean {
   return roles.some((role) => CREATORS.has(role));
-}
-
-/**
- * UX-06: a window in the organization's zone, the zone always shown. "May 4, 10:00–14:00 MDT" on one day,
- * "May 4, 22:00 MDT – May 5, 06:00 MDT" across days.
- */
-export function formatWindow(start: string, end: string, timeZone: string): string {
-  const part = (iso: string, options: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat("en-CA", { timeZone, hourCycle: "h23", ...options }).format(new Date(iso));
-  const day = (iso: string) => part(iso, { month: "short", day: "numeric" });
-  const time = (iso: string) => part(iso, { hour: "2-digit", minute: "2-digit" });
-  const zone = (iso: string) =>
-    new Intl.DateTimeFormat("en-CA", { timeZone, timeZoneName: "short" })
-      .formatToParts(new Date(iso))
-      .find((p) => p.type === "timeZoneName")?.value ?? timeZone;
-  if (day(start) === day(end) && zone(start) === zone(end)) {
-    return `${day(start)}, ${time(start)}–${time(end)} ${zone(end)}`;
-  }
-  return `${day(start)}, ${time(start)} ${zone(start)} – ${day(end)}, ${time(end)} ${zone(end)}`;
 }
 
 /** A local date-time as typed in a datetime-local field, for example 2027-05-04T10:00. */

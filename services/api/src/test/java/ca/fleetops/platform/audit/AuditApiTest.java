@@ -4,6 +4,7 @@ import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -33,6 +34,7 @@ import ca.fleetops.platform.authorization.AccessInventory;
 import ca.fleetops.platform.membership.application.InvitationDelivery;
 import ca.fleetops.platform.membership.application.LoginSetup;
 import ca.fleetops.platform.tenancy.application.RequestId;
+import ca.fleetops.testsupport.FakeClamd;
 import ca.fleetops.testsupport.PostgresIntegrationTest;
 import ca.fleetops.testsupport.TestIssuer;
 import io.restassured.RestAssured;
@@ -67,6 +69,7 @@ class AuditApiTest extends PostgresIntegrationTest {
         CATALOGUE.put("POST /api/v1/loads/{id}/assignment", "assignment.created");
         CATALOGUE.put("POST /api/v1/loads/{id}/dispatch", "load.status_changed");
         CATALOGUE.put("POST /api/v1/loads/{id}/stops/{stopId}/events", "stop_event.recorded");
+        CATALOGUE.put("POST /api/v1/loads/{id}/documents", "document.uploaded, or document.blocked when the virus scan finds something");
     }
 
     @DynamicPropertySource
@@ -76,6 +79,8 @@ class AuditApiTest extends PostgresIntegrationTest {
         registry.add("fleetops.security.audience", () -> TestIssuer.AUDIENCE);
         registry.add("fleetops.security.jwk-set-uri", ISSUER::jwkSetUri);
         registry.add("fleetops.invitations.userinfo-uri", ISSUER::userInfoUri);
+        registry.add("fleetops.documents.root", () -> System.getProperty("java.io.tmpdir") + "/fleetops-audit-documents");
+        registry.add("fleetops.documents.clamd-port", FakeClamd::port);
     }
 
     /** Keeps the token the email would carry; links for login setup are fake. */
@@ -208,7 +213,24 @@ class AuditApiTest extends PostgresIntegrationTest {
                 "stop_event.recorded " + ownerUser + " stop_event {}");
         assertThat(text("SELECT request_id::text FROM fleetops.audit_event WHERE organization_id = ? AND action = 'membership.roles_changed'", org))
                 .isEqualTo(requestId);
+
+        // WF-03 slice B: a POD for the delivered load, then a file the scan blocks; IDs only (no file name, no checksum).
+        for (String step : new String[] {"in_transit", "delivered"}) {
+            admin("UPDATE fleetops.freight_load SET status = ? WHERE id = ?::uuid", step, loadId);
+        }
+        as(owner).header("Idempotency-Key", UUID.randomUUID().toString())
+                .multiPart("file", "AUDIT-pod.pdf", "%PDF-1.4 synthetic".getBytes(StandardCharsets.US_ASCII), "application/pdf")
+                .multiPart("documentType", "pod").post("/api/v1/loads/" + loadId + "/documents").then().statusCode(201);
+        as(owner).header("Idempotency-Key", UUID.randomUUID().toString())
+                .multiPart("file", "AUDIT-flagged.pdf", ("%PDF-1.4 " + FakeClamd.TEST_SIGNATURE).getBytes(StandardCharsets.US_ASCII),
+                        "application/pdf")
+                .multiPart("documentType", "pod").post("/api/v1/loads/" + loadId + "/documents").then().statusCode(422);
+        assertThat(strings("""
+                SELECT action || ' ' || actor_user_id || ' ' || target_type || ' ' || details::text
+                FROM fleetops.audit_event WHERE organization_id = ? AND action LIKE 'document.%' ORDER BY occurred_at""", org))
+                .containsExactly("document.uploaded " + ownerUser + " document {}", "document.blocked " + ownerUser + " freight_load {}");
         String everything = String.join(" ", strings("SELECT details::text FROM fleetops.audit_event WHERE organization_id = ?", org));
+        assertThat(everything).doesNotContain("pod.pdf").doesNotContain("flagged");
         assertThat(everything).doesNotContain("@").doesNotContain(TOKENS.get(email)).doesNotContain("AUDIT-")
                 .doesNotContain("Synthetic yard").doesNotContain("Synthetic Audit Driver");
     }

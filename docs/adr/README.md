@@ -22,11 +22,12 @@ implemented) · **Pending** (waits for evidence or a vendor choice) · **Superse
 | 009 | Freight order and load are separate entities; 1 order → 1 load until A-04 says otherwise | Accepted ([0009](0009-order-and-load.md)), 6 Dec 2026: order/load/stop model for WF-01 Milestone 1 | WF-01 (#81), v0.2 |
 | 010 | Driver app as a PWA with an offline queue; at-least-once sending + idempotent processing | Moved later (CR-25): Samsara fleets use the Samsara Driver App | Experiment F-05 when the FleetOps driver app comes back |
 | 011 | Transactional outbox + in-app workers; at-least-once; idempotent consumers; order per aggregate only | Proposed | First async feature |
-| 012 | Malware scanning with ClamAV in a separate worker container | Pending (cost check) | Before v0.4 |
+| 012 | Malware scanning with ClamAV in a separate worker container | Pending (cost check); scanning inside the request for local and CI since [0020](0020-proof-of-delivery-storage-and-scanning.md) | Before v0.4 |
 | 013 | REST + OpenAPI generated from code; RFC 9457 problem details with correlation ID; 404 for other tenants' records | Proposed | FND-03 |
 | 014 | Web app reaches the API through a server-side layer; tokens only in httpOnly cookies | Proposed (server-side layer since FND-04; sign-in cookie since ID-2). One narrow exception: [0018](0018-web-session-store.md) | FND-04, FND-12 |
 | 015 | Testing stack: JUnit 5, Mockito, Testcontainers PostgreSQL, REST Assured, Playwright, k6; test names start with requirement IDs | Proposed | FND-03 |
 | 017 | Provider-independent fleet/ELD integration boundary; Samsara first; FleetOps is the system of record; works without a provider | Proposed ([0017](0017-fleet-provider-integration-boundary.md)); implementation blocked | INT-01 (#51) verify access; INT-02 (#52) approve |
 | 018 | Server-side web sessions in PostgreSQL (`web_session` schema, `fleetops_web` role); the only direct database access from Next.js | Accepted ([0018](0018-web-session-store.md)); pending independent review of ID-2 | ID-2 (#65) |
 | 019 | Driver and truck assignment: separate assignment lifecycle, one exclusion constraint over half-open bookings (K-08), organization time zone | Accepted ([0019](0019-driver-and-truck-assignment.md)), 6 Dec 2026 | WF-02 (#87), v0.2 |
+| 020 | Proof of delivery: quarantine, ClamAV scan before storing, type from content, versions kept; local disk store behind an interface | Accepted ([0020](0020-proof-of-delivery-storage-and-scanning.md)), 9 Dec 2026 | WF-03 slice B (#91) |
 | 016 | One coding agent per branch; every change by pull request with CI and founder review; no agent approves its own work | Accepted | `AGENTS.md`, `CONTRIBUTING.md` |

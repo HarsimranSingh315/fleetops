@@ -24,6 +24,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import ca.fleetops.testsupport.FakeClamd;
 import ca.fleetops.testsupport.PostgresIntegrationTest;
 import ca.fleetops.testsupport.TestIssuer;
 import io.restassured.RestAssured;
@@ -49,6 +50,8 @@ class CrossTenantTest extends PostgresIntegrationTest {
         registry.add("fleetops.security.issuer", () -> TestIssuer.ISSUER);
         registry.add("fleetops.security.audience", () -> TestIssuer.AUDIENCE);
         registry.add("fleetops.security.jwk-set-uri", ISSUER::jwkSetUri);
+        registry.add("fleetops.documents.root", () -> System.getProperty("java.io.tmpdir") + "/fleetops-ct-documents");
+        registry.add("fleetops.documents.clamd-port", FakeClamd::port);
     }
 
     enum Scope {
@@ -79,6 +82,10 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("GET /api/v1/resources/availability", Scope.ORGANIZATION);
         CATALOGUE.put("POST /api/v1/loads/{id}/dispatch", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("POST /api/v1/loads/{id}/stops/{stopId}/events", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/loads/{id}/documents", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/loads/{id}/documents", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/loads/{id}/documents/{documentId}/content", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/documents/pods", Scope.ORGANIZATION);
     }
 
     @Autowired
@@ -95,6 +102,7 @@ class CrossTenantTest extends PostgresIntegrationTest {
     private UUID driverA;
     private UUID truckA;
     private UUID stopA;
+    private UUID documentA;
     private String ownerB;
 
     @Test
@@ -162,6 +170,14 @@ class CrossTenantTest extends PostgresIntegrationTest {
                     .post("/api/v1/loads/" + loadA + "/stops/" + stopA + "/events").statusCode();
             case "GET /api/v1/resources/availability" -> request.queryParam("start", "2027-05-04T10:00")
                     .queryParam("end", "2027-05-04T14:00").get("/api/v1/resources/availability").statusCode();
+            case "POST /api/v1/loads/{id}/documents" -> request.header("Idempotency-Key", UUID.randomUUID().toString())
+                    .multiPart("file", "pod.pdf", "%PDF-1.4 synthetic".getBytes(java.nio.charset.StandardCharsets.US_ASCII), "application/pdf")
+                    .multiPart("documentType", "pod")
+                    .post("/api/v1/loads/" + loadA + "/documents").statusCode();
+            case "GET /api/v1/loads/{id}/documents" -> request.get("/api/v1/loads/" + loadA + "/documents").statusCode();
+            case "GET /api/v1/loads/{id}/documents/{documentId}/content" ->
+                    request.get("/api/v1/loads/" + loadA + "/documents/" + documentA + "/content").statusCode();
+            case "GET /api/v1/documents/pods" -> request.get("/api/v1/documents/pods").statusCode();
             default -> throw new AssertionError("No cross-tenant request written for " + endpoint);
         };
     }
@@ -183,6 +199,8 @@ class CrossTenantTest extends PostgresIntegrationTest {
         assertThat(text("SELECT status FROM fleetops.freight_load WHERE id = ?", loadA)).isEqualTo("planned");
         assertThat(text("SELECT count(*)::text FROM fleetops.stop_event WHERE organization_id = ?", orgA)).isEqualTo("0");
         assertThat(text("SELECT count(*)::text FROM fleetops.load_transition WHERE organization_id = ?", orgA)).isEqualTo("0");
+        // WF-03 slice B: A still has its one document and no blocked-upload events.
+        assertThat(text("SELECT count(*)::text FROM fleetops.document WHERE organization_id = ?", orgA)).isEqualTo("1");
     }
 
     private void syntheticOrganizations() throws SQLException {
@@ -201,6 +219,11 @@ class CrossTenantTest extends PostgresIntegrationTest {
         admin("INSERT INTO fleetops.driver (id, organization_id, display_name) VALUES (?, ?, 'Synthetic Driver A')", driverA, orgA);
         admin("INSERT INTO fleetops.truck (id, organization_id, unit_number) VALUES (?, ?, 'CT-101')", truckA, orgA);
         stopA = UUID.fromString(text("SELECT id::text FROM fleetops.load_stop WHERE sequence = 1 AND load_id = ?", loadA));
+        // A document row for A's load (the database allows it on any status; the API checks "delivered").
+        documentA = UUID.randomUUID();
+        admin("INSERT INTO fleetops.document (id, organization_id, load_id, document_type, version, content_type, size_bytes, sha256, "
+                + "file_name, storage_key, uploaded_by_membership) VALUES (?, ?, ?, 'pod', 1, 'application/pdf', 18, ?, 'pod.pdf', ?, ?)",
+                documentA, orgA, loadA, "0".repeat(64), orgA + "/" + loadA + "/" + documentA, ownerMembershipA);
         ownerB = "auth0|b-owner-" + shortId();
         member(orgB, person(ownerB), "owner");
         member(orgB, person("auth0|b-member-" + shortId()), "dispatcher");

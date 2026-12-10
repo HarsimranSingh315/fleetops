@@ -105,14 +105,15 @@ class AuditLogDatabaseTest extends PostgresIntegrationTest {
     }
 
     @Test
-    void SEC08_onlyTheTwoEntryPointsAreCallable() throws SQLException {
+    void SEC08_onlyTheIntendedEntryPointsAreCallable() throws SQLException {
         List<String> found = new ArrayList<>();
         try (Connection c = connectAsAdministrator(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery("""
                 SELECT p.oid::regprocedure::text, r.rolname
                 FROM pg_proc p CROSS JOIN pg_roles r
                 WHERE p.proname IN ('write_audit_event', 'record_refusal', 'record_session_event', 'audit_invitation',
                                     'audit_membership_end', 'audit_provisioning', 'audit_status_change', 'refuse_audit_changes',
-                                    'audit_freight_order', 'audit_load_assignment', 'record_load_transition', 'audit_stop_event')
+                                    'audit_freight_order', 'audit_load_assignment', 'record_load_transition', 'audit_stop_event',
+                                    'audit_document', 'record_blocked_upload')
                   AND r.rolname IN ('fleetops_app', 'fleetops_readonly', 'fleetops_web', 'fleetops_operator')
                   AND has_function_privilege(r.oid, p.oid, 'EXECUTE')
                 ORDER BY 1, 2""")) {
@@ -120,7 +121,9 @@ class AuditLogDatabaseTest extends PostgresIntegrationTest {
                 found.add(rs.getString(1).replaceAll("\\(.*", "") + " " + rs.getString(2));
             }
         }
-        assertThat(found).containsExactly("fleetops.record_refusal fleetops_app", "web_session.record_session_event fleetops_web");
+        // WF-03 slice B: the API records a file the virus scan blocked (no document row exists for it).
+        assertThat(found).containsExactly("fleetops.record_blocked_upload fleetops_app", "fleetops.record_refusal fleetops_app",
+                "web_session.record_session_event fleetops_web");
     }
 
     @Test

@@ -105,7 +105,7 @@ Tailwind, Playwright, Containers). Then use **Terminal → Run Task…**:
 | Task | Does |
 | --- | --- |
 | FleetOps: start everything | Database, then API, then web app, each in its own terminal panel |
-| FleetOps: start database (make up) | Only PostgreSQL and Mailpit |
+| FleetOps: start database (make up) | Only PostgreSQL, Mailpit and ClamAV |
 | FleetOps: stop database (make down) | Stops them (data is kept) |
 | FleetOps: check setup (make doctor) | Checks your tools |
 
@@ -171,6 +171,15 @@ the next step says what to record: **Record arrival at stop 1 (pickup)**, then t
 delivery stop. Enter when each one happened (your organization's time, not in the future, not before the
 previous event). The load becomes *In transit* after the pickup departure and *Delivered* after the
 delivery departure.
+
+**Try proof of delivery (WF-03 slice B, #91).** After `git pull`, run `make up` (it starts the virus scanner,
+ClamAV; the first start downloads about 400 MB and takes a minute or two), then restart `make api` and
+`make web`. A delivered load shows **POD missing** and **Add POD**. Choose a PDF, JPEG or PNG (up to 20 MB)
+and click **Upload POD**: FleetOps scans it for viruses, checks its type from its content, and saves it as
+version 1. The board then shows **POD received** with a **Download** link; a new file becomes version 2 and
+version 1 stays. Use made-up documents only. Files are kept in the `.data/documents` folder of the project
+(not in Git). If ClamAV isn't running, uploads are refused and nothing is saved. To see a blocked file, save
+the standard EICAR anti-virus test text (from eicar.org) as a file and upload it.
 
 **Website sign-in (ID-2).** The website keeps sessions in PostgreSQL (ADR-0018), so it needs its own
 database role and keys. Copy the new lines from `.env.example` into your `.env` (`FLEETOPS_WEB_DB_PASSWORD`,

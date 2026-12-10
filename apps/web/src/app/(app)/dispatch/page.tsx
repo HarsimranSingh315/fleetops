@@ -6,11 +6,14 @@ import { randomUUID } from "node:crypto";
 
 import {
   deliveryErrorMessage,
+  describeDocument,
+  type DocumentView,
   type LoadView,
   mayAssign,
   mayCreateOrders,
   mayDispatch,
   nextEventLabel,
+  podsByLoad,
   STOP_NAMES,
   statusName,
 } from "@/lib/dispatch";
@@ -19,6 +22,7 @@ import { getMe } from "@/lib/me";
 
 import { AssignPanel } from "./assign-panel";
 import { EventPanel } from "./event-panel";
+import { PodPanel } from "./pod-panel";
 
 // Personal data: never cached.
 export const dynamic = "force-dynamic";
@@ -45,6 +49,8 @@ export default async function DispatchBoardPage({
     event?: string;
     done?: string;
     deliveryError?: string;
+    pod?: string;
+    podError?: string;
   }>;
 }) {
   const auth = getAuth();
@@ -68,15 +74,18 @@ export default async function DispatchBoardPage({
     throw e;
   }
   const selectedId = fleetopsOf(session).organizationId ?? null;
-  const { created, assigned, assign, start, end, error, event, done, deliveryError } = await searchParams;
+  const { created, assigned, assign, start, end, error, event, done, deliveryError, pod, podError } = await searchParams;
   const membership = result.kind === "ok" ? result.data.memberships.find((m) => m.organizationId === selectedId) : undefined;
   const mayCreate = membership !== undefined && membership.organizationStatus === "active" && mayCreateOrders(membership.roles);
   const mayAssignHere = membership !== undefined && membership.organizationStatus === "active" && mayAssign(membership.roles);
   const mayDispatchHere = membership !== undefined && membership.organizationStatus === "active" && mayDispatch(membership.roles);
   let loads: ApiResult<LoadView[]> | null = null;
+  let pods: ApiResult<DocumentView[]> | null = null;
   if (membership) {
     try {
       loads = await callApi<LoadView[]>("/api/v1/loads");
+      // WF-03 slice B: the latest POD of each load, from the documents module (its own list, merged here).
+      pods = loads.kind === "ok" ? await callApi<DocumentView[]>("/api/v1/documents/pods") : null;
     } catch (e) {
       if (e instanceof NotSignedIn) redirect("/auth/login?returnTo=/dispatch");
       throw e;
@@ -88,6 +97,11 @@ export default async function DispatchBoardPage({
     mayAssignHere && assign && loads?.kind === "ok"
       ? loads.data.find((l) => l.loadId === assign && l.status === "planned" && !l.assignment)
       : undefined;
+
+  const podByLoad = pods?.kind === "ok" ? podsByLoad(pods.data) : null;
+
+  // WF-03 slice B: the POD panel, for a delivered load of this board, when the person may add it.
+  const podLoad = mayDispatchHere && pod && loads?.kind === "ok" ? loads.data.find((l) => l.loadId === pod && l.status === "delivered") : undefined;
 
   // WF-03: the stop-event panel, for a load of this board that has a next event, when the person may record it.
   const eventLoad = mayDispatchHere && event && loads?.kind === "ok" ? loads.data.find((l) => l.loadId === event && l.nextEvent) : undefined;
@@ -246,7 +260,12 @@ export default async function DispatchBoardPage({
                     {nextEventLabel(load.nextEvent)}
                   </Link>
                 ) : load.status === "delivered" ? (
-                  <span className="text-muted">Delivered</span>
+                  <PodStatus
+                    load={load}
+                    pod={podByLoad?.get(load.loadId)}
+                    known={podByLoad !== null}
+                    mayAdd={mayDispatchHere}
+                  />
                 ) : (
                   <span className="text-muted">—</span>
                 )}
@@ -270,7 +289,13 @@ export default async function DispatchBoardPage({
       </div>
       {done ? (
         <p role="status" data-testid="delivery-saved" className="notice mt-4">
-          {done === "dispatched" ? "Load dispatched." : done === "arrived" ? "Arrival recorded." : "Departure recorded."}
+          {done === "dispatched"
+            ? "Load dispatched."
+            : done === "arrived"
+              ? "Arrival recorded."
+              : done === "pod"
+                ? "Proof of delivery saved. It passed the virus scan."
+                : "Departure recorded."}
         </p>
       ) : null}
       {deliveryError && !eventLoad ? (
@@ -290,7 +315,57 @@ export default async function DispatchBoardPage({
       ) : null}
       {panelLoad ? <AssignPanel load={panelLoad} start={start} end={end} error={error} /> : null}
       {eventLoad ? <EventPanel load={eventLoad} error={deliveryError} /> : null}
+      {podLoad ? <PodPanel load={podLoad} pod={podByLoad?.get(podLoad.loadId)} error={podError} /> : null}
       {body}
     </>
+  );
+}
+
+/**
+ * WF-03 slice B (DOC-05, POD only): a delivered load shows whether its POD is in, with a download link, and,
+ * for the people who may add one, an action to add it (or a new version).
+ */
+function PodStatus({ load, pod, known, mayAdd }: { load: LoadView; pod?: DocumentView; known: boolean; mayAdd: boolean }) {
+  const add = (label: string, aria: string) =>
+    mayAdd ? (
+      <div className="mt-1">
+        <Link href={`/dispatch?${new URLSearchParams({ pod: load.loadId })}#pod-panel`} className="underline underline-offset-4" aria-label={aria}>
+          {label}
+        </Link>
+      </div>
+    ) : null;
+  if (!known) {
+    return <span className="text-muted">Delivered. Documents can&apos;t be shown right now.</span>;
+  }
+  if (!pod) {
+    return (
+      <div data-testid="pod-status">
+        <span className="status-badge" data-status="pod-missing">
+          POD missing
+        </span>
+        {add("Add POD", `Add proof of delivery for ${load.orderReference}`)}
+      </div>
+    );
+  }
+  return (
+    <div data-testid="pod-status">
+      <span className="status-badge" data-status="pod-received">
+        POD received
+      </span>
+      <div className="text-muted mt-1" data-testid="pod-details">
+        Version {pod.version}, {describeDocument(pod)}, uploaded {pod.uploaded}
+      </div>
+      <div className="mt-1">
+        <a
+          href={`/api/session/documents/download?${new URLSearchParams({ loadId: load.loadId, documentId: pod.documentId })}`}
+          className="underline underline-offset-4"
+          aria-label={`Download the POD for ${load.orderReference}`}
+          download
+        >
+          Download
+        </a>
+      </div>
+      {add("Add a new version", `Add a new POD version for ${load.orderReference}`)}
+    </div>
   );
 }

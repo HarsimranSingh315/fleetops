@@ -2,7 +2,7 @@
 
 _Update this file at the end of every session that changes something. Keep it short; link to issues._
 
-**Last updated:** 2026-12-04 by Claude (cloud workspace)
+**Last updated:** 2026-12-10 by Claude (cloud workspace)
 **Current phase:** B3 (data and tenant foundation): FND-07, FND-08, FND-09, ID-1 done; ID-2 (website sign-in) in review
 **Next release:** v0.1 (platform foundation)
 
@@ -112,11 +112,15 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    database enforces that each reservation has exactly its own driver and truck bookings, and shown times come
    from the API with an explicit UTC offset (Alberta Time, UTC-06:00). Further WF-02 work waits for the
    partner's answer. #89 merged (PR #90, 10 Dec 2026).
-3. **WF-03 (#91), complete delivery, slice A built, PR open:** dispatch an assigned load and record arrival and
-   departure at each stop from the office; the load goes planned, dispatched, in transit, delivered through a
-   transition table in the database, with history and audit. Slice B (POD upload with ClamAV scanning and
-   local, S3-ready storage; founder decisions 9 Dec 2026) comes next. The founder asks the partner about
-   WF-02 and WF-03 in parallel; if they say no, stop before merging.
+3. **WF-03 (#91), complete delivery.** Slice A merged (PR #92, 10 Dec 2026): dispatch an assigned load and
+   record arrival and departure at each stop; planned, dispatched, in transit, delivered through a transition
+   table, with history and audit. **Slice B built, PR open:** proof of delivery for a delivered load. Every
+   file goes to a quarantine folder, is scanned by ClamAV (new local container, also in CI), has its type
+   checked from its content (PDF, JPEG, PNG, up to 20 MB), and only then is stored as the next version in
+   `.data/documents` (ADR-0020). The board shows "POD missing" or "POD received" with a download link. Not yet:
+   HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Synthetic
+   files only. The founder asks the partner about WF-02 and WF-03 in parallel; if they say no, stop before
+   merging.
 4. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

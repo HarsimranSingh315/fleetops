@@ -100,6 +100,10 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/api/v1/resources/availability").authenticated()
                 // WF-03 (#91): dispatch, and stop events recorded by the office.
                 .requestMatchers(HttpMethod.POST, "/api/v1/loads/*/dispatch", "/api/v1/loads/*/stops/*/events").authenticated()
+                // WF-03 slice B (#91): proof of delivery; uploads are virus-scanned before they are stored.
+                .requestMatchers(HttpMethod.POST, "/api/v1/loads/*/documents").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/v1/loads/*/documents", "/api/v1/loads/*/documents/*/content",
+                        "/api/v1/documents/pods").authenticated()
                 .anyRequest().denyAll())
             .oauth2ResourceServer(resource -> resource
                 .jwt(jwt -> jwt.decoder(jwtDecoder))

@@ -100,6 +100,88 @@ export async function apiAction<T>(
   return send<T>(path, options.method, headers, options.body);
 }
 
+/** The access token and headers for a call as the signed-in person; throws NotSignedIn. */
+async function personHeaders(organizationId?: string | null): Promise<Record<string, string>> {
+  const auth = getAuth();
+  const session = auth ? await auth.client.getSession() : null;
+  if (!auth || !session) {
+    throw new NotSignedIn();
+  }
+  let token: string | null;
+  try {
+    token = await accessTokenFor(auth);
+  } catch {
+    token = null;
+  }
+  if (!token) {
+    throw new NotSignedIn();
+  }
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const selected = organizationId === undefined ? fleetopsOf(session).organizationId : organizationId;
+  if (selected) {
+    headers["FleetOps-Organization"] = selected;
+  }
+  return headers;
+}
+
+/**
+ * WF-03 slice B (#91): uploads one file to the API as multipart form data, with an idempotency key (CR-14).
+ * The website doesn't keep the file: it passes it straight on. The API checks and virus-scans it.
+ */
+export async function apiUpload<T>(
+  path: string,
+  file: File,
+  fields: Record<string, string>,
+  options: { idempotencyKey: string },
+): Promise<ApiAction<T>> {
+  const headers = await personHeaders();
+  headers["Idempotency-Key"] = options.idempotencyKey;
+  const body = new FormData();
+  for (const [name, value] of Object.entries(fields)) {
+    body.set(name, value);
+  }
+  body.set("file", file, file.name);
+  try {
+    // Scanning can take a while for a large file; a longer limit than other calls.
+    const response = await fetch(`${apiBaseUrl()}${path}`, { method: "POST", headers, body, cache: "no-store", signal: AbortSignal.timeout(60000) });
+    const text = await response.text();
+    let json: unknown = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = null;
+    }
+    if (response.ok) {
+      return { ok: true, status: response.status, data: json as T | null };
+    }
+    const code = typeof (json as { code?: unknown } | null)?.code === "string" ? (json as { code: string }).code : `http-${response.status}`;
+    return { ok: false, status: response.status, code };
+  } catch {
+    return { ok: false, status: 503, code: "unavailable" };
+  }
+}
+
+/** WF-03 slice B: a document's bytes from the API, or the API's status when refused. */
+export async function apiDownload(
+  path: string,
+): Promise<{ ok: true; body: ArrayBuffer; contentType: string; disposition: string } | { ok: false; status: number }> {
+  const headers = await personHeaders();
+  try {
+    const response = await fetch(`${apiBaseUrl()}${path}`, { headers, cache: "no-store", signal: AbortSignal.timeout(30000) });
+    if (!response.ok) {
+      return { ok: false, status: response.status };
+    }
+    return {
+      ok: true,
+      body: await response.arrayBuffer(),
+      contentType: response.headers.get("content-type") ?? "application/octet-stream",
+      disposition: response.headers.get("content-disposition") ?? "attachment",
+    };
+  } catch {
+    return { ok: false, status: 503 };
+  }
+}
+
 /**
  * The two API calls that need no sign-in, only an invitation token (ID-3b): looking at an invitation and
  * setting up a login. The token travels in the body, never in a URL.

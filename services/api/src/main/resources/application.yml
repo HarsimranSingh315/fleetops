@@ -25,6 +25,11 @@ spring:
   threads:
     virtual:
       enabled: true
+  # WF-03 slice B (DOC-01): one file per upload, at most 20 MB (the request may be a little larger).
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
 
 fleetops:
   security:
@@ -51,6 +56,13 @@ fleetops:
     client-secret: ${FLEETOPS_AUTH0_MGMT_CLIENT_SECRET:}
     web-client-id: ${AUTH0_CLIENT_ID:}
     connection: Username-Password-Authentication
+  # WF-03 slice B (ADR-0020): documents in a local folder (cloud storage at hosting time). Every upload is
+  # scanned by ClamAV (clamd, started by `make up`) before it is stored; no scanner = no uploads (503).
+  documents:
+    root: ${FLEETOPS_DOCUMENTS_DIR:../../.data/documents}
+    clamd-host: ${FLEETOPS_CLAMD_HOST:127.0.0.1}
+    clamd-port: ${FLEETOPS_CLAMD_PORT:3310}
+    scan-timeout: 30s
 
 server:
   port: ${FLEETOPS_API_PORT:8080}

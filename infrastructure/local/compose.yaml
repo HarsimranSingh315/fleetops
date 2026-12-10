@@ -29,5 +29,23 @@ services:
       - "127.0.0.1:1025:1025"
       - "127.0.0.1:8025:8025"
 
+  clamav:
+    # WF-03 slice B (DOC-02, ADR-0020): scans every uploaded document before the API stores it. The image comes
+    # with virus signatures and updates them while running (kept in the clamav volume). The first start takes a
+    # minute or two while it loads the signatures; `make up` waits for it. Debian image: it runs natively on
+    # Apple silicon Macs as well as Intel.
+    image: clamav/clamav-debian:1.5
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      - clamav:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 120s
+
 volumes:
   pgdata:
+  clamav:

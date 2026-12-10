@@ -5,12 +5,15 @@ import { describe, it } from "node:test";
 import {
   assignmentErrorMessage,
   deliveryErrorMessage,
+  describeDocument,
+  documentErrorMessage,
   mayAssign,
   mayCreateOrders,
   mayDispatch,
   nextEventLabel,
   orderErrorMessage,
   orderFromForm,
+  podsByLoad,
 } from "../src/lib/dispatch.ts";
 
 describe("WF-01 new-order form", () => {
@@ -81,5 +84,38 @@ describe("WF-03 dispatch and delivery", () => {
     assert.match(deliveryErrorMessage("not-assigned"), /Assign a driver/);
     assert.match(deliveryErrorMessage("time-in-future"), /in the future/);
     assert.match(deliveryErrorMessage("http-500"), /couldn't be saved/);
+  });
+});
+
+describe("WF-03 slice B proof of delivery", () => {
+  const pod = (loadId: string, version: number) => ({
+    documentId: `d-${loadId}-${version}`,
+    loadId,
+    documentType: "pod" as const,
+    version,
+    fileName: "pod.pdf",
+    contentType: "application/pdf" as const,
+    sizeBytes: 1000,
+    uploaded: "Dec 10, 2026, 09:00 (UTC-06:00)",
+  });
+
+  it("DOC05_eachLoadShowsItsLatestPod", () => {
+    const byLoad = podsByLoad([pod("a", 1), pod("a", 3), pod("b", 1), pod("a", 2)]);
+    assert.equal(byLoad.get("a")?.version, 3);
+    assert.equal(byLoad.get("b")?.version, 1);
+    assert.equal(byLoad.get("c"), undefined);
+  });
+
+  it("DOC01_theSizeAndTypeAreShownInPlainWords", () => {
+    assert.equal(describeDocument({ contentType: "application/pdf", sizeBytes: 245_760 }), "PDF, 240 KB");
+    assert.equal(describeDocument({ contentType: "image/jpeg", sizeBytes: 3 * 1024 * 1024 + 300_000 }), "JPEG, 3.3 MB");
+    assert.equal(describeDocument({ contentType: "image/png", sizeBytes: 10 }), "PNG, 1 KB");
+  });
+
+  it("DOC02_refusalCodesBecomePlainMessages", () => {
+    assert.match(documentErrorMessage("blocked-by-scan"), /virus scan blocked/);
+    assert.match(documentErrorMessage("scanner-unavailable"), /nothing was saved/);
+    assert.match(documentErrorMessage("file-type"), /PDF, JPEG or PNG/);
+    assert.match(documentErrorMessage("http-500"), /couldn't be saved/);
   });
 });

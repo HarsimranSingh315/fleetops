@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import ca.fleetops.dispatch.application.AssignmentService;
+import ca.fleetops.dispatch.application.DeliveryService;
 import ca.fleetops.dispatch.application.LoadBoard;
 import ca.fleetops.dispatch.application.LoadView;
 import ca.fleetops.platform.authorization.Access;

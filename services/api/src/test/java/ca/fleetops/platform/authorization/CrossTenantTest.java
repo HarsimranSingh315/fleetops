@@ -77,6 +77,8 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("GET /api/v1/loads/{id}", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("POST /api/v1/loads/{id}/assignment", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/resources/availability", Scope.ORGANIZATION);
+        CATALOGUE.put("POST /api/v1/loads/{id}/dispatch", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/loads/{id}/stops/{stopId}/events", Scope.ORGANIZATION_RECORD);
     }
 
     @Autowired
@@ -92,6 +94,7 @@ class CrossTenantTest extends PostgresIntegrationTest {
     private UUID loadA;
     private UUID driverA;
     private UUID truckA;
+    private UUID stopA;
     private String ownerB;
 
     @Test
@@ -152,6 +155,11 @@ class CrossTenantTest extends PostgresIntegrationTest {
                     .body(Map.of("driverId", driverA.toString(), "truckId", truckA.toString(),
                             "start", "2027-05-04T10:00", "end", "2027-05-04T14:00"))
                     .post("/api/v1/loads/" + loadA + "/assignment").statusCode();
+            case "POST /api/v1/loads/{id}/dispatch" -> request.header("Idempotency-Key", UUID.randomUUID().toString())
+                    .post("/api/v1/loads/" + loadA + "/dispatch").statusCode();
+            case "POST /api/v1/loads/{id}/stops/{stopId}/events" -> request.header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON).body(Map.of("type", "arrived", "occurredAt", "2026-12-01T08:00"))
+                    .post("/api/v1/loads/" + loadA + "/stops/" + stopA + "/events").statusCode();
             case "GET /api/v1/resources/availability" -> request.queryParam("start", "2027-05-04T10:00")
                     .queryParam("end", "2027-05-04T14:00").get("/api/v1/resources/availability").statusCode();
             default -> throw new AssertionError("No cross-tenant request written for " + endpoint);
@@ -171,6 +179,10 @@ class CrossTenantTest extends PostgresIntegrationTest {
         // WF-02: A's load is still unassigned and A's driver and truck are not booked.
         assertThat(text("SELECT count(*)::text FROM fleetops.load_assignment WHERE organization_id = ?", orgA)).isEqualTo("0");
         assertThat(text("SELECT count(*)::text FROM fleetops.resource_booking WHERE organization_id = ?", orgA)).isEqualTo("0");
+        // WF-03: A's load is still planned, with no stop events and no status history.
+        assertThat(text("SELECT status FROM fleetops.freight_load WHERE id = ?", loadA)).isEqualTo("planned");
+        assertThat(text("SELECT count(*)::text FROM fleetops.stop_event WHERE organization_id = ?", orgA)).isEqualTo("0");
+        assertThat(text("SELECT count(*)::text FROM fleetops.load_transition WHERE organization_id = ?", orgA)).isEqualTo("0");
     }
 
     private void syntheticOrganizations() throws SQLException {
@@ -188,6 +200,7 @@ class CrossTenantTest extends PostgresIntegrationTest {
         truckA = UUID.randomUUID();
         admin("INSERT INTO fleetops.driver (id, organization_id, display_name) VALUES (?, ?, 'Synthetic Driver A')", driverA, orgA);
         admin("INSERT INTO fleetops.truck (id, organization_id, unit_number) VALUES (?, ?, 'CT-101')", truckA, orgA);
+        stopA = UUID.fromString(text("SELECT id::text FROM fleetops.load_stop WHERE sequence = 1 AND load_id = ?", loadA));
         ownerB = "auth0|b-owner-" + shortId();
         member(orgB, person(ownerB), "owner");
         member(orgB, person("auth0|b-member-" + shortId()), "dispatcher");

@@ -47,7 +47,7 @@ public class AssignmentService {
 
     private static final String EXCLUSION_VIOLATION = "23P01";
     private static final String UNIQUE_VIOLATION = "23505";
-    private static final String ONE_PER_LOAD = "load_assignment_one_reserved_per_load";
+    private static final String ONE_PER_LOAD = "load_assignment_one_current_per_load";
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -91,7 +91,7 @@ public class AssignmentService {
             }
             BookingWindow window = BookingWindow.ofLocal(start, end, zone);
             Integer current = jdbc.queryForObject(
-                    "SELECT count(*) FROM fleetops.load_assignment WHERE load_id = ? AND status = 'reserved'", Integer.class, loadId);
+                    "SELECT count(*) FROM fleetops.load_assignment WHERE load_id = ? AND status IN ('reserved', 'active')", Integer.class, loadId);
             if (current != null && current > 0) {
                 throw new DispatchProblem(DispatchProblem.Kind.ALREADY_ASSIGNED);
             }

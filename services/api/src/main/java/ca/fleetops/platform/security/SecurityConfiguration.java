@@ -98,6 +98,8 @@ public class SecurityConfiguration {
                 // WF-02 (#87): assigning a driver and truck, and checking who is free.
                 .requestMatchers(HttpMethod.POST, "/api/v1/loads/*/assignment").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/resources/availability").authenticated()
+                // WF-03 (#91): dispatch, and stop events recorded by the office.
+                .requestMatchers(HttpMethod.POST, "/api/v1/loads/*/dispatch", "/api/v1/loads/*/stops/*/events").authenticated()
                 .anyRequest().denyAll())
             .oauth2ResourceServer(resource -> resource
                 .jwt(jwt -> jwt.decoder(jwtDecoder))

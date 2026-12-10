@@ -65,6 +65,8 @@ class AuditApiTest extends PostgresIntegrationTest {
         CATALOGUE.put("DELETE /api/v1/memberships/{id}", "membership.removed or membership.left");
         CATALOGUE.put("POST /api/v1/orders", "order.created");
         CATALOGUE.put("POST /api/v1/loads/{id}/assignment", "assignment.created");
+        CATALOGUE.put("POST /api/v1/loads/{id}/dispatch", "load.status_changed");
+        CATALOGUE.put("POST /api/v1/loads/{id}/stops/{stopId}/events", "stop_event.recorded");
     }
 
     @DynamicPropertySource
@@ -185,6 +187,13 @@ class AuditApiTest extends PostgresIntegrationTest {
                         "start", "2027-05-04T10:00", "end", "2027-05-04T14:00"))
                 .post("/api/v1/loads/" + loadId + "/assignment").then().statusCode(201);
 
+        // WF-03: dispatch, then an arrival at the first stop; IDs only again.
+        String firstStop = as(owner).header("Idempotency-Key", UUID.randomUUID().toString())
+                .post("/api/v1/loads/" + loadId + "/dispatch").then().statusCode(200).extract().path("stops[0].stopId");
+        as(owner).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("type", "arrived", "occurredAt", "2026-12-01T08:00"))
+                .post("/api/v1/loads/" + loadId + "/stops/" + firstStop + "/events").then().statusCode(201);
+
         assertThat(events()).containsExactly(
                 "invitation.created " + ownerUser + " invitation {\"roles\": [\"dispatcher\"]}",
                 "invitation.revoked " + ownerUser + " invitation {}",
@@ -194,7 +203,9 @@ class AuditApiTest extends PostgresIntegrationTest {
                 "membership.removed " + ownerUser + " membership {}",
                 "membership.left " + joinerUser + " membership {}",
                 "order.created " + ownerUser + " freight_order {}",
-                "assignment.created " + ownerUser + " load_assignment {}");
+                "assignment.created " + ownerUser + " load_assignment {}",
+                "load.status_changed " + ownerUser + " freight_load {}",
+                "stop_event.recorded " + ownerUser + " stop_event {}");
         assertThat(text("SELECT request_id::text FROM fleetops.audit_event WHERE organization_id = ? AND action = 'membership.roles_changed'", org))
                 .isEqualTo(requestId);
         String everything = String.join(" ", strings("SELECT details::text FROM fleetops.audit_event WHERE organization_id = ?", org));

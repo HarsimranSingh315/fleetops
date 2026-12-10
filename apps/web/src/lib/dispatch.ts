@@ -4,7 +4,20 @@
  * permission and checks every field again; these only shape the screens.
  */
 
-export type StopView = { sequence: number; type: "pickup" | "delivery"; locationLabel: string };
+/** A stop. WF-03: arrived and departed are the API's text, for example "Dec 10, 08:15 (UTC-06:00)", or null. */
+export type StopView = {
+  stopId: string;
+  sequence: number;
+  type: "pickup" | "delivery";
+  locationLabel: string;
+  arrivedAt: string | null;
+  arrived: string | null;
+  departedAt: string | null;
+  departed: string | null;
+};
+
+/** WF-03: the event the office can record next on a dispatched or in-transit load (decided by the API). */
+export type NextEventView = { stopId: string; sequence: number; stopType: "pickup" | "delivery"; eventType: "arrived" | "departed" };
 
 /**
  * WF-02: the load's current assignment. start and end are instants. What people see is `window`, made by the
@@ -38,6 +51,7 @@ export type LoadView = {
   createdAt: string;
   stops: StopView[];
   assignment: AssignmentView | null;
+  nextEvent: NextEventView | null;
 };
 
 /** WF-02: a driver or truck in the assignment panel. */
@@ -56,6 +70,35 @@ const CREATORS = new Set(["owner", "admin", "dispatcher"]);
 
 export function mayCreateOrders(roles: readonly string[]): boolean {
   return roles.some((role) => CREATORS.has(role));
+}
+
+/** WF-03: who may dispatch and record stop events (permission loads.dispatch: the same roles). Shows the actions only. */
+export function mayDispatch(roles: readonly string[]): boolean {
+  return roles.some((role) => CREATORS.has(role));
+}
+
+/** "Record arrival at stop 1 (pickup)" for the next-event action. */
+export function nextEventLabel(next: NextEventView): string {
+  const what = next.eventType === "arrived" ? "Record arrival at" : "Record departure from";
+  return `${what} stop ${next.sequence} (${STOP_NAMES[next.stopType].toLowerCase()})`;
+}
+
+const DELIVERY_ERRORS: Record<string, string> = {
+  "not-assigned": "Assign a driver and a truck before dispatching.",
+  "invalid-transition": "This load's status changed. Check the board.",
+  "event-out-of-order": "That isn't the next stop event. Check the board.",
+  "invalid-time": "Enter the date and time it happened.",
+  "time-skipped": "That time doesn't exist on that day because the clocks change. Pick another time.",
+  "time-in-future": "That time is in the future. Record events after they happen.",
+  "time-before-previous": "That time is earlier than this load's previous event.",
+  "not-allowed": "You can't dispatch loads in this organization. Ask an owner or administrator.",
+  "not-found": "That load isn't on this organization's board.",
+  "organization-suspended": "This organization is suspended. You can view, but not change anything. Contact FleetOps.",
+  "request-in-progress": "This is still being saved. Check the board in a moment.",
+};
+
+export function deliveryErrorMessage(code: string): string {
+  return DELIVERY_ERRORS[code] ?? "That couldn't be saved. Try again in a minute.";
 }
 
 /** Who may assign drivers and trucks (permission loads.assign, founder choice 6 Dec 2026). Shows the action only. */
@@ -84,6 +127,9 @@ export function assignmentErrorMessage(code: string): string {
 
 const STATUS_NAMES: Record<string, string> = {
   planned: "Planned",
+  dispatched: "Dispatched",
+  in_transit: "In transit",
+  delivered: "Delivered",
   confirmed: "Confirmed",
 };
 

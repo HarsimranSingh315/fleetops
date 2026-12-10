@@ -13,9 +13,18 @@ import ca.fleetops.dispatch.domain.ShownTime;
  * separate statuses (CR-15): assigning doesn't change the load's status.
  */
 public record LoadView(UUID loadId, String status, UUID orderId, String orderReference, String orderStatus,
-        Instant createdAt, List<StopView> stops, AssignmentView assignment) {
+        Instant createdAt, List<StopView> stops, AssignmentView assignment, NextEventView nextEvent) {
 
-    public record StopView(int sequence, String type, String locationLabel) {
+    /**
+     * A stop in sequence. WF-03: when the office recorded arriving and departing, as instants and as text to
+     * show in the organization's zone ("Dec 10, 08:15 (UTC-06:00)"); null while not recorded.
+     */
+    public record StopView(UUID stopId, int sequence, String type, String locationLabel, Instant arrivedAt,
+            String arrived, Instant departedAt, String departed) {
+    }
+
+    /** WF-03: the event the office can record next on a dispatched or in-transit load; null otherwise. */
+    public record NextEventView(UUID stopId, int sequence, String stopType, String eventType) {
     }
 
     /**
@@ -36,7 +45,7 @@ public record LoadView(UUID loadId, String status, UUID orderId, String orderRef
         }
     }
 
-    LoadView withStops(List<StopView> newStops) {
-        return new LoadView(loadId, status, orderId, orderReference, orderStatus, createdAt, newStops, assignment);
+    LoadView withStops(List<StopView> newStops, NextEventView next) {
+        return new LoadView(loadId, status, orderId, orderReference, orderStatus, createdAt, newStops, assignment, next);
     }
 }

@@ -165,6 +165,13 @@ echo 'System.out.println(java.time.ZoneId.of("America/Edmonton").getRules().getO
 
 It should print `-06:00`. If not, update the JDK (for example `brew upgrade temurin@21`).
 
+**Try workflow 3: dispatch and record delivery (WF-03 slice A, #91).** After `git pull`, restart `make api` and
+`make web`. On the board, an assigned load shows **Dispatch** in the "Next step" column. After dispatching,
+the next step says what to record: **Record arrival at stop 1 (pickup)**, then the departure, then the
+delivery stop. Enter when each one happened (your organization's time, not in the future, not before the
+previous event). The load becomes *In transit* after the pickup departure and *Delivered* after the
+delivery departure.
+
 **Website sign-in (ID-2).** The website keeps sessions in PostgreSQL (ADR-0018), so it needs its own
 database role and keys. Copy the new lines from `.env.example` into your `.env` (`FLEETOPS_WEB_DB_PASSWORD`,
 `FLEETOPS_AUTH_JWK_SET_URI`, the `AUTH0_*` lines, `WEB_SESSION_ENCRYPTION_KEY`, `APP_BASE_URL`), then run

@@ -112,7 +112,7 @@ class AuditLogDatabaseTest extends PostgresIntegrationTest {
                 FROM pg_proc p CROSS JOIN pg_roles r
                 WHERE p.proname IN ('write_audit_event', 'record_refusal', 'record_session_event', 'audit_invitation',
                                     'audit_membership_end', 'audit_provisioning', 'audit_status_change', 'refuse_audit_changes',
-                                    'audit_freight_order', 'audit_load_assignment')
+                                    'audit_freight_order', 'audit_load_assignment', 'record_load_transition', 'audit_stop_event')
                   AND r.rolname IN ('fleetops_app', 'fleetops_readonly', 'fleetops_web', 'fleetops_operator')
                   AND has_function_privilege(r.oid, p.oid, 'EXECUTE')
                 ORDER BY 1, 2""")) {

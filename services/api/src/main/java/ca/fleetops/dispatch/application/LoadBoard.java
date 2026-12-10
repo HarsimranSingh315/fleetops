@@ -1,5 +1,7 @@
 package ca.fleetops.dispatch.application;
 
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,6 +15,8 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import ca.fleetops.dispatch.domain.ShownTime;
+import ca.fleetops.dispatch.domain.StopProgress;
 import ca.fleetops.platform.authorization.CurrentPermissions;
 import ca.fleetops.platform.authorization.Permission;
 import ca.fleetops.platform.tenancy.application.TenantContext;
@@ -36,7 +40,7 @@ public class LoadBoard {
             JOIN fleetops.freight_order o ON o.organization_id = l.organization_id AND o.id = l.order_id
             JOIN fleetops.organization org ON org.id = l.organization_id
             LEFT JOIN fleetops.load_assignment a
-                   ON a.organization_id = l.organization_id AND a.load_id = l.id AND a.status = 'reserved'
+                   ON a.organization_id = l.organization_id AND a.load_id = l.id AND a.status IN ('reserved', 'active')
             LEFT JOIN fleetops.driver d ON d.organization_id = a.organization_id AND d.id = a.driver_id
             LEFT JOIN fleetops.truck t ON t.organization_id = a.organization_id AND t.id = a.truck_id
             """;
@@ -45,7 +49,7 @@ public class LoadBoard {
             rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getTimestamp(6).toInstant(), List.of(),
             rs.getObject(7) == null ? null : LoadView.AssignmentView.of(rs.getObject(7, UUID.class), rs.getString(8),
                     rs.getObject(9, UUID.class), rs.getString(10), rs.getObject(11, UUID.class), rs.getString(12),
-                    rs.getTimestamp(13).toInstant(), rs.getTimestamp(14).toInstant(), rs.getString(15)));
+                    rs.getTimestamp(13).toInstant(), rs.getTimestamp(14).toInstant(), rs.getString(15)), null);
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -88,25 +92,55 @@ public class LoadBoard {
         }
     }
 
-    /** Adds each load's stops, in sequence, with one query. */
+    /**
+     * Adds each load's stops in sequence, with their arrival and departure (WF-03), and the next event the
+     * office can record on a dispatched or in-transit load. One query for all the loads.
+     */
     private List<LoadView> withStops(List<LoadView> loads) {
         if (loads.isEmpty()) {
             return loads;
         }
+        ZoneId zone = ZoneId.of(jdbc.queryForObject(
+                "SELECT time_zone FROM fleetops.organization WHERE id = fleetops.current_org_id()", String.class));
         Map<UUID, List<LoadView.StopView>> stops = new LinkedHashMap<>();
         loads.forEach(l -> stops.put(l.loadId(), new ArrayList<>()));
         // UUIDs only (from the query above), as a PostgreSQL array literal.
         String ids = "{" + String.join(",", stops.keySet().stream().map(UUID::toString).toList()) + "}";
         jdbc.query("""
-                SELECT load_id, sequence, stop_type, location_label FROM fleetops.load_stop
-                WHERE load_id = ANY (?::uuid[]) ORDER BY load_id, sequence""",
-                (RowCallbackHandler) rs -> stops.get(rs.getObject(1, UUID.class)).add(
-                        new LoadView.StopView(rs.getInt(2), rs.getString(3), rs.getString(4))),
+                SELECT s.load_id, s.id, s.sequence, s.stop_type, s.location_label, arr.occurred_at, dep.occurred_at
+                FROM fleetops.load_stop s
+                LEFT JOIN fleetops.stop_event arr
+                       ON arr.organization_id = s.organization_id AND arr.stop_id = s.id AND arr.event_type = 'arrived'
+                LEFT JOIN fleetops.stop_event dep
+                       ON dep.organization_id = s.organization_id AND dep.stop_id = s.id AND dep.event_type = 'departed'
+                WHERE s.load_id = ANY (?::uuid[]) ORDER BY s.load_id, s.sequence""",
+                (RowCallbackHandler) rs -> {
+                    Instant arrived = rs.getTimestamp(6) == null ? null : rs.getTimestamp(6).toInstant();
+                    Instant departed = rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant();
+                    stops.get(rs.getObject(1, UUID.class)).add(new LoadView.StopView(rs.getObject(2, UUID.class), rs.getInt(3),
+                            rs.getString(4), rs.getString(5), arrived, arrived == null ? null : ShownTime.at(arrived, zone),
+                            departed, departed == null ? null : ShownTime.at(departed, zone)));
+                },
                 ids);
         List<LoadView> result = new ArrayList<>();
         for (LoadView l : loads) {
-            result.add(l.withStops(List.copyOf(stops.get(l.loadId()))));
+            List<LoadView.StopView> loadStops = List.copyOf(stops.get(l.loadId()));
+            result.add(l.withStops(loadStops, nextEvent(l.status(), loadStops)));
         }
         return result;
+    }
+
+    /** The next event on a dispatched or in-transit load (StopProgress), or null. */
+    static LoadView.NextEventView nextEvent(String loadStatus, List<LoadView.StopView> stops) {
+        if (!"dispatched".equals(loadStatus) && !"in_transit".equals(loadStatus)) {
+            return null;
+        }
+        StopProgress.Next next = StopProgress.next(stops.stream()
+                .map(s -> new StopProgress.Stop(s.sequence(), s.arrivedAt() != null, s.departedAt() != null)).toList());
+        if (next == null) {
+            return null;
+        }
+        LoadView.StopView stop = stops.stream().filter(s -> s.sequence() == next.sequence()).findFirst().orElseThrow();
+        return new LoadView.NextEventView(stop.stopId(), stop.sequence(), stop.type(), next.eventType());
     }
 }

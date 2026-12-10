@@ -22,7 +22,7 @@ const nextConfig: NextConfig = {
   experimental: {
     agentUpgrade: false,
     // WF-03 slice B (DOC-01): a POD upload is up to 20 MB and passes through the proxy (src/proxy.ts), which by
-    // default keeps only the first 10 MB of a request body. Just over 20 MB, like the API's limit.
+    // default keeps only the first 10 MB of a request body. Just over 20 MB; the upload route refuses larger files.
     proxyClientMaxBodySize: "21mb",
   },
   // This app is its own project root. Stops Next.js picking up stray lock files in parent

@@ -25,11 +25,12 @@ spring:
   threads:
     virtual:
       enabled: true
-  # WF-03 slice B (DOC-01): one file per upload, at most 20 MB (the request may be a little larger).
+  # WF-03 slice B (DOC-01): the API itself refuses files over 20 MB with a clear answer (file-too-large). This
+  # transport limit is a little higher so that answer is reached, and stops anything far larger early.
   servlet:
     multipart:
-      max-file-size: 20MB
-      max-request-size: 21MB
+      max-file-size: 25MB
+      max-request-size: 26MB
 
 fleetops:
   security:

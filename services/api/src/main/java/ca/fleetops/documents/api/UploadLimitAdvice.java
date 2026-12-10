@@ -10,8 +10,9 @@ import ca.fleetops.platform.audit.Refusals;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * A request over the multipart limit (spring.servlet.multipart, just over 20 MB) is refused before any
- * controller runs, so this answer is for every route; only the document upload takes files.
+ * A request over the multipart transport limit (spring.servlet.multipart, 25 MB) is refused before any
+ * controller runs, so this answer is for every route; only the document upload takes files. Files between
+ * 20 and 25 MB reach the documents service, which answers the same code.
  */
 @RestControllerAdvice
 class UploadLimitAdvice {

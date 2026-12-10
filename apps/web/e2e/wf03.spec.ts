@@ -83,8 +83,65 @@ test("DSP05_dispatcherDispatchesAndRecordsTheDeliveryStepByStep", async ({ brows
   await recordNext(page, "Record departure from stop 2 (delivery)", "2026-12-01T16:00", "Departure recorded.");
   const row = rowFor(page, REFERENCE);
   await expect(row.locator(".status-badge").first()).toHaveText("Delivered");
-  await expect(row.getByTestId("board-next-step")).toHaveText("Delivered");
+  // WF-03 slice B: a delivered load asks for its proof of delivery.
+  await expect(row.getByTestId("pod-status")).toContainText("POD missing");
   await expect(row.getByTestId("stop-departed").last()).toHaveText("Departed Dec 1, 16:00 (UTC-06:00)");
+  await page.context().close();
+});
+
+// WF-03 slice B (#91): proof of delivery on the load delivered above. Synthetic files, made here.
+const SYNTHETIC_PDF = Buffer.from("%PDF-1.4\n% FleetOps synthetic proof of delivery\n%%EOF\n", "ascii");
+const SYNTHETIC_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+
+async function uploadPod(page: Page, label: string, file: { name: string; mimeType: string; buffer: Buffer }) {
+  await rowFor(page, REFERENCE).getByRole("link", { name: `${label} for ${REFERENCE}` }).click();
+  await expect(page.getByTestId("pod-panel")).toBeVisible();
+  await page.getByLabel("Signed POD or delivery receipt").setInputFiles(file);
+  await page.getByRole("button", { name: "Upload POD" }).click();
+  await page.waitForURL((url) => url.pathname === "/dispatch");
+}
+
+test("DOC04_dispatcherAddsAPodDownloadsItAndAddsANewVersion", async ({ browser }) => {
+  const page = await signedInWith(browser, DISPATCHER_A, COMPANY_A);
+  await uploadPod(page, "Add proof of delivery", { name: "pod-1001.pdf", mimeType: "application/pdf", buffer: SYNTHETIC_PDF });
+  await expect(page.getByTestId("delivery-saved")).toHaveText("Proof of delivery saved. It passed the virus scan.");
+  const row = rowFor(page, REFERENCE);
+  await expect(row.getByTestId("pod-status")).toContainText("POD received");
+  await expect(row.getByTestId("pod-details")).toContainText("Version 1, PDF, 1 KB, uploaded");
+  await expect(row.getByTestId("pod-details")).toContainText("(UTC-06:00)");
+
+  // The download is the same file, as an attachment.
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    row.getByRole("link", { name: `Download the POD for ${REFERENCE}` }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("pod-1001.pdf");
+  const saved = await download.path();
+  const { readFile } = await import("node:fs/promises");
+  expect(Buffer.compare(await readFile(saved), SYNTHETIC_PDF)).toBe(0);
+
+  // A new file becomes version 2; the type comes from the content, not the name.
+  await uploadPod(page, "Add a new POD version", { name: "photo.pdf", mimeType: "application/pdf", buffer: SYNTHETIC_PNG });
+  await expect(rowFor(page, REFERENCE).getByTestId("pod-details")).toContainText("Version 2, PNG");
+  await page.context().close();
+});
+
+test("DOC02_theEicarTestFileIsBlockedByTheVirusScan", async ({ browser }) => {
+  const page = await signedInWith(browser, DISPATCHER_A, COMPANY_A);
+  // The standard anti-virus test file (harmless), put together here so the repository doesn't contain it.
+  const eicar = ["X5O!P%@AP[4\\PZX54(P^)7CC)7}$", "EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"].join("");
+  await uploadPod(page, "Add a new POD version", { name: "pod.pdf", mimeType: "application/pdf", buffer: Buffer.from(eicar, "ascii") });
+  await expect(page.getByTestId("pod-error")).toHaveText(
+    "The virus scan blocked this file. It wasn't saved. Ask the sender for a clean copy.",
+  );
+  // Nothing new was saved.
+  await page.goto("/dispatch");
+  await expect(rowFor(page, REFERENCE).getByTestId("pod-details")).toContainText("Version 2, PNG");
+  // The panel has no serious accessibility problems.
+  await rowFor(page, REFERENCE).getByRole("link", { name: `Add a new POD version for ${REFERENCE}` }).click();
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+  expect(serious.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   await page.context().close();
 });
 

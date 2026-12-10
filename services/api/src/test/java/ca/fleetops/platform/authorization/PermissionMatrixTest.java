@@ -33,6 +33,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import ca.fleetops.platform.membership.application.InvitationDelivery;
+import ca.fleetops.testsupport.FakeClamd;
 import ca.fleetops.testsupport.PostgresIntegrationTest;
 import ca.fleetops.testsupport.TestIssuer;
 import io.restassured.RestAssured;
@@ -58,6 +59,19 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         registry.add("fleetops.security.audience", () -> TestIssuer.AUDIENCE);
         registry.add("fleetops.security.jwk-set-uri", ISSUER::jwkSetUri);
         registry.add("fleetops.invitations.userinfo-uri", ISSUER::userInfoUri);
+        registry.add("fleetops.documents.root", () -> DOCUMENTS.toString());
+        registry.add("fleetops.documents.clamd-port", FakeClamd::port);
+    }
+
+    /** WF-03 slice B: documents go to a temporary folder, scanned by the stand-in scanner. */
+    private static final Path DOCUMENTS = temporaryFolder();
+
+    private static Path temporaryFolder() {
+        try {
+            return Files.createTempDirectory("fleetops-pm-documents");
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @TestConfiguration
@@ -101,6 +115,11 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         // WF-03 (#91): the roles that assign also dispatch and record stop events.
         EXPECTED.put("POST /api/v1/loads/{id}/dispatch",       new int[] {200, 200, 403, 200, 403, 403, 403, 404, 403, 401});
         EXPECTED.put("POST /api/v1/loads/{id}/stops/{stopId}/events", new int[] {201, 201, 403, 201, 403, 403, 403, 404, 403, 401});
+        // WF-03 slice B (#91): the roles that dispatch add proof of delivery; the office roles see and download it.
+        EXPECTED.put("POST /api/v1/loads/{id}/documents",      new int[] {201, 201, 403, 201, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/loads/{id}/documents",       new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/loads/{id}/documents/{documentId}/content", new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/documents/pods",             new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
     }
 
     @Autowired
@@ -156,7 +175,7 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
 
     // ---- requests, one per endpoint (independent of the production matrix) -------------------
 
-    private int call(String endpoint, Caller caller) throws SQLException {
+    private int call(String endpoint, Caller caller) throws Exception {
         RequestSpecification request = as(caller);
         String inOrganization = orgA.toString();
         return switch (endpoint) {
@@ -203,6 +222,19 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
                         .contentType(ContentType.JSON).body(Map.of("type", "arrived", "occurredAt", "2026-12-01T08:00"))
                         .post("/api/v1/loads/" + loadAndStop[0] + "/stops/" + loadAndStop[1] + "/events").statusCode();
             }
+            case "POST /api/v1/loads/{id}/documents" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .multiPart("file", "pod.pdf", "%PDF-1.4 synthetic".getBytes(java.nio.charset.StandardCharsets.US_ASCII), "application/pdf")
+                    .multiPart("documentType", "pod")
+                    .post("/api/v1/loads/" + freshDeliveredLoad() + "/documents").statusCode();
+            case "GET /api/v1/loads/{id}/documents" -> request.header(HEADER, inOrganization)
+                    .get("/api/v1/loads/" + freshDeliveredLoad() + "/documents").statusCode();
+            case "GET /api/v1/loads/{id}/documents/{documentId}/content" -> {
+                UUID[] loadAndDocument = freshDocument();
+                yield request.header(HEADER, inOrganization)
+                        .get("/api/v1/loads/" + loadAndDocument[0] + "/documents/" + loadAndDocument[1] + "/content").statusCode();
+            }
+            case "GET /api/v1/documents/pods" -> request.header(HEADER, inOrganization).get("/api/v1/documents/pods").statusCode();
             default -> throw new AssertionError("No request written for " + endpoint + "; add one here and a row in EXPECTED");
         };
     }
@@ -291,6 +323,30 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
                 return new UUID[] {load, rs.getObject(1, UUID.class)};
             }
         }
+    }
+
+    /** A delivered load of organization A (the status history allows only one step at a time). */
+    private UUID freshDeliveredLoad() throws SQLException {
+        UUID load = freshLoad();
+        for (String step : new String[] {"dispatched", "in_transit", "delivered"}) {
+            admin("UPDATE fleetops.freight_load SET status = ? WHERE id = ?", step, load);
+        }
+        return load;
+    }
+
+    /** A delivered load of organization A with one stored POD (row and file), and the document's id. */
+    private UUID[] freshDocument() throws Exception {
+        UUID load = freshDeliveredLoad();
+        UUID document = UUID.randomUUID();
+        byte[] bytes = "%PDF-1.4 synthetic".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        String key = orgA + "/" + load + "/" + document;
+        admin("INSERT INTO fleetops.document (id, organization_id, load_id, document_type, version, content_type, size_bytes, sha256, "
+                + "file_name, storage_key, uploaded_by_membership) VALUES (?, ?, ?, 'pod', 1, 'application/pdf', ?, ?, 'pod.pdf', ?, ?)",
+                document, orgA, load, bytes.length, "0".repeat(64), key, ownerA);
+        Path file = DOCUMENTS.resolve("store").resolve(key);
+        Files.createDirectories(file.getParent());
+        Files.write(file, bytes);
+        return new UUID[] {load, document};
     }
 
     /** A synthetic driver and truck of organization A, new for each call so no booking overlaps. */

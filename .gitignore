@@ -39,3 +39,6 @@ __pycache__/
 # Next.js generated
 next-env.d.ts
 *.tsbuildinfo
+
+# WF-03 slice B: local document storage (ADR-0020). Never commit uploaded files.
+.data/

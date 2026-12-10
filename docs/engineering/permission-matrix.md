@@ -49,6 +49,8 @@ availability and assignments but don't assign.
 
 **`loads.dispatch`** (WF-03, #91). The roles that assign also dispatch a load and record its stop events
 (arrived, departed) from the office. The office roles see the progress on the board but don't change it.
+The same roles add proof of delivery (POD) to a delivered load (WF-03 slice B); the office roles see and
+download it. A separate document permission can come later if a carrier wants other people to upload.
 
 ## Endpoints
 
@@ -71,6 +73,10 @@ availability and assignments but don't assign.
 | `GET /api/v1/resources/availability` | `loads.view` |
 | `POST /api/v1/loads/{id}/dispatch` | `loads.dispatch` (idempotent; another organization's load: 404) |
 | `POST /api/v1/loads/{id}/stops/{stopId}/events` | `loads.dispatch` (idempotent; another organization's load: 404) |
+| `POST /api/v1/loads/{id}/documents` | `loads.dispatch` (idempotent; a delivered load only; virus-scanned before it is stored; another organization's load: 404) |
+| `GET /api/v1/loads/{id}/documents` | `loads.view` (another organization's load: 404) |
+| `GET /api/v1/loads/{id}/documents/{documentId}/content` | `loads.view` (always a download; another organization's document: 404) |
+| `GET /api/v1/documents/pods` | `loads.view` |
 
 Expected answers per endpoint and caller (including other organizations, people without an account and
 anonymous callers) are written out by hand in `PermissionMatrixTest`, independently of this table and of

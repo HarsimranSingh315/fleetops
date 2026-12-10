@@ -185,3 +185,59 @@ const ORDER_ERRORS: Record<string, string> = {
 export function orderErrorMessage(code: string): string {
   return ORDER_ERRORS[code] ?? "The order couldn't be saved. Try again in a minute.";
 }
+
+/** WF-03 slice B (#91): a stored document, as the API lists it. `uploaded` is shown as given (FleetOps' time). */
+export type DocumentView = {
+  documentId: string;
+  loadId: string;
+  documentType: "pod";
+  version: number;
+  fileName: string;
+  contentType: "application/pdf" | "image/jpeg" | "image/png";
+  sizeBytes: number;
+  uploaded: string;
+};
+
+/** DOC-01: at most 20 MB. The API checks this again, and checks the type from the file's content. */
+export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+
+/** What the file chooser offers. A hint only: the API reads the real type from the content. */
+export const DOCUMENT_ACCEPT = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+
+/** The latest POD per load, from the API's list. */
+export function podsByLoad(pods: readonly DocumentView[]): Map<string, DocumentView> {
+  const byLoad = new Map<string, DocumentView>();
+  for (const pod of pods) {
+    const known = byLoad.get(pod.loadId);
+    if (!known || pod.version > known.version) byLoad.set(pod.loadId, pod);
+  }
+  return byLoad;
+}
+
+/** "PDF, 240 KB" — the size in whole KB (at least 1) or MB with one decimal. */
+export function describeDocument(document: Pick<DocumentView, "contentType" | "sizeBytes">): string {
+  const kind = document.contentType === "application/pdf" ? "PDF" : document.contentType === "image/png" ? "PNG" : "JPEG";
+  const size =
+    document.sizeBytes >= 1024 * 1024
+      ? `${(document.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+      : `${Math.max(1, Math.round(document.sizeBytes / 1024))} KB`;
+  return `${kind}, ${size}`;
+}
+
+const DOCUMENT_ERRORS: Record<string, string> = {
+  "no-file": "Choose a file to upload.",
+  "file-too-large": "The file is over 20 MB. Scan it at a lower resolution, or as a PDF.",
+  "file-type": "Upload a PDF, JPEG or PNG file.",
+  "blocked-by-scan": "The virus scan blocked this file. It wasn't saved. Ask the sender for a clean copy.",
+  "scanner-unavailable": "Files can't be checked for viruses right now, so nothing was saved. Try again in a few minutes.",
+  "not-delivered": "Add proof of delivery after the load is delivered.",
+  "not-allowed": "You can't add documents in this organization. Ask an owner or administrator.",
+  "not-found": "That load isn't on this organization's board.",
+  "organization-suspended": "This organization is suspended. You can view, but not change anything. Contact FleetOps.",
+  "request-in-progress": "This file is still being saved. Check the board in a moment.",
+  "IDEMPOTENCY_KEY_REUSED": "That form was already used for another file. Open the panel again and choose the file.",
+};
+
+export function documentErrorMessage(code: string): string {
+  return DOCUMENT_ERRORS[code] ?? "The file couldn't be saved. Try again in a minute.";
+}

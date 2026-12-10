@@ -83,6 +83,24 @@ public class LoadBoard {
         return found.stream().findFirst();
     }
 
+    /**
+     * For other modules (WF-03 documents), inside their own transaction: the status of one of the selected
+     * organization's loads, or empty when there is no such load here (another organization's load included).
+     * No permission check: the caller checks its own.
+     */
+    public Optional<String> currentStatus(UUID loadId) {
+        return jdbc.queryForList("SELECT status FROM fleetops.freight_load WHERE id = ?", String.class, loadId).stream().findFirst();
+    }
+
+    /**
+     * Like {@link #currentStatus}, and locks the load until the caller's transaction ends, so two commands on
+     * the same load (for example two POD uploads numbering their versions) run one after the other.
+     */
+    public Optional<String> lockedStatus(UUID loadId) {
+        return jdbc.queryForList("SELECT status FROM fleetops.freight_load WHERE id = ? FOR UPDATE", String.class, loadId).stream()
+                .findFirst();
+    }
+
     void requireMayView() {
         if (TenantContext.current().organization().isEmpty()) {
             throw new DispatchProblem(DispatchProblem.Kind.ORGANIZATION_REQUIRED);

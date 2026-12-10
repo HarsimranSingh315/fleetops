@@ -66,7 +66,8 @@ class SecurityHeadersTest extends PostgresIntegrationTest {
         List<String> problems = new ArrayList<>();
         List<Integer> statuses = new ArrayList<>();
         for (AccessInventory.Endpoint endpoint : inventory.endpoints()) {
-            String path = endpoint.path().replace("{id}", UUID.randomUUID().toString());
+            // Every path variable ({id}, {stopId}, ...) gets a random id.
+            String path = endpoint.path().replaceAll("\\{[^}/]+}", UUID.randomUUID().toString());
             // Without a token, as the owner in their organization, and naming another organization.
             check(problems, statuses, endpoint.key() + " anonymous", given(), endpoint.method(), path);
             check(problems, statuses, endpoint.key() + " member",

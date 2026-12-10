@@ -29,6 +29,7 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `orders.create` | ✓ | ✓ | | ✓ | | | |
 | `loads.view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | `loads.assign` | ✓ | ✓ | | ✓ | | | |
+| `loads.dispatch` | ✓ | ✓ | | ✓ | | | |
 
 **`/me` and `profile.read`.** Every active FleetOps account may read its own account through
 `GET /api/v1/me`, including **before choosing an organization**: the website needs it to show the
@@ -45,6 +46,9 @@ inside their transaction (`CurrentPermissions`).
 **`loads.assign`** (WF-02, #87; ADR-0019; founder choice, 6 Dec 2026). Owner, admin and dispatcher assign a
 driver and a truck to a planned load. Seeing who is free uses `loads.view`, so the office roles see
 availability and assignments but don't assign.
+
+**`loads.dispatch`** (WF-03, #91). The roles that assign also dispatch a load and record its stop events
+(arrived, departed) from the office. The office roles see the progress on the board but don't change it.
 
 ## Endpoints
 
@@ -65,6 +69,8 @@ availability and assignments but don't assign.
 | `GET /api/v1/loads/{id}` | `loads.view` (another organization's load: 404) |
 | `POST /api/v1/loads/{id}/assignment` | `loads.assign` (idempotent: needs an `Idempotency-Key`; another organization's load: 404) |
 | `GET /api/v1/resources/availability` | `loads.view` |
+| `POST /api/v1/loads/{id}/dispatch` | `loads.dispatch` (idempotent; another organization's load: 404) |
+| `POST /api/v1/loads/{id}/stops/{stopId}/events` | `loads.dispatch` (idempotent; another organization's load: 404) |
 
 Expected answers per endpoint and caller (including other organizations, people without an account and
 anonymous callers) are written out by hand in `PermissionMatrixTest`, independently of this table and of

@@ -2,11 +2,23 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { fleetopsOf, getAuth } from "@/lib/auth";
-import { type LoadView, mayAssign, mayCreateOrders, STOP_NAMES, statusName } from "@/lib/dispatch";
+import { randomUUID } from "node:crypto";
+
+import {
+  deliveryErrorMessage,
+  type LoadView,
+  mayAssign,
+  mayCreateOrders,
+  mayDispatch,
+  nextEventLabel,
+  STOP_NAMES,
+  statusName,
+} from "@/lib/dispatch";
 import { type ApiResult, callApi, NotSignedIn } from "@/lib/fleetops-api";
 import { getMe } from "@/lib/me";
 
 import { AssignPanel } from "./assign-panel";
+import { EventPanel } from "./event-panel";
 
 // Personal data: never cached.
 export const dynamic = "force-dynamic";
@@ -23,7 +35,17 @@ export const metadata = { title: "Dispatch board · FleetOps" };
 export default async function DispatchBoardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ created?: string; assigned?: string; assign?: string; start?: string; end?: string; error?: string }>;
+  searchParams: Promise<{
+    created?: string;
+    assigned?: string;
+    assign?: string;
+    start?: string;
+    end?: string;
+    error?: string;
+    event?: string;
+    done?: string;
+    deliveryError?: string;
+  }>;
 }) {
   const auth = getAuth();
   if (!auth) {
@@ -46,10 +68,11 @@ export default async function DispatchBoardPage({
     throw e;
   }
   const selectedId = fleetopsOf(session).organizationId ?? null;
-  const { created, assigned, assign, start, end, error } = await searchParams;
+  const { created, assigned, assign, start, end, error, event, done, deliveryError } = await searchParams;
   const membership = result.kind === "ok" ? result.data.memberships.find((m) => m.organizationId === selectedId) : undefined;
   const mayCreate = membership !== undefined && membership.organizationStatus === "active" && mayCreateOrders(membership.roles);
   const mayAssignHere = membership !== undefined && membership.organizationStatus === "active" && mayAssign(membership.roles);
+  const mayDispatchHere = membership !== undefined && membership.organizationStatus === "active" && mayDispatch(membership.roles);
   let loads: ApiResult<LoadView[]> | null = null;
   if (membership) {
     try {
@@ -65,6 +88,9 @@ export default async function DispatchBoardPage({
     mayAssignHere && assign && loads?.kind === "ok"
       ? loads.data.find((l) => l.loadId === assign && l.status === "planned" && !l.assignment)
       : undefined;
+
+  // WF-03: the stop-event panel, for a load of this board that has a next event, when the person may record it.
+  const eventLoad = mayDispatchHere && event && loads?.kind === "ok" ? loads.data.find((l) => l.loadId === event && l.nextEvent) : undefined;
 
   let body: React.ReactNode;
   if (result.kind === "no-access") {
@@ -131,6 +157,7 @@ export default async function DispatchBoardPage({
             <th scope="col">Load</th>
             <th scope="col">Stops</th>
             <th scope="col">Assignment</th>
+            <th scope="col">Next step</th>
           </tr>
         </thead>
         <tbody>
@@ -152,6 +179,16 @@ export default async function DispatchBoardPage({
                         {stop.sequence}. {STOP_NAMES[stop.type] ?? stop.type}:
                       </span>{" "}
                       {stop.locationLabel}
+                      {stop.arrived ? (
+                        <div className="text-muted" data-testid="stop-arrived">
+                          Arrived {stop.arrived}
+                        </div>
+                      ) : null}
+                      {stop.departed ? (
+                        <div className="text-muted" data-testid="stop-departed">
+                          Departed {stop.departed}
+                        </div>
+                      ) : null}
                     </li>
                   ))}
                 </ol>
@@ -160,7 +197,7 @@ export default async function DispatchBoardPage({
                 {load.assignment ? (
                   <>
                     <span className="status-badge" data-status="assigned">
-                      Assigned
+                      {load.assignment.status === "active" ? "Dispatched" : "Assigned"}
                     </span>
                     <ul className="stop-list mt-1">
                       <li>
@@ -191,6 +228,29 @@ export default async function DispatchBoardPage({
                   </>
                 )}
               </td>
+              <td data-testid="board-next-step">
+                {load.status === "planned" && load.assignment && mayDispatchHere ? (
+                  <form method="post" action="/api/session/loads/dispatch">
+                    <input type="hidden" name="idempotencyKey" value={randomUUID()} />
+                    <input type="hidden" name="loadId" value={load.loadId} />
+                    <button type="submit" className="button-secondary" aria-label={`Dispatch ${load.orderReference}`}>
+                      Dispatch
+                    </button>
+                  </form>
+                ) : load.nextEvent && mayDispatchHere ? (
+                  <Link
+                    href={`/dispatch?${new URLSearchParams({ event: load.loadId })}#event-panel`}
+                    className="underline underline-offset-4"
+                    aria-label={`${nextEventLabel(load.nextEvent)}: ${load.orderReference}`}
+                  >
+                    {nextEventLabel(load.nextEvent)}
+                  </Link>
+                ) : load.status === "delivered" ? (
+                  <span className="text-muted">Delivered</span>
+                ) : (
+                  <span className="text-muted">—</span>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -208,6 +268,16 @@ export default async function DispatchBoardPage({
           </Link>
         ) : null}
       </div>
+      {done ? (
+        <p role="status" data-testid="delivery-saved" className="notice mt-4">
+          {done === "dispatched" ? "Load dispatched." : done === "arrived" ? "Arrival recorded." : "Departure recorded."}
+        </p>
+      ) : null}
+      {deliveryError && !eventLoad ? (
+        <p role="alert" data-testid="delivery-error" className="alert mt-4">
+          {deliveryErrorMessage(deliveryError)}
+        </p>
+      ) : null}
       {assigned === "1" ? (
         <p role="status" data-testid="assignment-saved" className="notice mt-4">
           Assignment saved. The load stays Planned until it is dispatched.
@@ -219,6 +289,7 @@ export default async function DispatchBoardPage({
         </p>
       ) : null}
       {panelLoad ? <AssignPanel load={panelLoad} start={start} end={end} error={error} /> : null}
+      {eventLoad ? <EventPanel load={eventLoad} error={deliveryError} /> : null}
       {body}
     </>
   );

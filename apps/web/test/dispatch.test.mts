@@ -2,7 +2,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { assignmentErrorMessage, mayAssign, mayCreateOrders, orderErrorMessage, orderFromForm } from "../src/lib/dispatch.ts";
+import {
+  assignmentErrorMessage,
+  deliveryErrorMessage,
+  mayAssign,
+  mayCreateOrders,
+  mayDispatch,
+  nextEventLabel,
+  orderErrorMessage,
+  orderFromForm,
+} from "../src/lib/dispatch.ts";
 
 describe("WF-01 new-order form", () => {
   it("DSP02_formBecomesOneOrderWithAPickupThenADelivery", () => {
@@ -51,5 +60,26 @@ describe("WF-02 assignment", () => {
     assert.match(assignmentErrorMessage("time-skipped"), /clocks change/);
     assert.match(assignmentErrorMessage("resource-unavailable"), /Check availability again/);
     assert.match(assignmentErrorMessage("http-500"), /couldn't be saved/);
+  });
+});
+
+describe("WF-03 dispatch and delivery", () => {
+  it("DSP10_theNextStepIsLabelledByEventAndStop", () => {
+    assert.equal(nextEventLabel({ stopId: "s1", sequence: 1, stopType: "pickup", eventType: "arrived" }), "Record arrival at stop 1 (pickup)");
+    assert.equal(
+      nextEventLabel({ stopId: "s2", sequence: 2, stopType: "delivery", eventType: "departed" }),
+      "Record departure from stop 2 (delivery)",
+    );
+  });
+
+  it("DSP05_onlyOwnerAdminAndDispatcherSeeDispatchActions", () => {
+    for (const role of ["owner", "admin", "dispatcher"]) assert.equal(mayDispatch([role]), true, role);
+    for (const role of ["manager", "support", "accounting", "driver"]) assert.equal(mayDispatch([role]), false, role);
+  });
+
+  it("DSP10_refusalCodesBecomePlainMessages", () => {
+    assert.match(deliveryErrorMessage("not-assigned"), /Assign a driver/);
+    assert.match(deliveryErrorMessage("time-in-future"), /in the future/);
+    assert.match(deliveryErrorMessage("http-500"), /couldn't be saved/);
   });
 });

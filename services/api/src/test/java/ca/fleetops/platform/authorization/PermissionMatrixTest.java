@@ -98,6 +98,9 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         // WF-02 (#87, founder 6 Dec 2026): owner, admin and dispatcher assign; the office roles see who is free.
         EXPECTED.put("POST /api/v1/loads/{id}/assignment",     new int[] {201, 201, 403, 201, 403, 403, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/resources/availability",     new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
+        // WF-03 (#91): the roles that assign also dispatch and record stop events.
+        EXPECTED.put("POST /api/v1/loads/{id}/dispatch",       new int[] {200, 200, 403, 200, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/loads/{id}/stops/{stopId}/events", new int[] {201, 201, 403, 201, 403, 403, 403, 404, 403, 401});
     }
 
     @Autowired
@@ -191,6 +194,15 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
             case "GET /api/v1/resources/availability" -> request.header(HEADER, inOrganization)
                     .queryParam("start", "2027-05-04T10:00").queryParam("end", "2027-05-04T14:00")
                     .get("/api/v1/resources/availability").statusCode();
+            case "POST /api/v1/loads/{id}/dispatch" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .post("/api/v1/loads/" + freshAssignedLoad() + "/dispatch").statusCode();
+            case "POST /api/v1/loads/{id}/stops/{stopId}/events" -> {
+                UUID[] loadAndStop = freshDispatchedLoad();
+                yield request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(ContentType.JSON).body(Map.of("type", "arrived", "occurredAt", "2026-12-01T08:00"))
+                        .post("/api/v1/loads/" + loadAndStop[0] + "/stops/" + loadAndStop[1] + "/events").statusCode();
+            }
             default -> throw new AssertionError("No request written for " + endpoint + "; add one here and a row in EXPECTED");
         };
     }
@@ -247,6 +259,36 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
             try (ResultSet rs = s.executeQuery()) {
                 rs.next();
                 return rs.getObject(1, UUID.class);
+            }
+        }
+    }
+
+    /** A planned load of organization A with a reserved assignment (its own driver and truck), in one statement. */
+    private UUID freshAssignedLoad() throws SQLException {
+        UUID load = freshLoad();
+        admin("""
+                WITH a AS (
+                    INSERT INTO fleetops.load_assignment (organization_id, load_id, driver_id, truck_id, window_range, created_by_membership)
+                    VALUES (?, ?, ?, ?, tstzrange('2027-05-04 10:00+00', '2027-05-04 14:00+00', '[)'), ?)
+                    RETURNING id, organization_id, driver_id, truck_id, window_range)
+                INSERT INTO fleetops.resource_booking (organization_id, booking_type, driver_id, truck_id, assignment_id, window_range)
+                SELECT organization_id, 'assignment', driver_id, NULL, id, window_range FROM a
+                UNION ALL
+                SELECT organization_id, 'assignment', NULL, truck_id, id, window_range FROM a""",
+                orgA, load, freshDriver(), freshTruck(), ownerA);
+        return load;
+    }
+
+    /** A dispatched load of organization A (no assignment needed for stop events), and its first stop. */
+    private UUID[] freshDispatchedLoad() throws SQLException {
+        UUID load = freshLoad();
+        admin("UPDATE fleetops.freight_load SET status = 'dispatched' WHERE id = ?", load);
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement(
+                "SELECT id FROM fleetops.load_stop WHERE load_id = ? AND sequence = 1")) {
+            s.setObject(1, load);
+            try (ResultSet rs = s.executeQuery()) {
+                rs.next();
+                return new UUID[] {load, rs.getObject(1, UUID.class)};
             }
         }
     }

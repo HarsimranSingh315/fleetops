@@ -34,6 +34,11 @@ public final class ShownTime {
         return offset.getTotalSeconds() == 0 ? "+00:00" : offset.getId();
     }
 
+    /** One moment for people: "Dec 10, 08:15 (UTC-06:00)" (WF-03 stop events). */
+    public static String at(Instant instant, ZoneId zone) {
+        return DAY_TIME.format(instant.atZone(zone)) + " (UTC" + offset(instant, zone) + ")";
+    }
+
     /**
      * A window for people: "May 4, 10:00–14:00 (UTC-06:00)" on one day; "Dec 16, 22:00 – Dec 17, 06:00 (UTC-06:00)"
      * across days; each end with its own offset when a clock change falls inside the window.

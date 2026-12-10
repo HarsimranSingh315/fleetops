@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import ca.fleetops.dispatch.application.AssignmentService;
+import ca.fleetops.dispatch.application.DeliveryService;
 import ca.fleetops.dispatch.application.LoadBoard;
 import ca.fleetops.dispatch.application.LoadView;
 import ca.fleetops.platform.authorization.Access;
@@ -35,13 +36,19 @@ public class LoadController {
     public record AssignRequest(UUID driverId, UUID truckId, String start, String end) {
     }
 
+    /** WF-03: "arrived" or "departed", and when it happened as a local time in the organization's zone. */
+    public record StopEventRequest(String type, String occurredAt) {
+    }
+
     private final LoadBoard board;
     private final AssignmentService assignments;
+    private final DeliveryService deliveries;
     private final IdempotentCommands commands;
 
-    public LoadController(LoadBoard board, AssignmentService assignments, IdempotentCommands commands) {
+    public LoadController(LoadBoard board, AssignmentService assignments, DeliveryService deliveries, IdempotentCommands commands) {
         this.board = board;
         this.assignments = assignments;
+        this.deliveries = deliveries;
         this.commands = commands;
     }
 
@@ -75,5 +82,33 @@ public class LoadController {
         } catch (AssignmentService.LostRace race) {
             throw assignments.explainLostRace(race);
         }
+    }
+
+    /**
+     * Dispatches a planned, assigned load (WF-03, #91): the load becomes dispatched and its assignment active.
+     * Idempotent (CR-14). 409 {@code not-assigned} without a driver and truck, {@code invalid-transition} when
+     * the load isn't planned.
+     */
+    @PostMapping("/{id}/dispatch")
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.LOADS_DISPATCH)
+    public ResponseEntity<String> dispatch(@PathVariable("id") UUID id,
+            @RequestHeader(value = IdempotentCommands.HEADER, required = false) String idempotencyKey) {
+        return commands.run("load.dispatch", idempotencyKey, Map.of(), Map.of("id", id.toString()), HttpStatus.OK,
+                deliveries::requireMayDispatch, () -> deliveries.dispatch(id));
+    }
+
+    /**
+     * Records arriving at or departing from a stop (WF-03, #91; DSP-10 office side). Only the next event in
+     * sequence is accepted. Departing the first stop makes the load in transit; departing the last, delivered.
+     * Idempotent (CR-14).
+     */
+    @PostMapping("/{id}/stops/{stopId}/events")
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.LOADS_DISPATCH)
+    public ResponseEntity<String> recordEvent(@PathVariable("id") UUID id, @PathVariable("stopId") UUID stopId,
+            @RequestBody StopEventRequest request,
+            @RequestHeader(value = IdempotentCommands.HEADER, required = false) String idempotencyKey) {
+        return commands.run("stop.event", idempotencyKey, request, Map.of("id", id.toString(), "stopId", stopId.toString()),
+                HttpStatus.CREATED, deliveries::requireMayDispatch,
+                () -> deliveries.recordEvent(id, stopId, request.type(), request.occurredAt()));
     }
 }

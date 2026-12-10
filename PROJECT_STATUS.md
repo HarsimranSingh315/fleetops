@@ -111,12 +111,17 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    synthetic drivers and trucks, and the side panel on the board (ADR-0019). **Follow-up #89, PR open:** the
    database enforces that each reservation has exactly its own driver and truck bookings, and shown times come
    from the API with an explicit UTC offset (Alberta Time, UTC-06:00). Further WF-02 work waits for the
-   partner's answer.
-3. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
+   partner's answer. #89 merged (PR #90, 10 Dec 2026).
+3. **WF-03 (#91), complete delivery, slice A built, PR open:** dispatch an assigned load and record arrival and
+   departure at each stop from the office; the load goes planned, dispatched, in transit, delivered through a
+   transition table in the database, with history and audit. Slice B (POD upload with ClamAV scanning and
+   local, S3-ready storage; founder decisions 9 Dec 2026) comes next. The founder asks the partner about
+   WF-02 and WF-03 in parallel; if they say no, stop before merging.
+4. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.
    Queued: FND-20 (#24) full synthetic data generator, FND-19 (#23) audit viewer, scale fixtures.
-4. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
+5. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues
 

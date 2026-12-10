@@ -15,7 +15,13 @@ public class DispatchProblem extends RuntimeException {
         /** WF-02: the load already has a current assignment. */
         ALREADY_ASSIGNED,
         /** WF-02: the driver or truck is booked or out of service in that window; the detail says which. */
-        RESOURCE_UNAVAILABLE
+        RESOURCE_UNAVAILABLE,
+        /** WF-03: the load's status doesn't allow this command; the detail says why. */
+        INVALID_TRANSITION,
+        /** WF-03: dispatching needs a driver and a truck first. */
+        NOT_ASSIGNED,
+        /** WF-03: not the next stop event in sequence; the detail names the next one. */
+        EVENT_OUT_OF_ORDER
     }
 
     private final Kind kind;

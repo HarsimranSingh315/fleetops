@@ -30,6 +30,12 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `loads.view` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | `loads.assign` | ✓ | ✓ | | ✓ | | | |
 | `loads.dispatch` | ✓ | ✓ | | ✓ | | | |
+| `billing.read` | ✓ | ✓ | | | | ✓ | |
+
+**`billing.read`** (WF-04 A1, #103; founder decision, 12 Dec 2026). Owner, admin and accounting see the
+read-only "ready to bill" queue. Approving charges, issuing invoices and overriding readiness will be separate
+permissions, added with those features. Dispatchers will later see operational blockers only; manager, support
+and driver get nothing for now.
 
 **`/me` and `profile.read`.** Every active FleetOps account may read its own account through
 `GET /api/v1/me`, including **before choosing an organization**: the website needs it to show the
@@ -77,6 +83,7 @@ download it. A separate document permission can come later if a carrier wants ot
 | `GET /api/v1/loads/{id}/documents` | `loads.view` (another organization's load: 404) |
 | `GET /api/v1/loads/{id}/documents/{documentId}/content` | `loads.view` (always a download; another organization's document: 404) |
 | `GET /api/v1/documents/pods` | `loads.view` |
+| `GET /api/v1/billing/readiness` | `billing.read` (read-only; paged; the selected organization's delivered loads only) |
 
 Expected answers per endpoint and caller (including other organizations, people without an account and
 anonymous callers) are written out by hand in `PermissionMatrixTest`, independently of this table and of

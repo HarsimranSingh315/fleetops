@@ -17,7 +17,9 @@ public enum Permission {
     /** WF-02 (#87, ADR-0019): assign a driver and a truck to a planned load. */
     LOADS_ASSIGN("loads.assign"),
     /** WF-03 (#91): dispatch a load and record its stop events (arrived, departed) from the office. */
-    LOADS_DISPATCH("loads.dispatch");
+    LOADS_DISPATCH("loads.dispatch"),
+    /** WF-04 A1 (#103): see billing readiness, read-only (founder, 12 Dec 2026). */
+    BILLING_READ("billing.read");
 
     private final String key;
 

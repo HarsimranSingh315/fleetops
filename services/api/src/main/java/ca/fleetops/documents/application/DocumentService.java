@@ -234,6 +234,21 @@ public class DocumentService {
         });
     }
 
+    /**
+     * For other modules (WF-04 billing), inside their own transaction (they check their own permission): the
+     * latest POD version of each of these loads that has one.
+     */
+    public java.util.Map<UUID, Integer> latestPodVersions(java.util.Collection<UUID> loadIds) {
+        java.util.Map<UUID, Integer> versions = new java.util.HashMap<>();
+        if (loadIds.isEmpty()) {
+            return versions;
+        }
+        String ids = "{" + String.join(",", loadIds.stream().map(UUID::toString).toList()) + "}";
+        jdbc.query("SELECT load_id, max(version) FROM fleetops.document WHERE document_type = 'pod' AND load_id = ANY (?::uuid[]) GROUP BY load_id",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> versions.put(rs.getObject(1, UUID.class), rs.getInt(2)), ids);
+        return versions;
+    }
+
     /** One document's bytes, for a person who may see the load (404 for another organization's). */
     public Content content(UUID loadId, UUID documentId) {
         String[] found = transactions.execute(status -> {

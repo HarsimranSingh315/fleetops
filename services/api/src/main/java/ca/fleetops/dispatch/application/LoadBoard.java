@@ -101,6 +101,38 @@ public class LoadBoard {
                 .findFirst();
     }
 
+    /** For other modules (WF-04 billing): a delivered load and when it was delivered. */
+    public record DeliveredLoad(UUID loadId, String orderReference, Instant deliveredAt) {
+    }
+
+    private static final String DELIVERED_AT = """
+            coalesce((SELECT max(e.occurred_at) FROM fleetops.stop_event e WHERE e.organization_id = l.organization_id AND e.load_id = l.id),
+                     (SELECT max(t.changed_at) FROM fleetops.load_transition t
+                       WHERE t.organization_id = l.organization_id AND t.load_id = l.id AND t.to_status = 'delivered'),
+                     l.updated_at)""";
+
+    /**
+     * For other modules, inside their own transaction (they check their own permission): the selected
+     * organization's delivered loads, oldest delivery first, then by load ID (a stable order for paging).
+     * "Delivered at" is the last stop event (the delivery departure), else when the status changed.
+     */
+    public List<DeliveredLoad> delivered(int offset, int limit) {
+        return jdbc.query("SELECT l.id, o.reference, " + DELIVERED_AT + """
+                 AS delivered_at
+                FROM fleetops.freight_load l
+                JOIN fleetops.freight_order o ON o.organization_id = l.organization_id AND o.id = l.order_id
+                WHERE l.status = 'delivered'
+                ORDER BY delivered_at, l.id
+                OFFSET ? LIMIT ?""",
+                (rs, n) -> new DeliveredLoad(rs.getObject(1, UUID.class), rs.getString(2), rs.getTimestamp(3).toInstant()), offset, limit);
+    }
+
+    /** How many delivered loads the selected organization has. */
+    public int deliveredCount() {
+        Integer count = jdbc.queryForObject("SELECT count(*) FROM fleetops.freight_load WHERE status = 'delivered'", Integer.class);
+        return count == null ? 0 : count;
+    }
+
     void requireMayView() {
         if (TenantContext.current().organization().isEmpty()) {
             throw new DispatchProblem(DispatchProblem.Kind.ORGANIZATION_REQUIRED);

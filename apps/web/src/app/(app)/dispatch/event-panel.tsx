@@ -42,9 +42,18 @@ export function EventPanel({ load, error }: { load: LoadView; error?: string }) 
           When did the {verb} happen?
         </label>
         <p id="event-time-help" className="text-sm text-muted">
-          In your organization&apos;s time zone ({load.assignment?.timeZone ?? "organization time"}).
+          Filled in with the current time. Change it if the {verb} happened earlier. In your organization&apos;s time
+          zone ({load.assignment?.timeZone ?? "organization time"}).
         </p>
-        <input id="event-time" name="occurredAt" type="datetime-local" required aria-describedby="event-time-help" className={field} />
+        <input
+          id="event-time"
+          name="occurredAt"
+          type="datetime-local"
+          required
+          defaultValue={next.suggestedLocal}
+          aria-describedby="event-time-help"
+          className={field}
+        />
         <button type="submit" className="button-primary">
           Record {verb}
         </button>

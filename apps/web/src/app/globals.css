@@ -10,6 +10,8 @@
   --color-brand: #1b3a5c;
   --color-good: #1f6f43;
   --color-bad: #a32a1f;
+  /* #95: warnings (amber, 6:1 on white). */
+  --color-warn: #8a5300;
   /* Navigation: the current page. */
   --color-nav-current: #e6edf4;
   /* Load status "planned" (WF-01); more statuses arrive with their workflows. */
@@ -152,6 +154,11 @@ main:focus {
   .status-badge[data-status="unassigned"] {
     border-color: var(--color-muted);
     color: var(--color-muted);
+  }
+  /* #95: a time outside the assignment window. */
+  .warning-text {
+    color: var(--color-warn);
+    font-weight: 600;
   }
   /* WF-03 slice B: POD missing is a task (red word), POD received is done (green word). */
   .status-badge[data-status="pod-missing"] {

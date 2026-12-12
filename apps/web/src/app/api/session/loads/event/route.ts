@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { isSameOriginPost } from "@/lib/csrf";
 import { LOCAL_DATE_TIME } from "@/lib/dispatch";
+import { type LoadView, recordedOutsideWindow } from "@/lib/dispatch";
 import { apiAction, NotSignedIn } from "@/lib/fleetops-api";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -32,12 +33,17 @@ export async function POST(request: Request) {
     return again("invalid-time");
   }
   try {
-    const result = await apiAction(`/api/v1/loads/${loadId}/stops/${stopId}/events`, {
+    const result = await apiAction<LoadView>(`/api/v1/loads/${loadId}/stops/${stopId}/events`, {
       method: "POST",
       body: { type, occurredAt },
       idempotencyKey,
     });
-    return result.ok ? back(`done=${type}`) : again(result.code);
+    if (!result.ok) {
+      return again(result.code);
+    }
+    // Saved. #95: if the time is outside the assignment window, say so (a warning, not a refusal).
+    const outside = result.data !== null && recordedOutsideWindow(result.data, stopId, type);
+    return back(outside ? `done=${type}&warn=outside-window` : `done=${type}`);
   } catch (error) {
     if (error instanceof NotSignedIn) {
       return NextResponse.redirect(new URL("/auth/login?returnTo=/dispatch", process.env.APP_BASE_URL), 303);

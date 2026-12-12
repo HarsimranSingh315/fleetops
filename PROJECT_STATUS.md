@@ -2,8 +2,12 @@
 
 _Update this file at the end of every session that changes something. Keep it short; link to issues._
 
+**Execution tracker: issue #94.** Its latest tracker comment lists completed, in-progress, blocked and deferred
+work, pending founder decisions, child issues, PRs, CI evidence and the next task. Start there.
+
 **Last updated:** 2026-12-12 by Claude (cloud workspace)
-**Current phase:** B3 (data and tenant foundation): FND-07, FND-08, FND-09, ID-1 done; ID-2 (website sign-in) in review
+**Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
+WF-04 (prepare an invoice) next, in slices (#94). Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -117,7 +121,7 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
-4. **#95 (from tracking issue #94), PR open:** a stop-event time outside the assignment window is saved with
+4. **#95 (from tracking issue #94), merged (PR #96, 12 Dec 2026):** a stop-event time outside the assignment window is saved with
    a warning; the event form is filled in with the current time; after delivery the board says "Booking held"
    until the window ends instead of "Dispatched" (CR-30 part 1). **Open decision (CR-30 part 2, founder and
    partner):** free the driver and truck at the final departure, or when the dispatcher releases them. A ready

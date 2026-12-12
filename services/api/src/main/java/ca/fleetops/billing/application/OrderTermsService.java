@@ -63,7 +63,8 @@ public class OrderTermsService {
 
     private static final String VERSION_COLUMNS = """
             t.version, t.customer_id, c.legal_name, t.customer_revision_id, r.version, t.billing_currency, t.payment_terms_days,
-            t.required_documents, t.reason_code, t.reason_text, t.created_at""";
+            t.required_documents, t.reason_code, t.reason_text, t.created_at
+            """;
 
     private static final String VERSION_FROM = """
              FROM fleetops.order_commercial_terms t

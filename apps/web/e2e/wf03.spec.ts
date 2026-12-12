@@ -195,6 +195,65 @@ test("DSP10_anEventTimeBeforeThePreviousOneIsRefusedWithAReason", async ({ brows
   await page.context().close();
 });
 
+// #108: two tabs (or two dispatchers) submit the same final departure; the stale one gets a clear message.
+test("DSP10_aStaleTabSubmittingTheSameFinalDepartureGetsAClearMessage", async ({ browser }) => {
+  const reference = `${REFERENCE}-S`;
+  const first = await signedInWith(browser, DISPATCHER_A, COMPANY_A);
+  await first.goto("/dispatch/new");
+  await first.getByLabel("Order reference").fill(reference);
+  await first.getByLabel("1. Pickup location").fill("Synthetic yard");
+  await first.getByLabel("2. Delivery location").fill("Synthetic dock");
+  await first.getByRole("button", { name: "Save order" }).click();
+  await first.waitForURL((url) => url.pathname === "/dispatch");
+  await first.getByRole("link", { name: `Assign resources to ${reference}` }).click();
+  await first.getByLabel("Start").fill("2027-04-14T10:00");
+  await first.getByLabel("End").fill("2027-04-14T14:00");
+  await first.getByRole("button", { name: "Check availability" }).click();
+  await first.getByLabel("Synthetic Driver A").check();
+  await first.getByLabel("S-101").check();
+  await first.getByRole("button", { name: "Save assignment" }).click();
+  await first.waitForURL((url) => url.pathname === "/dispatch");
+  await rowFor(first, reference).getByRole("button", { name: `Dispatch ${reference}` }).click();
+  await first.waitForURL((url) => url.pathname === "/dispatch");
+  const steps: [string, string][] = [
+    ["Record arrival at stop 1 (pickup)", "2026-12-03T08:00"],
+    ["Record departure from stop 1 (pickup)", "2026-12-03T09:00"],
+    ["Record arrival at stop 2 (delivery)", "2026-12-03T12:00"],
+  ];
+  for (const [label, when] of steps) {
+    await first.getByRole("link", { name: `${label}: ${reference}` }).click();
+    await first.getByLabel(/When did the/).fill(when);
+    await first.getByRole("button", { name: /^Record (arrival|departure)$/ }).click();
+    await first.waitForURL((url) => url.pathname === "/dispatch");
+  }
+
+  // Both tabs open the same final step.
+  const second = await signedInWith(browser, DISPATCHER_A, COMPANY_A);
+  for (const page of [first, second]) {
+    await page.goto("/dispatch");
+    await page.getByRole("link", { name: `Record departure from stop 2 (delivery): ${reference}` }).click();
+    await page.getByLabel(/When did the/).fill("2026-12-03T13:00");
+  }
+  await first.getByRole("button", { name: "Record departure" }).click();
+  await first.waitForURL((url) => url.pathname === "/dispatch");
+  await expect(first.getByTestId("delivery-saved")).toContainText("Departure recorded.");
+
+  await second.getByRole("button", { name: "Record departure" }).click();
+  await second.waitForURL((url) => url.pathname === "/dispatch");
+  await expect(second.getByTestId("delivery-error")).toHaveText("This load's status changed. Check the board.");
+
+  // After a reload both see the same thing: delivered, one departure from stop 2.
+  for (const page of [first, second]) {
+    await page.goto("/dispatch");
+    const row = rowFor(page, reference);
+    await expect(row.locator(".status-badge").first()).toHaveText("Delivered");
+    await expect(row.getByTestId("stop-departed")).toHaveCount(2);
+    await expect(row.getByTestId("stop-departed").last()).toContainText("Departed Dec 3, 13:00 (UTC-06:00)");
+  }
+  await first.context().close();
+  await second.context().close();
+});
+
 test("SEC06_anotherCompanySeesNoneOfTheDeliveryProgress", async ({ browser }) => {
   const page = await signedInWith(browser, USER_B, COMPANY_B);
   await expect(page.getByText(REFERENCE)).toHaveCount(0);

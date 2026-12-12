@@ -114,7 +114,8 @@ class AuditLogDatabaseTest extends PostgresIntegrationTest {
                                     'audit_membership_end', 'audit_provisioning', 'audit_status_change', 'refuse_audit_changes',
                                     'audit_freight_order', 'audit_load_assignment', 'record_load_transition', 'audit_stop_event',
                                     'audit_document', 'record_blocked_upload', 'record_customer_revision', 'audit_order_customer',
-                                    'check_customer_version', 'fill_order_terms', 'audit_order_terms')
+                                    'check_customer_version', 'fill_order_terms', 'audit_order_terms',
+                                    'check_charge_version', 'record_charge_event')
                   AND r.rolname IN ('fleetops_app', 'fleetops_readonly', 'fleetops_web', 'fleetops_operator')
                   AND has_function_privilege(r.oid, p.oid, 'EXECUTE')
                 ORDER BY 1, 2""")) {

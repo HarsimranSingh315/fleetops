@@ -155,6 +155,20 @@ When all charges are approved and none of these apply, the charge check is met. 
 `FIN04_aRevisionPointsToTheRejectedCharge`, `FIN04_approvalAfterTermsChangeRechecksTheCurrency`,
 `SEC06_anotherCompanyCannotSeeOrChangeTheseCharges`, permission-matrix rows for every endpoint.
 
+## 10. Sole-approver exception, as built (#122 follow-up; founder decisions on #121, 12 Dec 2026)
+
+- `billing_policy` per organization, off by default. Only an owner (`billing.policy`) turns it on, with a reason,
+  and only while they are the only active member holding a role that may approve charges. Turning it on or off and
+  its suspension are audited (`billing.self_approval_enabled`, `_disabled`, `_suspended`).
+- Adding or removing an approver role, or changing a membership's status, suspends an enabled exception in the
+  same transaction (database trigger). It stays off until an owner turns it on again, even if the organization is
+  back to one approver.
+- A self-approval needs `selfApprovalReason`. The charge trigger re-checks the policy under a lock on the policy
+  row, so a concurrent membership change either waits or wins, and the approval is then refused. The charge
+  carries `self_approved` and the reason for good; the audit code is `self_approved`.
+- The approver roles are written once in SQL (`charge_approver_roles()`) and once in `RolePermissions`; a test fails
+  if they differ.
+
 ## Not decided here
 
 - Detention rules: slice B, with contract terms.

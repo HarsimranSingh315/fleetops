@@ -20,7 +20,8 @@ public final class RolePermissions {
             Permission.LOADS_ASSIGN, Permission.LOADS_DISPATCH, Permission.BILLING_READ, Permission.CUSTOMERS_VIEW,
             Permission.CUSTOMERS_MANAGE, Permission.ORDERS_CUSTOMER, Permission.CHARGES_PROPOSE);
     /** Owner: everything owner and admin share, plus amending an order's commercial terms (WF-04 A2.1, founder 12 Dec 2026). */
-    private static final Set<Permission> OWNERS = with(PEOPLE_MANAGERS, Permission.ORDERS_TERMS, Permission.CHARGES_APPROVE);
+    private static final Set<Permission> OWNERS = with(PEOPLE_MANAGERS, Permission.ORDERS_TERMS, Permission.CHARGES_APPROVE,
+            Permission.BILLING_POLICY);
     /** Dispatchers create orders and assign drivers and trucks (WF-01 and WF-02, founder 6 Dec 2026). */
     private static final Set<Permission> DISPATCHERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.ORDERS_CREATE, Permission.LOADS_VIEW, Permission.LOADS_ASSIGN, Permission.LOADS_DISPATCH,

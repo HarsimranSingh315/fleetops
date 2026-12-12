@@ -22,10 +22,41 @@ import ca.fleetops.platform.tenancy.application.TenantContext;
 public class ChargeService {
     public record Proposal(String type, String quantity, String unitAmount, String currency, Boolean taxable,
             String description, Evidence evidence, UUID revisesChargeId, Integer termsVersion,
-            Integer expectedVersion, boolean confirmDuplicate, String duplicateReason) {
+            Integer expectedVersion, Boolean confirmDuplicate, String duplicateReason) {
     }
 
-    public record Decision(Integer expectedVersion, String reason, String explanation) {
+    /**
+     * {@code selfApprovalReason}: only when approving one's own charge under the sole-approver exception (#121);
+     * the approval is then flagged.
+     */
+    public record Decision(Integer expectedVersion, String reason, String explanation, String selfApprovalReason) {
+    }
+
+    /** A charge as read back. Money as strings with fixed decimals, so no client reads it as a float. */
+    public record ChargeView(UUID id, UUID loadId, UUID orderId, int termsVersion, String type, String description, String quantity,
+            String unitAmount, String amount, String currency, boolean taxable, UUID stopId, java.time.Instant periodStart,
+            java.time.Instant periodEnd, String externalReference, UUID evidenceId, UUID revisesChargeId, UUID proposedBy,
+            UUID changedBy, String status, int version, String reason, boolean selfApproved, String selfApprovalReason,
+            java.time.Instant changedAt) {
+    }
+
+    /** One entry of a charge's history: the version, its status, who and when. */
+    public record HistoryEntry(int version, String status, UUID changedBy, java.time.Instant changedAt, boolean selfApproved) {
+    }
+
+    public record Detail(ChargeView charge, List<HistoryEntry> history) {
+    }
+
+    /** Per currency, never added across currencies (CR-17). Rejected, withdrawn and voided charges count nowhere. */
+    public record Total(String currency, String approved, String proposed) {
+    }
+
+    public record LoadCharges(UUID loadId, List<ChargeView> items, List<Total> totals) {
+    }
+
+    /** The sole-approver exception of the selected organization. */
+    public record Policy(boolean selfApprovalEnabled, UUID soleApprover, String reason, java.time.Instant changedAt,
+            java.time.Instant suspendedAt, int eligibleApprovers, int version) {
     }
 
     public record Result(UUID id, int version, String status, BigDecimal amount, String currency) {
@@ -67,11 +98,14 @@ public class ChargeService {
     private final JdbcTemplate jdbc;
     private final LoadBoard loads;
     private final CurrentPermissions permissions;
+    private final org.springframework.transaction.support.TransactionTemplate transactions;
 
-    public ChargeService(JdbcTemplate jdbc, LoadBoard loads, CurrentPermissions permissions) {
+    public ChargeService(JdbcTemplate jdbc, LoadBoard loads, CurrentPermissions permissions,
+            org.springframework.transaction.support.TransactionTemplate transactions) {
         this.jdbc = jdbc;
         this.loads = loads;
         this.permissions = permissions;
+        this.transactions = transactions;
     }
 
     public void require(Permission permission) {
@@ -153,7 +187,7 @@ public class ChargeService {
         }
         checkTerms(order, p.termsVersion(), p.currency());
         List<UUID> matches = duplicates(load, id, p.type(), evidence);
-        if (!matches.isEmpty() && (!p.confirmDuplicate() || !validText(p.duplicateReason()))) {
+        if (!matches.isEmpty() && (!Boolean.TRUE.equals(p.confirmDuplicate()) || !validText(p.duplicateReason()))) {
             throw new Conflict("possible-duplicate", matches);
         }
         String reason = matches.isEmpty() ? null : p.duplicateReason();
@@ -210,6 +244,132 @@ public class ChargeService {
                 }, load, type).stream().filter(java.util.Objects::nonNull).toList();
     }
 
+    // ---- reads (A3a follow-up) --------------------------------------------------------------------
+
+    private static final String VIEW_COLUMNS = """
+            id, load_id, order_id, terms_version, charge_type, description, quantity, unit_amount, amount, currency, taxable,
+            stop_id, period_start, period_end, external_reference, evidence_id, revises_charge_id, proposed_by, changed_by,
+            status, version, reason, self_approved, self_approval_reason, changed_at""";
+
+    private static ChargeView view(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new ChargeView(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getInt(4),
+                rs.getString(5), rs.getString(6), rs.getBigDecimal(7).setScale(3).toPlainString(),
+                rs.getBigDecimal(8).setScale(2).toPlainString(), rs.getBigDecimal(9).setScale(2).toPlainString(), rs.getString(10),
+                rs.getBoolean(11), rs.getObject(12, UUID.class), instant(rs.getTimestamp(13)), instant(rs.getTimestamp(14)),
+                rs.getString(15), rs.getObject(16, UUID.class), rs.getObject(17, UUID.class), rs.getObject(18, UUID.class),
+                rs.getObject(19, UUID.class), rs.getString(20), rs.getInt(21), rs.getString(22), rs.getBoolean(23), rs.getString(24),
+                instant(rs.getTimestamp(25)));
+    }
+
+    private static java.time.Instant instant(Timestamp value) {
+        return value == null ? null : value.toInstant();
+    }
+
+    /** A load's charges, oldest first, with totals per currency. */
+    public LoadCharges list(UUID load) {
+        return transactions.execute(tx -> listIn(load));
+    }
+
+    private LoadCharges listIn(UUID load) {
+        require(Permission.CHARGES_PROPOSE);
+        loads.orderOf(load).orElseThrow(ChargeService::missing);
+        // Oldest proposal first: the first history entry's time, which no later decision changes.
+        List<ChargeView> items = jdbc.query("SELECT " + VIEW_COLUMNS + " FROM fleetops.charge c WHERE load_id = ? ORDER BY "
+                + "(SELECT min(e.changed_at) FROM fleetops.charge_event e WHERE e.organization_id = c.organization_id AND e.charge_id = c.id), id",
+                (rs, n) -> view(rs), load);
+        java.util.Map<String, BigDecimal[]> sums = new java.util.TreeMap<>();
+        for (ChargeView c : items) {
+            BigDecimal[] sum = sums.computeIfAbsent(c.currency(), k -> new BigDecimal[] {BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2)});
+            if (c.status().equals("approved")) {
+                sum[0] = sum[0].add(new BigDecimal(c.amount()));
+            } else if (c.status().equals("proposed")) {
+                sum[1] = sum[1].add(new BigDecimal(c.amount()));
+            }
+        }
+        List<Total> totals = sums.entrySet().stream()
+                .map(e -> new Total(e.getKey(), e.getValue()[0].toPlainString(), e.getValue()[1].toPlainString())).toList();
+        return new LoadCharges(load, items, totals);
+    }
+
+    /** One charge with its full history (from the trigger-written history table). */
+    public Detail detail(UUID load, UUID id) {
+        return transactions.execute(tx -> detailIn(load, id));
+    }
+
+    private Detail detailIn(UUID load, UUID id) {
+        require(Permission.CHARGES_PROPOSE);
+        ChargeView charge = jdbc.query("SELECT " + VIEW_COLUMNS + " FROM fleetops.charge WHERE load_id = ? AND id = ?",
+                (rs, n) -> view(rs), load, id).stream().findFirst().orElseThrow(ChargeService::missing);
+        List<HistoryEntry> history = jdbc.query("""
+                SELECT version, snapshot->>'status', changed_by, changed_at, coalesce((snapshot->>'self_approved')::boolean, false)
+                FROM fleetops.charge_event WHERE charge_id = ? ORDER BY version
+                """, (rs, n) -> new HistoryEntry(rs.getInt(1), rs.getString(2), rs.getObject(3, UUID.class),
+                        rs.getTimestamp(4).toInstant(), rs.getBoolean(5)), id);
+        return new Detail(charge, history);
+    }
+
+    // ---- the sole-approver exception (#121) ---------------------------------------------------------
+
+    /** Reads the policy; never writes (a missing row means "off"). */
+    public Policy policy() {
+        return transactions.execute(tx -> {
+            require(Permission.CHARGES_APPROVE);
+            return readPolicy(false);
+        });
+    }
+
+    /**
+     * Turns the exception on (an owner, with a reason, only while they are the only member who can approve) or off.
+     * A later change to who can approve suspends it until it is turned on again (database trigger).
+     */
+    /** Runs inside the idempotent command's transaction. */
+    public Policy setPolicy(boolean enabled, String reason, Integer expectedVersion) {
+        require(Permission.BILLING_POLICY);
+        UUID member = actor();
+        Policy current = readPolicy(true);
+        if (expectedVersion == null || current.version() != expectedVersion) {
+            throw new Conflict("stale-version");
+        }
+        String text = reason == null || reason.isBlank() ? null : reason.strip();
+        if ((enabled && text == null) || (text != null && (text.length() > 200 || text.chars().anyMatch(Character::isISOControl)))) {
+            throw new ChargeRules.Invalid("invalid-reason");
+        }
+        if (enabled) {
+            List<UUID> approvers = eligibleApprovers();
+            if (approvers.size() != 1 || !approvers.getFirst().equals(member)) {
+                throw new Conflict("sole-approver-required");
+            }
+        }
+        jdbc.update("""
+                UPDATE fleetops.billing_policy SET self_approval_enabled = ?, sole_approver_membership = ?, changed_by_membership = ?,
+                    change_reason = ?, changed_at = now(), suspended_at = NULL, version = version + 1
+                WHERE organization_id = fleetops.current_org_id()
+                """, enabled, enabled ? member : null, member, text);
+        return readPolicy(false);
+    }
+
+    private Policy readPolicy(boolean lock) {
+        if (lock) {
+            jdbc.update("INSERT INTO fleetops.billing_policy (organization_id) VALUES (fleetops.current_org_id()) ON CONFLICT DO NOTHING");
+        }
+        Policy row = jdbc.query("SELECT self_approval_enabled, sole_approver_membership, change_reason, changed_at, suspended_at, version "
+                + "FROM fleetops.billing_policy WHERE organization_id = fleetops.current_org_id()" + (lock ? " FOR UPDATE" : ""),
+                (rs, n) -> new Policy(rs.getBoolean(1), rs.getObject(2, UUID.class), rs.getString(3), instant(rs.getTimestamp(4)),
+                        instant(rs.getTimestamp(5)), 0, rs.getInt(6))).stream().findFirst()
+                .orElse(new Policy(false, null, null, null, null, 0, 0));
+        return new Policy(row.selfApprovalEnabled(), row.soleApprover(), row.reason(), row.changedAt(), row.suspendedAt(),
+                eligibleApprovers().size(), row.version());
+    }
+
+    /** Active members holding a role that may approve charges (the same list the database trigger uses). */
+    private List<UUID> eligibleApprovers() {
+        return jdbc.queryForList("""
+                SELECT DISTINCT m.id FROM fleetops.membership m
+                JOIN fleetops.membership_role r ON r.organization_id = m.organization_id AND r.membership_id = m.id
+                WHERE m.status = 'active' AND r.role = ANY (fleetops.charge_approver_roles()) ORDER BY m.id
+                """, UUID.class);
+    }
+
     public Result decide(UUID load, UUID id, Decision decision, Action action) {
         require(action == Action.WITHDRAW ? Permission.CHARGES_PROPOSE : Permission.CHARGES_APPROVE);
         UUID order = lockLoad(load);
@@ -218,9 +378,24 @@ public class ChargeService {
         if (!current.status().equals(action == Action.VOID ? "approved" : "proposed")) {
             throw new Conflict("invalid-transition");
         }
+        String selfReason = null;
         if (action == Action.APPROVE) {
             if (member.equals(current.proposer()) || member.equals(current.editor())) {
-                throw new Conflict("independent-approval-required");
+                String given = decision.selfApprovalReason();
+                if (given == null || given.isBlank()) {
+                    throw new Conflict("independent-approval-required");
+                }
+                // The exception must be on, for this member, while they are the only possible approver. The database
+                // re-checks this under a lock on the policy row.
+                Policy policy = readPolicy(true);
+                List<UUID> approvers = eligibleApprovers();
+                if (!policy.selfApprovalEnabled() || !member.equals(policy.soleApprover()) || approvers.size() != 1) {
+                    throw new Conflict("self-approval-not-allowed");
+                }
+                selfReason = given.strip();
+                if (selfReason.length() > 200 || selfReason.chars().anyMatch(Character::isISOControl)) {
+                    throw new ChargeRules.Invalid("invalid-reason");
+                }
             }
             checkTerms(order, current.termsVersion(), current.currency());
         }
@@ -242,6 +417,14 @@ public class ChargeService {
         }
         if ((action == Action.VOID || reason != null) && !validText(reason)) {
             throw new ChargeRules.Invalid("invalid-reason");
+        }
+        if (selfReason != null) {
+            jdbc.update("""
+                    UPDATE fleetops.charge SET status = ?, changed_by = ?, reason = ?, self_approved = true, self_approval_reason = ?,
+                        version = version + 1
+                    WHERE load_id = ? AND id = ?
+                    """, action.target, member, reason, selfReason, load, id);
+            return result(load, id);
         }
         jdbc.update("""
                 UPDATE fleetops.charge SET status = ?, changed_by = ?, reason = ?, version = version + 1

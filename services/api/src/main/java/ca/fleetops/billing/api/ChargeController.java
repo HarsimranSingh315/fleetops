@@ -96,4 +96,38 @@ public class ChargeController {
                 () -> charges.require(Permission.CHARGES_PROPOSE),
                 () -> charges.decide(load, charge, request, Action.WITHDRAW));
     }
+
+    /** A load's charges with totals per currency (WF-04 A3a follow-up). */
+    @org.springframework.web.bind.annotation.GetMapping("/api/v1/loads/{id}/charges")
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.CHARGES_PROPOSE)
+    public ChargeService.LoadCharges list(@PathVariable("id") UUID load) {
+        return charges.list(load);
+    }
+
+    /** One charge with its history. */
+    @org.springframework.web.bind.annotation.GetMapping("/api/v1/loads/{id}/charges/{chargeId}")
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.CHARGES_PROPOSE)
+    public ChargeService.Detail detail(@PathVariable("id") UUID load, @PathVariable("chargeId") UUID charge) {
+        return charges.detail(load, charge);
+    }
+
+    public record PolicyRequest(Boolean selfApprovalEnabled, String reason, Integer expectedVersion) {
+    }
+
+    /** The sole-approver exception (#121): off by default. */
+    @org.springframework.web.bind.annotation.GetMapping("/api/v1/billing/policy")
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.CHARGES_APPROVE)
+    public ChargeService.Policy policy() {
+        return charges.policy();
+    }
+
+    /** Owner only. Turning it on needs a reason and exactly one possible approver (the owner). Idempotent. */
+    @PutMapping("/api/v1/billing/policy")
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.BILLING_POLICY)
+    public ResponseEntity<String> setPolicy(@RequestBody PolicyRequest request,
+            @RequestHeader(value = IdempotentCommands.HEADER, required = false) String key) {
+        return commands.run("billing.policy", key, request, Map.of(), HttpStatus.OK,
+                () -> charges.require(Permission.BILLING_POLICY),
+                () -> charges.setPolicy(Boolean.TRUE.equals(request.selfApprovalEnabled()), request.reason(), request.expectedVersion()));
+    }
 }

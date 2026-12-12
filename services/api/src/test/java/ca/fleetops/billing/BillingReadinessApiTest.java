@@ -75,7 +75,7 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
         assertThat(page.getList("items.orderReference")).containsExactly("BILL-POD", "BILL-NOPOD"); // oldest delivery first
         assertThat(page.getList("items.ready")).containsExactly(false, false);
         assertThat(page.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_RECEIVED", "BILLING_CUSTOMER_MISSING",
-                "CUSTOMER_REQUIREMENTS_UNKNOWN", "LINE_HAUL_MISSING", "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
+                "CUSTOMER_REQUIREMENTS_UNKNOWN", "LINE_HAUL_MISSING", "NO_BILLING_HOLDS", "FINANCIAL_INFORMATION_INCOMPLETE");
         assertThat(page.getList("items[0].checks.state")).containsExactly("MET", "MET", "BLOCKER", "UNKNOWN", "BLOCKER", "UNKNOWN", "UNKNOWN");
         assertThat(page.getString("items[0].customerId")).isNull();
         assertThat(page.getInt("items[0].podVersion")).isEqualTo(1);
@@ -102,7 +102,7 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
         JsonPath page = get(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
         assertThat(page.getString("items[0].customerName")).isEqualTo("Prairie Foods Ltd");
         assertThat(page.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "BILLING_PROFILE_INCOMPLETE",
-                "ORDER_TERMS_REVIEW_REQUIRED", "LINE_HAUL_MISSING", "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
+                "ORDER_TERMS_REVIEW_REQUIRED", "LINE_HAUL_MISSING", "NO_BILLING_HOLDS", "FINANCIAL_INFORMATION_INCOMPLETE");
         assertThat(page.getList("items[0].checks[2].details")).containsExactly("addressLine1", "city", "region", "postalCode", "country");
         assertThat(page.getString("items[0].billingCurrency")).isNull();
         assertThat(page.getString("items[0].termsVersion")).isNull();
@@ -113,7 +113,7 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
         JsonPath reviewed = get(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
         assertThat(reviewed.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "BILLING_PROFILE_INCOMPLETE",
                 "PAYMENT_TERMS_MISSING", "BILLING_CURRENCY_MISSING", "REQUIRED_DOCUMENT_NOT_VERIFIABLE", "LINE_HAUL_MISSING",
-                "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
+                "NO_BILLING_HOLDS", "FINANCIAL_INFORMATION_INCOMPLETE");
         assertThat(reviewed.getList("items[0].checks[5].details")).containsExactly("bol");
         assertThat(reviewed.getInt("items[0].termsVersion")).isEqualTo(1);
     }
@@ -136,7 +136,7 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
         JsonPath page = get(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
         assertThat(page.getString("items[0].billingCurrency")).isEqualTo("CAD");
         assertThat(page.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "TERMS_DIFFER_FROM_PROFILE",
-                "LINE_HAUL_MISSING", "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
+                "LINE_HAUL_MISSING", "NO_BILLING_HOLDS", "FINANCIAL_INFORMATION_INCOMPLETE");
         assertThat(page.getString("items[0].checks[2].state")).isEqualTo("INFO");
         assertThat(page.getList("items[0].checks[2].details")).containsExactly("billingCurrency", "paymentTermsDays", "requiredDocuments");
         // Applied on purpose, with a reason: now the order uses the new terms, and the earlier version is kept.
@@ -145,7 +145,7 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
         assertThat(after.getString("items[0].billingCurrency")).isEqualTo("USD");
         assertThat(after.getInt("items[0].termsVersion")).isEqualTo(2);
         assertThat(after.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "REQUIRED_DOCUMENT_NOT_VERIFIABLE",
-                "LINE_HAUL_MISSING", "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
+                "LINE_HAUL_MISSING", "NO_BILLING_HOLDS", "FINANCIAL_INFORMATION_INCOMPLETE");
         assertThat(after.getBoolean("items[0].ready")).isFalse();
     }
 

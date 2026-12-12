@@ -145,6 +145,14 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         EXPECTED.put("PUT /api/v1/billing/policy", new int[] {200, 403, 403, 403, 403, 403, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/orders/{id}/terms",          new int[] {200, 200, 200, 200, 403, 200, 403, 404, 403, 401});
         EXPECTED.put("POST /api/v1/orders/{id}/terms",         new int[] {201, 403, 403, 403, 403, 201, 403, 404, 403, 401});
+        // A4 (#142): problems and billing holds (404 = got past access control, unknown load). Releasing a hold: owner, manager.
+        EXPECTED.put("POST /api/v1/loads/{id}/problems", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
+        EXPECTED.put("PUT /api/v1/loads/{id}/problems/{problemId}", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/loads/{id}/problems/{problemId}/resolve", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/loads/{id}/problems/{problemId}/cancel", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/loads/{id}/problems/{problemId}/release-hold", new int[] {404, 403, 404, 403, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/loads/{id}/problems", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/loads/{id}/problems/{problemId}", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
     }
 
     @Autowired
@@ -282,6 +290,25 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
             case "PUT /api/v1/billing/policy" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
                     .contentType(ContentType.JSON).body(Map.of("selfApprovalEnabled", false, "expectedVersion", policyVersion()))
                     .put("/api/v1/billing/policy").statusCode();
+            case "POST /api/v1/loads/{id}/problems" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 1)).post("/api/v1/loads/" + UUID.randomUUID() + "/problems").statusCode();
+            case "PUT /api/v1/loads/{id}/problems/{problemId}" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 1)).put("/api/v1/loads/" + UUID.randomUUID() + "/problems/" + UUID.randomUUID()).statusCode();
+            case "POST /api/v1/loads/{id}/problems/{problemId}/resolve" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 1)).post("/api/v1/loads/" + UUID.randomUUID() + "/problems/" + UUID.randomUUID() + "/resolve").statusCode();
+            case "POST /api/v1/loads/{id}/problems/{problemId}/cancel" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 1)).post("/api/v1/loads/" + UUID.randomUUID() + "/problems/" + UUID.randomUUID() + "/cancel").statusCode();
+            case "POST /api/v1/loads/{id}/problems/{problemId}/release-hold" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 1)).post("/api/v1/loads/" + UUID.randomUUID() + "/problems/" + UUID.randomUUID() + "/release-hold").statusCode();
+            case "GET /api/v1/loads/{id}/problems" -> request.header(HEADER, inOrganization)
+                    .get("/api/v1/loads/" + UUID.randomUUID() + "/problems").statusCode();
+            case "GET /api/v1/loads/{id}/problems/{problemId}" -> request.header(HEADER, inOrganization)
+                    .get("/api/v1/loads/" + UUID.randomUUID() + "/problems/" + UUID.randomUUID()).statusCode();
             case "POST /api/v1/loads/{id}/charges" -> request.header(HEADER, inOrganization)
                     .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                     .body(Map.of("expectedVersion", 1)).post("/api/v1/loads/" + UUID.randomUUID() + "/charges").statusCode();

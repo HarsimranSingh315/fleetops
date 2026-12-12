@@ -18,25 +18,26 @@ public final class RolePermissions {
     private static final Set<Permission> PEOPLE_MANAGERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.INVITATIONS_MANAGE, Permission.MEMBERS_MANAGE, Permission.ORDERS_CREATE, Permission.LOADS_VIEW,
             Permission.LOADS_ASSIGN, Permission.LOADS_DISPATCH, Permission.BILLING_READ, Permission.CUSTOMERS_VIEW,
-            Permission.CUSTOMERS_MANAGE, Permission.ORDERS_CUSTOMER, Permission.CHARGES_PROPOSE);
+            Permission.CUSTOMERS_MANAGE, Permission.ORDERS_CUSTOMER, Permission.CHARGES_PROPOSE, Permission.PROBLEMS_MANAGE);
     /** Owner: everything owner and admin share, plus amending an order's commercial terms (WF-04 A2.1, founder 12 Dec 2026). */
     private static final Set<Permission> OWNERS = with(PEOPLE_MANAGERS, Permission.ORDERS_TERMS, Permission.CHARGES_APPROVE,
-            Permission.BILLING_POLICY);
+            Permission.BILLING_POLICY, Permission.BILLING_HOLD_RELEASE);
     /** Dispatchers create orders and assign drivers and trucks (WF-01 and WF-02, founder 6 Dec 2026). */
     private static final Set<Permission> DISPATCHERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.ORDERS_CREATE, Permission.LOADS_VIEW, Permission.LOADS_ASSIGN, Permission.LOADS_DISPATCH,
-            Permission.CUSTOMERS_VIEW, Permission.ORDERS_CUSTOMER, Permission.CHARGES_PROPOSE);
+            Permission.CUSTOMERS_VIEW, Permission.ORDERS_CUSTOMER, Permission.CHARGES_PROPOSE, Permission.PROBLEMS_MANAGE);
     /** Manager, support and accounting see the board but don't create (WF-01, founder 6 Dec 2026). */
     private static final Set<Permission> OFFICE_VIEWERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
-            Permission.LOADS_VIEW);
+            Permission.LOADS_VIEW, Permission.PROBLEMS_MANAGE);
     /** Manager: the board, and customers read-only (WF-04 A2, #113). */
     private static final Set<Permission> MANAGERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
-            Permission.LOADS_VIEW, Permission.CUSTOMERS_VIEW);
+            Permission.LOADS_VIEW, Permission.CUSTOMERS_VIEW, Permission.PROBLEMS_MANAGE, Permission.BILLING_HOLD_RELEASE);
 
     /** Accounting sees the board and billing readiness, read-only (WF-04 A1, founder 12 Dec 2026). */
     private static final Set<Permission> ACCOUNTING = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.LOADS_VIEW, Permission.BILLING_READ, Permission.CUSTOMERS_VIEW, Permission.CUSTOMERS_MANAGE,
-            Permission.ORDERS_CUSTOMER, Permission.ORDERS_TERMS, Permission.CHARGES_PROPOSE, Permission.CHARGES_APPROVE);
+            Permission.ORDERS_CUSTOMER, Permission.ORDERS_TERMS, Permission.CHARGES_PROPOSE, Permission.CHARGES_APPROVE,
+            Permission.PROBLEMS_MANAGE);
 
     static final Map<String, Set<Permission>> MATRIX = Map.of(
             "owner", OWNERS,

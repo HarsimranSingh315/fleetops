@@ -6,8 +6,8 @@ import java.util.List;
 /**
  * Whether a delivered load can be billed (FIN-02), as a list of checks with structured codes (WF-04 A1, #103;
  * customer rules A2, #115). Each check is met, a blocker, or unknown, with details where useful (which fields,
- * which document). A load is ready only when every check is met. Charges, problems and the tax setup aren't held
- * yet, so those checks stay unknown and no load is ready yet: a customer profile alone never makes a load ready.
+ * which document). A load is ready only when every check is met. The tax setup isn't held yet (and charges and
+ * problems are unknown when a caller doesn't pass them), so that check stays unknown and no load is ready yet: a customer profile alone never makes a load ready.
  * Since A2.1 (#120) currency, payment terms and required documents come from the order's own commercial terms,
  * not the customer's live profile. Informational checks ({@link State#INFO}) never block.
  */
@@ -50,8 +50,14 @@ public final class Readiness {
         CHARGE_EVIDENCE_MISSING,
         /** Every open charge is approved, in the right currency, with its evidence, and a line haul exists. */
         CHARGES_APPROVED,
-        /** No problem records yet (WF-04 A4, DSP-11). */
+        /** No problem information was given (kept for callers that don't pass problems). */
         PROBLEMS_NOT_TRACKED,
+        /** WF-04 A4 (#142): open problems that hold billing; details list the problem IDs (FIN-02, K-16). */
+        BILLING_HOLD,
+        /** Open problems that don't hold billing; details list the problem IDs. Never blocks. */
+        PROBLEMS_OPEN,
+        /** No open problem holds billing. */
+        NO_BILLING_HOLDS,
         /** The tax setup isn't held yet (FIN-03, A-14). */
         FINANCIAL_INFORMATION_INCOMPLETE
     }
@@ -87,6 +93,10 @@ public final class Readiness {
             List<String> evidenceMissing) {
     }
 
+    /** The load's open problems (A4): those that hold billing, and those that don't. IDs as text for the details. */
+    public record ProblemFacts(List<String> holds, List<String> openWithoutHold) {
+    }
+
     /** Document types FleetOps can check today (others are reported as not verifiable). */
     private static final List<String> VERIFIABLE = List.of("pod");
 
@@ -111,6 +121,14 @@ public final class Readiness {
      * charge check stays unknown, as in A1/A2).
      */
     public static Result of(Integer podVersion, CustomerFacts customer, ChargeFacts charges) {
+        return of(podVersion, customer, charges, null);
+    }
+
+    /**
+     * The checks for one delivered load. {@code problems} is null when the caller has no problem information (then the
+     * problem check stays unknown, as before A4).
+     */
+    public static Result of(Integer podVersion, CustomerFacts customer, ChargeFacts charges, ProblemFacts problems) {
         List<Check> checks = new ArrayList<>();
         checks.add(new Check(Code.DELIVERED, State.MET));
         // A POD is always required (FIN-02, DOC-05), whatever the customer profile says.
@@ -162,7 +180,15 @@ public final class Readiness {
                 checks.add(new Check(Code.CHARGES_APPROVED, State.MET));
             }
         }
-        checks.add(new Check(Code.PROBLEMS_NOT_TRACKED, State.UNKNOWN));
+        if (problems == null) {
+            checks.add(new Check(Code.PROBLEMS_NOT_TRACKED, State.UNKNOWN));
+        } else {
+            checks.add(problems.holds().isEmpty() ? new Check(Code.NO_BILLING_HOLDS, State.MET)
+                    : new Check(Code.BILLING_HOLD, State.BLOCKER, List.copyOf(problems.holds())));
+            if (!problems.openWithoutHold().isEmpty()) {
+                checks.add(new Check(Code.PROBLEMS_OPEN, State.INFO, List.copyOf(problems.openWithoutHold())));
+            }
+        }
         checks.add(new Check(Code.FINANCIAL_INFORMATION_INCOMPLETE, State.UNKNOWN));
         boolean ready = checks.stream().allMatch(c -> c.state() == State.MET || c.state() == State.INFO);
         return new Result(ready, List.copyOf(checks));

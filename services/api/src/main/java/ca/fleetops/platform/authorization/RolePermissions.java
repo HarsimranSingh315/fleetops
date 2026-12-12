@@ -18,13 +18,14 @@ public final class RolePermissions {
     private static final Set<Permission> PEOPLE_MANAGERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.INVITATIONS_MANAGE, Permission.MEMBERS_MANAGE, Permission.ORDERS_CREATE, Permission.LOADS_VIEW,
             Permission.LOADS_ASSIGN, Permission.LOADS_DISPATCH, Permission.BILLING_READ, Permission.CUSTOMERS_VIEW,
-            Permission.CUSTOMERS_MANAGE, Permission.ORDERS_CUSTOMER);
+            Permission.CUSTOMERS_MANAGE, Permission.ORDERS_CUSTOMER, Permission.CHARGES_PROPOSE);
     /** Owner: everything owner and admin share, plus amending an order's commercial terms (WF-04 A2.1, founder 12 Dec 2026). */
-    private static final Set<Permission> OWNERS = with(PEOPLE_MANAGERS, Permission.ORDERS_TERMS);
+    private static final Set<Permission> OWNERS = with(PEOPLE_MANAGERS, Permission.ORDERS_TERMS, Permission.CHARGES_APPROVE,
+            Permission.BILLING_POLICY);
     /** Dispatchers create orders and assign drivers and trucks (WF-01 and WF-02, founder 6 Dec 2026). */
     private static final Set<Permission> DISPATCHERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.ORDERS_CREATE, Permission.LOADS_VIEW, Permission.LOADS_ASSIGN, Permission.LOADS_DISPATCH,
-            Permission.CUSTOMERS_VIEW, Permission.ORDERS_CUSTOMER);
+            Permission.CUSTOMERS_VIEW, Permission.ORDERS_CUSTOMER, Permission.CHARGES_PROPOSE);
     /** Manager, support and accounting see the board but don't create (WF-01, founder 6 Dec 2026). */
     private static final Set<Permission> OFFICE_VIEWERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.LOADS_VIEW);
@@ -35,7 +36,7 @@ public final class RolePermissions {
     /** Accounting sees the board and billing readiness, read-only (WF-04 A1, founder 12 Dec 2026). */
     private static final Set<Permission> ACCOUNTING = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.LOADS_VIEW, Permission.BILLING_READ, Permission.CUSTOMERS_VIEW, Permission.CUSTOMERS_MANAGE,
-            Permission.ORDERS_CUSTOMER, Permission.ORDERS_TERMS);
+            Permission.ORDERS_CUSTOMER, Permission.ORDERS_TERMS, Permission.CHARGES_PROPOSE, Permission.CHARGES_APPROVE);
 
     static final Map<String, Set<Permission>> MATRIX = Map.of(
             "owner", OWNERS,

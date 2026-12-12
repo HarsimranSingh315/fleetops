@@ -124,6 +124,8 @@ CREATE POLICY tenant_isolation ON fleetops.customer_revision
     USING (organization_id = fleetops.current_org_id())
     WITH CHECK (organization_id = fleetops.current_org_id());
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON fleetops.customer_revision FROM fleetops_app;
+CREATE TRIGGER aa_refuse_writes_unless_active BEFORE INSERT OR UPDATE OR DELETE ON fleetops.customer_revision
+    FOR EACH ROW EXECUTE FUNCTION fleetops.refuse_writes_unless_active();
 
 CREATE FUNCTION fleetops.record_customer_revision()
     RETURNS trigger
@@ -133,11 +135,16 @@ CREATE FUNCTION fleetops.record_customer_revision()
     AS $$
 DECLARE
     v_actor uuid := nullif(current_setting('app.user_id', true), '')::uuid;
+    v_context text := current_setting('app.org_id', true);
 BEGIN
+    -- As the table owner, under forced row-level security: write for exactly this row's organization, then put
+    -- the caller's tenant setting back (as refuse_writes_unless_active does).
+    PERFORM set_config('app.org_id', NEW.organization_id::text, true);
     INSERT INTO fleetops.customer_revision (organization_id, customer_id, version, profile, saved_by_membership)
     VALUES (NEW.organization_id, NEW.id, NEW.version,
             to_jsonb(NEW) - 'organization_id' - 'name_key' - 'created_by_membership' - 'created_at',
             NEW.updated_by_membership);
+    PERFORM set_config('app.org_id', coalesce(v_context, ''), true);
     PERFORM fleetops.write_audit_event(NEW.organization_id,
         CASE WHEN v_actor IS NULL THEN 'system' ELSE 'person' END, v_actor,
         CASE WHEN TG_OP = 'INSERT' THEN 'customer.created' ELSE 'customer.updated' END,

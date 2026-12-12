@@ -73,6 +73,13 @@ FleetOps never invents a rate, a tax or a contract term.
 
 When all charges are approved and none of these apply, the charge check is met. The other checks still apply.
 
+**As built (A3b, #135):** rejected, withdrawn and voided charges are never read. The line haul must be approved
+*in the order terms' currency*. Each check lists the affected charge IDs, the roles that can resolve it (read from
+the permission matrix) and the next actions, plus those the caller may take now. Totals are per currency for each
+load and for the page. "Needs evidence" means lumper and other (§3); which types need evidence is pending carrier
+validation, and receipts can't be uploaded yet (documents hold PODs only), so a lumper charge stays blocked until
+receipt documents exist. Problems and tax stay unknown, so no load is ready yet.
+
 ### 5. Concurrency and idempotency
 
 - Every command is idempotent (CR-14) and carries the charge's `version` (`stale-version` otherwise).
@@ -168,6 +175,12 @@ When all charges are approved and none of these apply, the charge check is met. 
   carries `self_approved` and the reason for good; the audit code is `self_approved`.
 - The approver roles are written once in SQL (`charge_approver_roles()`) and once in `RolePermissions`; a test fails
   if they differ.
+- Serialization (V202612121700, Codex review): every approver-role or membership-status change first creates the
+  policy row if it is missing and locks it, as activation and self-approval do. So the two orders of a race both end
+  safely, also when the policy was off or absent: a change after activation suspends it; an activation after a
+  change counts two approvers and is refused.
+- Withdrawing (the proposer, no reason, not revisable) and rejecting (an approver, a reason code, revisable) stay
+  separate actions and statuses.
 
 ## Not decided here
 

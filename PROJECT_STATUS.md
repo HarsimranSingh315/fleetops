@@ -7,7 +7,7 @@ work, pending founder decisions, child issues, PRs, CI evidence and the next tas
 
 **Last updated:** 2026-12-12 by Claude (cloud workspace)
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
-WF-04 (prepare an invoice) in progress, in slices (#94): A1 and A2 merged; charge and commercial-terms designs in review. Platform foundation (B1–B5) items still open are listed below.
+WF-04 (prepare an invoice) in progress, in slices (#94): A1, A2, A2.1 and A3a merged; A3b, supporting documents, A3b.1 and A4 in review. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -122,20 +122,29 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
 4. **Operations → billing (tracker #94).** On main: A1 readiness (#106), A2 customers and readiness (#114), A2.1
-   order commercial terms (#127), ADRs 0021–0024. **A3a charge lines are reviewed but not on main yet:** #128, #129,
-   #131 and #132 were merged into stacked branches. #133 brings them to main.
-   Open, in merge order:
-   - #133: A3a integration into main (no new code).
-   - #134: policy/membership serialization fix and withdraw-vs-reject test (Codex review), stacked on #133.
-   - #136: WF-04 A3b readiness from charges (#135), stacked on #134. `LINE_HAUL_MISSING`, `CHARGES_PENDING`,
-     `CURRENCY_MISMATCH`, `CHARGE_EVIDENCE_MISSING`; affected charge IDs, responsible roles and permitted actions
-     per blocker; totals per currency. Problems and tax stay unknown, so no load is ready yet.
+   order commercial terms (#127), A3a charge lines (#133), ADRs 0021–0024.
+   Open, in merge order (each is stacked on the one before; after each merge, retarget the next PR to `main`):
+   - #137: integration of #134 (policy/membership serialization fix) and #136 (A3b readiness from charges) into main.
+     CI passed, 760 tests.
+   - #139: supporting documents (#138): `bol`, `rate_confirmation`, `lumper_receipt`, `scale_ticket`,
+     `other_receipt` through the same upload, scan, storage and audit pipeline. POD unchanged; HEIC still refused.
+     CI passed, 761 tests.
+   - #141: A3b.1 readiness correctness (#140, Codex review): evidence must be a stored document of the same load of a
+     fitting type (a POD never counts as a lumper receipt), checked on save and in readiness; per-charge permitted
+     actions from one rule class shared with the commands. CI passed, 765 tests.
+   - #143: A4 problems, disputes and billing holds (#142, ADR-0025 proposed): explicit billing impact, responsible
+     person, evidence, history, hold release with a reason; readiness `BILLING_HOLD` / `PROBLEMS_OPEN` /
+     `NO_BILLING_HOLDS`. Tax stays unknown, so no load is ready yet. CI: see the PR.
    **Repository is temporarily public** (founder, 12 Dec 2026) so CI can run; Actions minutes on the private plan ran
    out. Return to private once a CI arrangement is decided.
-   **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms and
-   which charges need evidence (#117, #121, #135). **UX:** prototypes v1–v4 on #104 (synthetic, not production);
-   UX-01 carrier sessions still come before any production workspace.
-   **Next task:** revenue recovery workspace prototype (P1), then A4 problems and disputes.
+   **Founder decisions open:** who may upload receipts (now `loads.dispatch`; accounting can't); who may release a
+   billing hold (now owner and manager) and whether the opener may; problem types and priorities (ADR-0025).
+   **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms,
+   which charges need which documents (#117, #121, #135, #140), problem types (#142). **UX:** prototypes v1–v5 on
+   #104 (synthetic, not production); UX-01 carrier sessions still come before any production workspace.
+   **Next task:** required customer documents in readiness: `REQUIRED_DOCUMENT_NOT_VERIFIABLE` can now be checked
+   against stored documents for bol, rate confirmation, lumper receipt and scale ticket (FIN-02, DOC-05). Then A5
+   invoice preparation (FIN-03/05/06) once A-14 (tax) is confirmed.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

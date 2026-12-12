@@ -38,6 +38,8 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `charges.approve` | ✓ | | | | | ✓ | |
 | `billing.policy` | ✓ | | | | | | |
 | `orders.terms` | ✓ | | | | | ✓ | |
+| `problems.manage` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `billing.hold_release` | ✓ | | ✓ | | | | |
 
 **`billing.read`** (WF-04 A1, #103; founder decision, 12 Dec 2026). Owner, admin and accounting see the
 read-only "ready to bill" queue. Approving charges, issuing invoices and overriding readiness will be separate
@@ -95,7 +97,7 @@ download it. A separate document permission can come later if a carrier wants ot
 | `GET /api/v1/resources/availability` | `loads.view` |
 | `POST /api/v1/loads/{id}/dispatch` | `loads.dispatch` (idempotent; another organization's load: 404) |
 | `POST /api/v1/loads/{id}/stops/{stopId}/events` | `loads.dispatch` (idempotent; another organization's load: 404) |
-| `POST /api/v1/loads/{id}/documents` | `loads.dispatch` (idempotent; a delivered load only; virus-scanned before it is stored; another organization's load: 404) |
+| `POST /api/v1/loads/{id}/documents` | `loads.dispatch` (idempotent; a delivered load only; documentType pod, bol, rate_confirmation, lumper_receipt, scale_ticket or other_receipt (#138); virus-scanned before it is stored; another organization's load: 404) |
 | `GET /api/v1/loads/{id}/documents` | `loads.view` (another organization's load: 404) |
 | `GET /api/v1/loads/{id}/documents/{documentId}/content` | `loads.view` (always a download; another organization's document: 404) |
 | `GET /api/v1/documents/pods` | `loads.view` |
@@ -123,6 +125,13 @@ and is suspended automatically (until turned on again) when an approver role or 
 is flagged on the charge and audited.
 | `GET /api/v1/orders/{id}/terms` | `customers.view` (versions and differences from the current profile) |
 | `POST /api/v1/orders/{id}/terms` | `orders.terms` (idempotent; reason and current version required) |
+| `POST /api/v1/loads/{id}/problems` | `problems.manage` (idempotent; explicit billing impact; responsible person of this organization; evidence of this load) |
+| `GET /api/v1/loads/{id}/problems` | `loads.view` (another organization's load: 404) |
+| `GET /api/v1/loads/{id}/problems/{problemId}` | `loads.view` (with its history) |
+| `PUT /api/v1/loads/{id}/problems/{problemId}` | `problems.manage` (idempotent; open problems only; a hold is released only through `release-hold`) |
+| `POST /api/v1/loads/{id}/problems/{problemId}/resolve` | `problems.manage` (idempotent; resolution required) |
+| `POST /api/v1/loads/{id}/problems/{problemId}/cancel` | `problems.manage` (idempotent; reason required) |
+| `POST /api/v1/loads/{id}/problems/{problemId}/release-hold` | `billing.hold_release` (idempotent; reason required; the problem stays open) |
 
 Expected answers per endpoint and caller (including other organizations, people without an account and
 anonymous callers) are written out by hand in `PermissionMatrixTest`, independently of this table and of

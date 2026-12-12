@@ -24,6 +24,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import ca.fleetops.billing.application.BillingReadiness;
+import ca.fleetops.documents.application.DocumentService;
 import ca.fleetops.testsupport.PostgresIntegrationTest;
 import ca.fleetops.testsupport.TestIssuer;
 import io.restassured.RestAssured;
@@ -55,6 +57,7 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
     private UUID orgA;
     private UUID orgB;
     private UUID membershipA;
+    private UUID membershipB;
     private String accountingA;
     private String accounting2A;
     private String adminA;
@@ -75,7 +78,7 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         member(orgA, person(accounting2A), "accounting");
         member(orgA, person(adminA), "admin");
         member(orgA, person(dispatcherA), "dispatcher");
-        member(orgB, person(accountingB), "accounting");
+        membershipB = member(orgB, person(accountingB), "accounting");
     }
 
     @Test
@@ -87,7 +90,8 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(lineHaul.get("state")).isEqualTo("BLOCKER");
         assertThat(lineHaul.get("responsibleRoles")).isEqualTo(List.of("accounting", "admin", "dispatcher", "owner"));
         assertThat(lineHaul.get("nextActions")).isEqualTo(List.of("propose_charge", "approve_charge"));
-        assertThat(lineHaul.get("permittedActions")).isEqualTo(List.of("propose_charge", "approve_charge"));
+        // Nothing to approve yet: approving is offered only for a charge this person may approve (A3b.1).
+        assertThat(lineHaul.get("permittedActions")).isEqualTo(List.of("propose_charge"));
         assertThat(check(item(adminA, orgA, load), "LINE_HAUL_MISSING").get("permittedActions")).isEqualTo(List.of("propose_charge"));
 
         String id = propose(dispatcherA, orgA, load, line("line_haul", "2800.00", "CAD", null)).then().statusCode(201).extract().path("id");
@@ -96,8 +100,11 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         Map<String, Object> waiting = check(pending, "CHARGES_PENDING");
         assertThat(waiting.get("chargeIds")).isEqualTo(List.of(id));
         assertThat(waiting.get("responsibleRoles")).isEqualTo(List.of("accounting", "admin", "dispatcher", "owner"));
-        assertThat(waiting.get("permittedActions")).isEqualTo(List.of("approve_charge", "reject_charge", "withdraw_charge"));
-        assertThat(check(item(adminA, orgA, load), "CHARGES_PENDING").get("permittedActions")).isEqualTo(List.of("withdraw_charge"));
+        // Accounting may approve or reject the dispatcher's charge, but not withdraw it: only its proposer can.
+        assertThat(waiting.get("permittedActions")).isEqualTo(List.of("approve_charge", "reject_charge"));
+        assertThat(check(pending, "LINE_HAUL_MISSING").get("permittedActions")).isEqualTo(List.of("propose_charge", "approve_charge"));
+        assertThat(check(pending, "LINE_HAUL_MISSING").get("chargeIds")).isEqualTo(List.of(id));
+        assertThat(check(item(adminA, orgA, load), "CHARGES_PENDING").get("permittedActions")).isEqualTo(List.of());
         assertThat(pending.getList("amounts.pending")).containsExactly("2800.00");
 
         decide(accountingA, orgA, load, id, "approve", Map.of("expectedVersion", 1)).then().statusCode(200);
@@ -153,8 +160,14 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(moved.getString("billingCurrency")).isEqualTo("USD");
         assertThat(codes(moved)).contains("CURRENCY_MISMATCH", "LINE_HAUL_MISSING");
         assertThat(check(moved, "CURRENCY_MISMATCH").get("chargeIds")).isEqualTo(List.of(haul));
-        assertThat(check(moved, "CURRENCY_MISMATCH").get("permittedActions"))
-                .isEqualTo(List.of("withdraw_charge", "reject_charge", "void_charge", "propose_charge"));
+        // An approved charge can only be voided (withdraw and reject need a proposed charge).
+        assertThat(check(moved, "CURRENCY_MISMATCH").get("permittedActions")).isEqualTo(List.of("void_charge", "propose_charge"));
+        assertThat(charges(moved, "CURRENCY_MISMATCH")).singleElement().satisfies(c -> {
+            assertThat(c.get("chargeId")).isEqualTo(haul);
+            assertThat(c.get("status")).isEqualTo("approved");
+            assertThat(c.get("version")).isEqualTo(2);
+            assertThat(c.get("permittedActions")).isEqualTo(List.of("void_charge"));
+        });
     }
 
     @Test
@@ -168,6 +181,154 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         UUID other = deliveredLoadWithTerms(orgA, "CAD", "RDY-6");
         propose(dispatcherA, orgA, other, line("toll", "9.00", "CAD", "T-1")).then().statusCode(201);
         assertThat(codes(item(accountingA, orgA, other))).doesNotContain("CHARGE_EVIDENCE_MISSING");
+    }
+
+    @Test
+    void FIN02_evidenceMustBeAStoredReceiptOfTheSameLoadAndAPodNeverCounts() throws SQLException {
+        UUID load = deliveredLoadWithTerms(orgA, "CAD", "EVD-1");
+        UUID elsewhere = deliveredLoadWithTerms(orgA, "CAD", "EVD-2");
+        UUID theirs = deliveredLoadWithTermsIn(orgB, accountingB, "CAD", "EVD-B");
+        UUID pod = storedDocument(orgA, load, "pod", membershipA);
+        UUID bol = storedDocument(orgA, load, "bol", membershipA);
+        UUID receipt = storedDocument(orgA, load, "lumper_receipt", membershipA);
+        UUID otherLoadsReceipt = storedDocument(orgA, elsewhere, "lumper_receipt", membershipA);
+        UUID otherCompanysReceipt = storedDocument(orgB, theirs, "lumper_receipt", membershipB);
+
+        // A POD is never a lumper receipt, and a bill of lading is not a receipt for an "other" charge.
+        assertThat(propose(dispatcherA, orgA, load, withDocument(line("lumper", "120.00", "CAD", "L-1"), pod)).then()
+                .statusCode(400).extract().<String>path("code")).isEqualTo("evidence-wrong-type");
+        Map<String, Object> other = withDocument(line("other", "40.00", "CAD", null), bol);
+        other.put("description", "Pallet exchange");
+        assertThat(propose(dispatcherA, orgA, load, other).then().statusCode(400).extract().<String>path("code"))
+                .isEqualTo("evidence-wrong-type");
+        // Another load's receipt, or another company's, is not found.
+        propose(dispatcherA, orgA, load, withDocument(line("lumper", "120.00", "CAD", "L-2"), otherLoadsReceipt)).then().statusCode(404);
+        propose(dispatcherA, orgA, load, withDocument(line("lumper", "120.00", "CAD", "L-3"), otherCompanysReceipt)).then().statusCode(404);
+        propose(dispatcherA, orgA, load, withDocument(line("lumper", "120.00", "CAD", "L-4"), UUID.randomUUID())).then().statusCode(404);
+        assertThat(texts("SELECT id::text FROM fleetops.charge WHERE load_id = ?::uuid", load.toString())).isEmpty();
+
+        // The lumper receipt of this load counts: no evidence blocker.
+        String lumper = propose(dispatcherA, orgA, load, withDocument(line("lumper", "120.00", "CAD", "L-5"), receipt)).then()
+                .statusCode(201).extract().path("id");
+        JsonPath item = item(accountingA, orgA, load);
+        assertThat(codes(item)).doesNotContain("CHARGE_EVIDENCE_MISSING");
+        assertThat(check(item, "CHARGES_PENDING").get("chargeIds")).isEqualTo(List.of(lumper));
+        // A non-evidence type may point to any document of the load (here the POD): it is not a blocker.
+        propose(dispatcherA, orgA, load, withDocument(line("detention", "75.00", "CAD", "D-1"), pod)).then().statusCode(201);
+        assertThat(codes(item(accountingA, orgA, load))).doesNotContain("CHARGE_EVIDENCE_MISSING");
+    }
+
+    @Test
+    void FIN02_readinessChecksTheDocumentTypeNotJustThatAnIdIsThere() {
+        UUID load = UUID.randomUUID();
+        UUID pod = UUID.randomUUID();
+        UUID receipt = UUID.randomUUID();
+        List<DocumentService.Stored> stored = List.of(new DocumentService.Stored(pod, load, "pod", 1),
+                new DocumentService.Stored(receipt, load, "lumper_receipt", 1));
+        // An older charge saved with a POD as its evidence still shows the blocker.
+        assertThat(BillingReadiness.evidenceVerified("lumper", pod, stored)).isFalse();
+        assertThat(BillingReadiness.evidenceVerified("lumper", null, stored)).isFalse();
+        assertThat(BillingReadiness.evidenceVerified("lumper", UUID.randomUUID(), stored)).isFalse();
+        assertThat(BillingReadiness.evidenceVerified("lumper", receipt, stored)).isTrue();
+        assertThat(BillingReadiness.evidenceVerified("other", receipt, stored)).isFalse();
+    }
+
+    @Test
+    void FIN04_permittedActionsArePerChargeAndMatchWhatTheCommandsAccept() throws SQLException {
+        UUID load = deliveredLoadWithTerms(orgA, "CAD", "ACT-1");
+        String id = propose(accountingA, orgA, load, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201).extract().path("id");
+
+        // The proposer may withdraw or reject it but not approve it (the sole-approver exception is off and there are two approvers).
+        Map<String, Object> mine = charges(item(accountingA, orgA, load), "CHARGES_PENDING").getFirst();
+        assertThat(mine.get("chargeId")).isEqualTo(id);
+        assertThat(mine.get("version")).isEqualTo(1);
+        assertThat(mine.get("permittedActions")).isEqualTo(List.of("reject_charge", "withdraw_charge"));
+        assertThat(decide(accountingA, orgA, load, id, "approve", Map.of("expectedVersion", 1)).then().statusCode(409)
+                .extract().<String>path("code")).isEqualTo("independent-approval-required");
+        assertThat(decide(accountingA, orgA, load, id, "approve", Map.of("expectedVersion", 1, "selfApprovalReason", "Me")).then()
+                .statusCode(409).extract().<String>path("code")).isEqualTo("self-approval-not-allowed");
+
+        // Another approver may approve or reject it, but not withdraw someone else's charge.
+        Map<String, Object> theirs = charges(item(accounting2A, orgA, load), "CHARGES_PENDING").getFirst();
+        assertThat(theirs.get("permittedActions")).isEqualTo(List.of("approve_charge", "reject_charge"));
+        assertThat(theirs.get("selfApproval")).isEqualTo(false);
+        decide(accounting2A, orgA, load, id, "withdraw", Map.of("expectedVersion", 1)).then().statusCode(403);
+
+        // The proposer edits it: version 2. An approval sent with version 1 is stale; readiness shows version 2.
+        Map<String, Object> edited = line("line_haul", "2650.00", "CAD", null);
+        edited.put("expectedVersion", 1);
+        given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON).body(edited)
+                .put("/api/v1/loads/" + load + "/charges/" + id).then().statusCode(200);
+        assertThat(decide(accounting2A, orgA, load, id, "approve", Map.of("expectedVersion", 1)).then().statusCode(409)
+                .extract().<String>path("code")).isEqualTo("stale-version");
+        assertThat(charges(item(accounting2A, orgA, load), "CHARGES_PENDING").getFirst().get("version")).isEqualTo(2);
+        decide(accounting2A, orgA, load, id, "approve", Map.of("expectedVersion", 2)).then().statusCode(200);
+
+        // Approved: it can't be approved, rejected or withdrawn again.
+        for (String action : List.of("approve", "reject", "withdraw")) {
+            Map<String, Object> body = new HashMap<>(Map.of("expectedVersion", 3));
+            if (action.equals("reject")) {
+                body.put("reason", "wrong_amount");
+            }
+            assertThat(decide(action.equals("withdraw") ? accountingA : accounting2A, orgA, load, id, action, body).then()
+                    .statusCode(409).extract().<String>path("code")).as(action).isEqualTo("invalid-transition");
+        }
+    }
+
+    @Test
+    void FIN04_aSoleApproverIsOfferedSelfApprovalOnlyWhileTheExceptionIsOn() throws SQLException {
+        UUID small = organization();
+        String owner = "auth0|rdy-sole-" + shortId();
+        member(small, person(owner), "owner");
+        UUID load = deliveredLoadWithTermsIn(small, owner, "CAD", "SOLE-1");
+        String id = propose(owner, small, load, line("line_haul", "2100.00", "CAD", null)).then().statusCode(201).extract().path("id");
+        assertThat(charges(item(owner, small, load), "CHARGES_PENDING").getFirst().get("permittedActions"))
+                .isEqualTo(List.of("reject_charge", "withdraw_charge"));
+
+        given().auth().oauth2(ISSUER.accessToken(owner)).header(HEADER, small.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("selfApprovalEnabled", true, "reason", "I run dispatch and accounting alone", "expectedVersion", 0))
+                .put("/api/v1/billing/policy").then().statusCode(200);
+        Map<String, Object> now = charges(item(owner, small, load), "CHARGES_PENDING").getFirst();
+        assertThat(now.get("permittedActions")).isEqualTo(List.of("approve_charge", "reject_charge", "withdraw_charge"));
+        assertThat(now.get("selfApproval")).isEqualTo(true);
+        decide(owner, small, load, id, "approve", Map.of("expectedVersion", 1, "selfApprovalReason", "Checked the rate confirmation"))
+                .then().statusCode(200);
+    }
+
+    @Test
+    void FIN02_anOpenProblemThatHoldsBillingBlocksAndSaysWhoIsResponsible() throws SQLException {
+        UUID load = deliveredLoadWithTerms(orgA, "CAD", "HOLD-1");
+        assertThat(check(item(accountingA, orgA, load), "NO_BILLING_HOLDS").get("state")).isEqualTo("MET");
+        String hold = problem(accountingA, orgA, load, "rate_dispute", "hold").then().statusCode(201).extract().path("problemId");
+        String info = problem(accountingA, orgA, load, "delay", "none").then().statusCode(201).extract().path("problemId");
+
+        JsonPath item = item(accountingA, orgA, load);
+        assertThat(codes(item)).contains("BILLING_HOLD", "PROBLEMS_OPEN").doesNotContain("NO_BILLING_HOLDS", "PROBLEMS_NOT_TRACKED");
+        Map<String, Object> blocked = check(item, "BILLING_HOLD");
+        assertThat(blocked.get("state")).isEqualTo("BLOCKER");
+        assertThat(blocked.get("details")).isEqualTo(List.of(hold));
+        assertThat(blocked.get("nextActions")).isEqualTo(List.of("resolve_problem", "cancel_problem", "release_hold"));
+        // Accounting may resolve or cancel; releasing the hold is for an owner or a manager (FIN-02 override).
+        assertThat(blocked.get("permittedActions")).isEqualTo(List.of("resolve_problem", "cancel_problem"));
+        assertThat(blocked.get("responsibleRoles")).isEqualTo(List.of("accounting", "admin", "dispatcher", "manager", "owner", "support"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> named = (List<Map<String, Object>>) blocked.get("problems");
+        assertThat(named).singleElement().satisfies(p -> {
+            assertThat(p.get("problemId")).isEqualTo(hold);
+            assertThat(p.get("type")).isEqualTo("rate_dispute");
+            assertThat(p.get("responsibleMembershipId")).isEqualTo(membershipA.toString());
+        });
+        assertThat(check(item, "PROBLEMS_OPEN").get("state")).isEqualTo("INFO");
+        assertThat(check(item, "PROBLEMS_OPEN").get("details")).isEqualTo(List.of(info));
+
+        given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("expectedVersion", 1, "text", "Customer paid the confirmed rate"))
+                .post("/api/v1/loads/" + load + "/problems/" + hold + "/resolve").then().statusCode(200);
+        JsonPath after = item(accountingA, orgA, load);
+        assertThat(codes(after)).contains("NO_BILLING_HOLDS", "PROBLEMS_OPEN").doesNotContain("BILLING_HOLD");
     }
 
     @Test
@@ -241,6 +402,40 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         List<Map<String, Object>> checks = item.getList("checks");
         return checks.stream().filter(c -> code.equals(c.get("code"))).findFirst()
                 .orElseThrow(() -> new AssertionError("no " + code + " in " + codes(item)));
+    }
+
+    private Response problem(String subject, UUID org, UUID load, String type, String impact) {
+        return given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, org.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("type", type, "priority", "critical", "billingImpact", impact,
+                        "responsibleMembershipId", membershipA.toString(), "summary", "Synthetic " + type))
+                .post("/api/v1/loads/" + load + "/problems");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> charges(JsonPath item, String code) {
+        return (List<Map<String, Object>>) check(item, code).get("charges");
+    }
+
+    private static Map<String, Object> withDocument(Map<String, Object> line, UUID document) {
+        Map<String, Object> evidence = new HashMap<>();
+        Object reference = line.get("evidence") instanceof Map<?, ?> m ? m.get("reference") : null;
+        if (reference != null) {
+            evidence.put("reference", reference);
+        }
+        evidence.put("documentId", document.toString());
+        line.put("evidence", evidence);
+        return line;
+    }
+
+    /** A synthetic stored document (as the documents module stores a file that passed the virus scan). */
+    private static UUID storedDocument(UUID org, UUID load, String type, UUID uploader) throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.document (id, organization_id, load_id, document_type, version, content_type, size_bytes, sha256, "
+                + "file_name, storage_key, uploaded_by_membership) VALUES (?, ?, ?, ?, (SELECT coalesce(max(version), 0) + 1 FROM "
+                + "fleetops.document WHERE load_id = ? AND document_type = ?), 'application/pdf', 10, ?, 'synthetic.pdf', ?, ?)",
+                id, org, load, type, load, type, "0".repeat(64), org + "/" + load + "/" + id, uploader);
+        return id;
     }
 
     private static Map<String, Object> line(String type, String amount, String currency, String reference) {

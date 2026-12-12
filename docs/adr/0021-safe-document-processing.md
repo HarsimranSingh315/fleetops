@@ -1,7 +1,12 @@
 # ADR-0021: Safe document processing in an isolated worker
 
-- **Status:** **Proposed**, for founder approval. Written 12 Dec 2026 (founder decision on #102: write the
-  proposal; the dependency and the worker are reviewed and approved separately).
+- **Status:** **Accepted in direction**, founder, 12 Dec 2026, after review: Apache PDFBox, an isolated
+  worker, HEIC via libheif, rendered processed copies, metadata removed by default, originals unchanged,
+  30 pages, 20 MB. **Not implemented.** Before the implementation PR:
+  - verify libheif's licence and how it is packaged (section 5);
+  - close the remaining risks in section 9.
+
+  The implementation is its own PR (#102).
 - **Deciders:** Founder (approver); Claude (author)
 - **Requirements:** DOC-03, DOC-01, DOC-04, FIN-08 (needs processed files), SEC-08. Builds on
   [ADR-0020](0020-proof-of-delivery-storage-and-scanning.md); refines [ADR-012](README.md) (separate worker).
@@ -19,7 +24,7 @@ DOC-03 asks for more:
 Slice B also deferred two things: **HEIC** photos (iPhone default) and the **30-page limit** for PDFs. The
 factoring packet (FIN-08) needs processed files.
 
-## Decision (proposed)
+## Decision
 
 ### 1. A separate worker process, jobs in PostgreSQL
 
@@ -60,14 +65,45 @@ factoring packet (FIN-08) needs processed files.
 ### 3. Originals and processed versions (provenance)
 
 - **The original is never changed.** It stays scanned, stored and downloadable as an attachment.
-- **A processed file is a new derivative record:**
+- **A processed file is a new derivative record**, and more kinds can be added later without changing originals:
   - `document_derivative` table: original document, kind (`processed`), processor name and version, SHA-256,
     size, page count, job, time;
   - stored under its own ID-only key next to the original.
+- **Derivative kinds:** `processed` now. Later, for search, rate-confirmation extraction and invoice
+  checks: `searchable_text` (text taken from a born-digital original before rendering), `ocr_text` and
+  `ocr_pdf`. Each needs its own approval (AI and OCR phases). Every derivative records:
+  - the original's ID and SHA-256;
+  - its own SHA-256 and size;
+  - the processor name and version;
+  - the settings used (dpi, quality, limits);
+  - the job and the time.
+
+  So any derivative can be traced back to the exact original it came from.
+- **Digital signatures:** rendering removes a PDF's digital signature. The worker checks whether the
+  original has signature fields (PDFBox signature dictionaries) and records `has_digital_signature`. Such a
+  document is shown as "digitally signed original". The processed copy is labelled as an unsigned rendering,
+  and the signature evidence stays in the untouched original. Signature *validity* isn't checked here; that
+  needs its own decision (trust lists, revocation).
 - **Packets and previews use only processed files.** A document whose processing failed is marked **"needs
   attention"**: it can still be downloaded, but it can't go into a factoring packet.
 
-### 4. Limits and failure codes
+### 4. Processing states
+
+Each document has an explicit processing state:
+- `pending`: the job is queued;
+- `processing`: a child process has claimed it;
+- `processed`: a derivative is stored;
+- `failed`, with a failure code: quarantined for downstream use. The original is still downloadable, but the
+  document can't go into a packet or an invoice;
+- `not_applicable`: a type that isn't processed.
+
+States only move forward. A retry goes back to `pending`, but only from a retryable failure, and every change
+is audited.
+
+**Existing documents:** PODs uploaded before the worker exists get `pending` jobs from an additive migration.
+Until each is processed, it behaves as today (downloadable, not packet-ready). Nothing is deleted or rewritten.
+
+### 5. Limits and failure codes
 
 | Limit | Value | Failure code shown to the user |
 | --- | --- | --- |
@@ -78,12 +114,14 @@ factoring packet (FIN-08) needs processed files.
 | Unreadable or malformed file | refused | `file-unreadable` |
 | Time per job | 60 s | `processing-timeout` |
 | Memory per job | 512 MB | `processing-out-of-memory` |
+| CPU per job | 1 core; the child is stopped at the time limit | `processing-timeout` |
+| Output size | processed file at most 25 MB; at most 30 rendered pages | `output-too-large` |
 
 - **Retries:** failures caused by the file itself (all except timeout and out-of-memory) are **not retried**.
   Timeouts, out-of-memory and a lost worker are retried up to 3 times, then marked failed.
 - **Audit (IDs only):** every outcome is audited as `document.processed` or `document.processing_failed`.
 
-### 5. Licensing
+### 6. Licensing
 
 - **Apache PDFBox** (with FontBox) is Apache-2.0, the same licence family as the rest of the stack.
 - **Optional image codecs are left out:** PDFBox needs extra plugins for JBIG2 and JPEG 2000 images inside
@@ -92,13 +130,38 @@ factoring packet (FIN-08) needs processed files.
   with a licence check.
 - **libheif** is LGPL-3.0. It is used as a separate command-line program, not linked into FleetOps code. It
   is installed in the worker image only.
+  - **To verify before implementation** (founder condition): the exact package and version; its codec
+    dependencies (HEVC decoding usually comes from libde265, LGPL-3.0); patent notes for HEVC decoding in
+    Canada and the US; and that running it as a separate program keeps FleetOps' own licence unaffected.
+  - If any of these fails, HEIC stays refused with a clear message: "Take the photo as JPEG, or export it as
+    JPEG".
 
-### 6. Performance and cost
+### 7. Performance and cost
 
 - **Target:** a 10-page scanned PDF processed in under 10 seconds (p95) on 1 vCPU. A photo in under 2
   seconds. To be measured, not assumed.
 - **Cost:** no paid service. Locally, one more process. At hosting, the worker needs about 1 vCPU and 1–1.5 GB
   of memory: 2 jobs × 512 MB plus overhead. The hosting comparison is updated when hosting is chosen.
+
+### 8. Tenant isolation
+
+The worker uses the API's database role, never an owner or operator role. For each job it sets the job's
+organization for its own transaction. It reads only that organization's document row and storage key. It
+writes derivatives with composite tenant keys under forced row-level security. A job can't name another
+organization's file: the storage key is checked to start with the job's organization ID.
+
+### 9. Remaining technical risks (to close before or in the implementation PR)
+
+| Risk | How it is handled or checked |
+| --- | --- |
+| PDFBox parser bugs on hostile files | Process per job with memory and time caps; fuzz tests; pin and update PDFBox for security fixes |
+| Decompression bombs (tiny file, huge image) | Pixel limit checked from headers before full decoding; output cap |
+| Child process escaping limits | Container cgroup limits at hosting; locally, JVM caps plus a watchdog that kills at the time limit |
+| Disk filling with temp files | Per-job temp directory deleted in `finally`; a startup sweep removes leftovers |
+| libheif licence or patent concerns | Section 6 checks; HEIC refused if not cleared |
+| Rendered copies too large for factors | Measured on synthetic samples; dpi and quality are settings (A-11) |
+| Lost signature evidence | Original kept unchanged; `has_digital_signature` recorded; copy labelled |
+| Backlog of existing documents | Jobs queued gradually; the API is unaffected |
 
 ## Testing (when implemented)
 
@@ -111,6 +174,9 @@ factoring packet (FIN-08) needs processed files.
 - Timeout and out-of-memory are forced with a test hook.
 - Two workers on one job queue never process the same job twice.
 - Tenant isolation: the worker sets the job's organization for every database call; no cross-tenant reads.
+- Every state transition, including the retry rules and the "quarantined from packets" behaviour.
+- Existing documents get jobs and process in order.
+- A signed synthetic PDF is detected and labelled; its original stays byte-for-byte identical.
 
 ## Not decided here
 

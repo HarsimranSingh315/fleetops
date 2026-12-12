@@ -104,6 +104,8 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/api/v1/loads/*/documents").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/loads/*/documents", "/api/v1/loads/*/documents/*/content",
                         "/api/v1/documents/pods").authenticated()
+                // WF-04 A1 (#103): the read-only billing readiness queue.
+                .requestMatchers(HttpMethod.GET, "/api/v1/billing/readiness").authenticated()
                 .anyRequest().denyAll())
             .oauth2ResourceServer(resource -> resource
                 .jwt(jwt -> jwt.decoder(jwtDecoder))

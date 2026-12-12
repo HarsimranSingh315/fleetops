@@ -121,13 +121,21 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
-4. **#95 (from tracking issue #94), merged (PR #96, 12 Dec 2026):** a stop-event time outside the assignment window is saved with
-   a warning; the event form is filled in with the current time; after delivery the board says "Booking held"
-   until the window ends instead of "Dispatched" (CR-30 part 1). **Open decision (CR-30 part 2, founder and
-   partner):** free the driver and truck at the final departure, or when the dispatcher releases them. A ready
-   implementation of the first option is on branch `wip/95-release-at-delivery` (not merged). Not yet: audited
-   correction of a wrong event. Next after #95 (founder, 12 Dec 2026): WF-04, prepare an invoice, in the
-   reviewed slices listed on #94.
+4. **Operations → billing (tracker #94).** Merged: #95 (PR #96, event-time warnings, "Booking held"), #98 (PR
+   #99, duplicate stop events give one outcome), tracker pointer (PR #97). **In review:**
+   - PR #106: WF-04 A1 read-only billing readiness API (#103), with `billing.read` for owner, admin and
+     accounting. No load is shown as ready while customer requirements, charges, problems or financial details
+     are unknown.
+   - PR #109: stale-tab browser test (#108).
+   - PR #107: ADR-0021 safe document processing (#102), proposed.
+   - PR #110: ADR-0022 and CR-31 event corrections (#101), proposed.
+
+   **Founder decisions 12 Dec 2026** are recorded on #100 to #104. **Pending carrier validation:** release
+   rule (#100, dispatcher-controlled preferred; `wip/95-release-at-delivery` not to be merged) and correction
+   rules (#101). **UX:** unified prototype (Action required, board, timeline, billing readiness) and a
+   five-task test plan per workspace on #104; carrier sessions are the next step before any production
+   workspace. Next build step: WF-04 A2 (customer billing profiles) after the founder answers the customer
+   questions on #103.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

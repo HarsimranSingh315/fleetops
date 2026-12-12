@@ -86,6 +86,7 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("GET /api/v1/loads/{id}/documents", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/loads/{id}/documents/{documentId}/content", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/documents/pods", Scope.ORGANIZATION);
+        CATALOGUE.put("GET /api/v1/billing/readiness", Scope.ORGANIZATION);
     }
 
     @Autowired
@@ -178,6 +179,7 @@ class CrossTenantTest extends PostgresIntegrationTest {
             case "GET /api/v1/loads/{id}/documents/{documentId}/content" ->
                     request.get("/api/v1/loads/" + loadA + "/documents/" + documentA + "/content").statusCode();
             case "GET /api/v1/documents/pods" -> request.get("/api/v1/documents/pods").statusCode();
+            case "GET /api/v1/billing/readiness" -> request.get("/api/v1/billing/readiness").statusCode();
             default -> throw new AssertionError("No cross-tenant request written for " + endpoint);
         };
     }

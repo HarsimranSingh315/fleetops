@@ -120,6 +120,8 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         EXPECTED.put("GET /api/v1/loads/{id}/documents",       new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/loads/{id}/documents/{documentId}/content", new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/documents/pods",             new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
+        // WF-04 A1 (#103): billing readiness, read-only, for owner, admin and accounting (founder, 12 Dec 2026).
+        EXPECTED.put("GET /api/v1/billing/readiness",          new int[] {200, 200, 403, 403, 403, 200, 403, 404, 403, 401});
     }
 
     @Autowired
@@ -235,6 +237,7 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
                         .get("/api/v1/loads/" + loadAndDocument[0] + "/documents/" + loadAndDocument[1] + "/content").statusCode();
             }
             case "GET /api/v1/documents/pods" -> request.header(HEADER, inOrganization).get("/api/v1/documents/pods").statusCode();
+            case "GET /api/v1/billing/readiness" -> request.header(HEADER, inOrganization).get("/api/v1/billing/readiness").statusCode();
             default -> throw new AssertionError("No request written for " + endpoint + "; add one here and a row in EXPECTED");
         };
     }

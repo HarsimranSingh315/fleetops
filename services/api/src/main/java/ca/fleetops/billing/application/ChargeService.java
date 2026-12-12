@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import ca.fleetops.billing.domain.ChargeRules;
+import ca.fleetops.billing.domain.ChargeEligibility;
 import ca.fleetops.billing.domain.ChargeRules.Evidence;
 import ca.fleetops.dispatch.application.LoadBoard;
 import ca.fleetops.platform.authorization.CurrentPermissions;
@@ -63,12 +64,15 @@ public class ChargeService {
     }
 
     public enum Action {
-        APPROVE("approved"), REJECT("rejected"), VOID("voided"), WITHDRAW("withdrawn");
+        APPROVE("approved", ChargeEligibility.Action.APPROVE), REJECT("rejected", ChargeEligibility.Action.REJECT),
+        VOID("voided", ChargeEligibility.Action.VOID), WITHDRAW("withdrawn", ChargeEligibility.Action.WITHDRAW);
 
         private final String target;
+        private final ChargeEligibility.Action eligibility;
 
-        Action(String target) {
+        Action(String target, ChargeEligibility.Action eligibility) {
             this.target = target;
+            this.eligibility = eligibility;
         }
     }
 
@@ -93,15 +97,21 @@ public class ChargeService {
     }
 
     private record Existing(int version, String status, UUID proposer, UUID editor, int termsVersion, String currency) {
+        ChargeEligibility.Charge facts() {
+            return new ChargeEligibility.Charge(status, proposer, editor, termsVersion, currency);
+        }
     }
 
     private final JdbcTemplate jdbc;
     private final LoadBoard loads;
     private final CurrentPermissions permissions;
     private final org.springframework.transaction.support.TransactionTemplate transactions;
+    private final ca.fleetops.documents.application.DocumentService documents;
 
     public ChargeService(JdbcTemplate jdbc, LoadBoard loads, CurrentPermissions permissions,
-            org.springframework.transaction.support.TransactionTemplate transactions) {
+            org.springframework.transaction.support.TransactionTemplate transactions,
+            ca.fleetops.documents.application.DocumentService documents) {
+        this.documents = documents;
         this.jdbc = jdbc;
         this.loads = loads;
         this.permissions = permissions;
@@ -136,12 +146,11 @@ public class ChargeService {
                 SELECT version, billing_currency FROM fleetops.order_commercial_terms
                 WHERE order_id = ? ORDER BY version DESC LIMIT 1
                 """, (rs, n) -> new Terms(rs.getInt(1), rs.getString(2)), order)
-                .stream().findFirst().orElseThrow(() -> new Conflict("terms-required"));
-        if (version == null || terms.version() != version) {
-            throw new Conflict("stale-terms");
-        }
-        if (!currency.equals(terms.currency())) {
-            throw new Conflict("currency-mismatch");
+                .stream().findFirst().orElse(null);
+        String refused = ChargeEligibility.termsRefusal(terms == null ? null : new ChargeEligibility.Terms(terms.version(),
+                terms.currency()), version, currency);
+        if (refused != null) {
+            throw new Conflict(refused);
         }
     }
 
@@ -164,8 +173,10 @@ public class ChargeService {
         UUID member = actor();
         if (id != null) {
             Existing previous = lockCharge(load, id, p.expectedVersion());
-            if (!previous.status().equals("proposed") || p.revisesChargeId() != null) {
-                throw new Conflict("invalid-transition");
+            String refused = ChargeEligibility.refusal(ChargeEligibility.Action.UPDATE, previous.facts(),
+                    new ChargeEligibility.Actor(member, true, permissions.allow(Permission.CHARGES_APPROVE)), null, null, false);
+            if (refused != null || p.revisesChargeId() != null) {
+                throw new Conflict(refused == null ? "invalid-transition" : refused);
             }
         } else if (p.revisesChargeId() != null) {
             List<String> source = jdbc.queryForList("SELECT status FROM fleetops.charge WHERE load_id = ? AND id = ?",
@@ -179,6 +190,7 @@ public class ChargeService {
         }
         Evidence evidence = p.evidence() == null ? new Evidence(null, null, null, null, null) : p.evidence();
         evidence.validate(p.type());
+        requireFittingEvidence(load, p.type(), evidence.documentId());
         ChargeRules.Price price = ChargeRules.price(p.quantity(), p.unitAmount());
         if (p.taxable() == null || !("CAD".equals(p.currency()) || "USD".equals(p.currency()))
                 || (p.description() != null && !validText(p.description()))
@@ -219,6 +231,22 @@ public class ChargeService {
                 throw missing();
             }
             throw failure;
+        }
+    }
+
+    /**
+     * A1/A3b.1: the evidence must be a stored document of this load (so of this organization, and clean: only files
+     * that passed the virus scan get a row), of a type that fits the charge. A POD is never a lumper receipt.
+     */
+    private void requireFittingEvidence(UUID load, String type, UUID documentId) {
+        if (documentId == null) {
+            return;
+        }
+        String documentType = documents.storedDocuments(List.of(load)).getOrDefault(load, List.of()).stream()
+                .filter(d -> d.documentId().equals(documentId)).map(ca.fleetops.documents.application.DocumentService.Stored::documentType)
+                .findFirst().orElseThrow(ChargeService::missing);
+        if (!ChargeEligibility.evidenceFits(type, documentType)) {
+            throw new ChargeRules.Invalid("evidence-wrong-type");
         }
     }
 
@@ -361,6 +389,25 @@ public class ChargeService {
                 eligibleApprovers().size(), row.version());
     }
 
+    /** The order's current terms (with the order's customer row already locked by {@link #lockLoad}). */
+    private ChargeEligibility.Terms currentTerms(UUID order) {
+        return jdbc.query("""
+                SELECT version, billing_currency FROM fleetops.order_commercial_terms
+                WHERE order_id = ? ORDER BY version DESC LIMIT 1
+                """, (rs, n) -> new ChargeEligibility.Terms(rs.getInt(1), rs.getString(2)), order).stream().findFirst().orElse(null);
+    }
+
+    /** The sole-approver policy as the eligibility rules need it. */
+    public ChargeEligibility.Policy eligibilityPolicy(boolean lock) {
+        Policy policy = readPolicy(lock);
+        return new ChargeEligibility.Policy(policy.selfApprovalEnabled(), policy.soleApprover(), policy.eligibleApprovers());
+    }
+
+    /** The signed-in member of the selected organization, for readiness (inside the caller's transaction). */
+    public UUID currentMember() {
+        return actor();
+    }
+
     /** Active members holding a role that may approve charges (the same list the database trigger uses). */
     private List<UUID> eligibleApprovers() {
         return jdbc.queryForList("""
@@ -375,32 +422,28 @@ public class ChargeService {
         UUID order = lockLoad(load);
         UUID member = actor();
         Existing current = lockCharge(load, id, decision.expectedVersion());
-        if (!current.status().equals(action == Action.VOID ? "approved" : "proposed")) {
-            throw new Conflict("invalid-transition");
+        ChargeEligibility.Actor who = new ChargeEligibility.Actor(member, permissions.allow(Permission.CHARGES_PROPOSE),
+                permissions.allow(Permission.CHARGES_APPROVE));
+        boolean self = action == Action.APPROVE && ChargeEligibility.needsSelfApproval(current.facts(), who);
+        String given = decision.selfApprovalReason();
+        boolean reasonGiven = given != null && !given.isBlank();
+        // The exception must be on, for this member, while they are the only possible approver. Read under a lock on
+        // the policy row; the database re-checks it.
+        ChargeEligibility.Policy policy = self && reasonGiven ? eligibilityPolicy(true) : new ChargeEligibility.Policy(false, null, 0);
+        ChargeEligibility.Terms terms = action == Action.APPROVE ? currentTerms(order) : null;
+        String refused = ChargeEligibility.refusal(action.eligibility, current.facts(), who, policy, terms, reasonGiven);
+        if (ChargeEligibility.NOT_ALLOWED.equals(refused)) {
+            throw new BillingProblem(BillingProblem.Kind.NOT_ALLOWED);
+        }
+        if (refused != null) {
+            throw new Conflict(refused);
         }
         String selfReason = null;
-        if (action == Action.APPROVE) {
-            if (member.equals(current.proposer()) || member.equals(current.editor())) {
-                String given = decision.selfApprovalReason();
-                if (given == null || given.isBlank()) {
-                    throw new Conflict("independent-approval-required");
-                }
-                // The exception must be on, for this member, while they are the only possible approver. The database
-                // re-checks this under a lock on the policy row.
-                Policy policy = readPolicy(true);
-                List<UUID> approvers = eligibleApprovers();
-                if (!policy.selfApprovalEnabled() || !member.equals(policy.soleApprover()) || approvers.size() != 1) {
-                    throw new Conflict("self-approval-not-allowed");
-                }
-                selfReason = given.strip();
-                if (selfReason.length() > 200 || selfReason.chars().anyMatch(Character::isISOControl)) {
-                    throw new ChargeRules.Invalid("invalid-reason");
-                }
+        if (self) {
+            selfReason = given.strip();
+            if (selfReason.length() > 200 || selfReason.chars().anyMatch(Character::isISOControl)) {
+                throw new ChargeRules.Invalid("invalid-reason");
             }
-            checkTerms(order, current.termsVersion(), current.currency());
-        }
-        if (action == Action.WITHDRAW && !member.equals(current.proposer())) {
-            throw new BillingProblem(BillingProblem.Kind.NOT_ALLOWED);
         }
         String reason = decision.reason();
         if (action == Action.REJECT) {

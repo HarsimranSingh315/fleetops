@@ -22,7 +22,7 @@ import ca.fleetops.platform.tenancy.application.TenantContext;
 public class ChargeService {
     public record Proposal(String type, String quantity, String unitAmount, String currency, Boolean taxable,
             String description, Evidence evidence, UUID revisesChargeId, Integer termsVersion,
-            Integer expectedVersion, boolean confirmDuplicate, String duplicateReason) {
+            Integer expectedVersion, Boolean confirmDuplicate, String duplicateReason) {
     }
 
     /**
@@ -187,7 +187,7 @@ public class ChargeService {
         }
         checkTerms(order, p.termsVersion(), p.currency());
         List<UUID> matches = duplicates(load, id, p.type(), evidence);
-        if (!matches.isEmpty() && (!p.confirmDuplicate() || !validText(p.duplicateReason()))) {
+        if (!matches.isEmpty() && (!Boolean.TRUE.equals(p.confirmDuplicate()) || !validText(p.duplicateReason()))) {
             throw new Conflict("possible-duplicate", matches);
         }
         String reason = matches.isEmpty() ? null : p.duplicateReason();

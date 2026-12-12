@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 
 import {
   assignmentErrorMessage,
+  assignmentStatusName,
   deliveryErrorMessage,
   describeDocument,
   documentErrorMessage,
@@ -14,6 +15,7 @@ import {
   orderErrorMessage,
   orderFromForm,
   podsByLoad,
+  recordedOutsideWindow,
 } from "../src/lib/dispatch.ts";
 
 describe("WF-01 new-order form", () => {
@@ -117,5 +119,34 @@ describe("WF-03 slice B proof of delivery", () => {
     assert.match(documentErrorMessage("scanner-unavailable"), /nothing was saved/);
     assert.match(documentErrorMessage("file-type"), /PDF, JPEG or PNG/);
     assert.match(documentErrorMessage("http-500"), /couldn't be saved/);
+  });
+});
+
+describe("#95 event times and the held booking", () => {
+  const stop = (stopId: string, arrivedOutsideWindow: boolean, departedOutsideWindow: boolean) => ({
+    stopId,
+    sequence: 1,
+    type: "pickup" as const,
+    locationLabel: "Synthetic yard",
+    arrivedAt: null,
+    arrived: null,
+    departedAt: null,
+    departed: null,
+    arrivedOutsideWindow,
+    departedOutsideWindow,
+  });
+
+  it("DSP05_afterDeliveryTheBadgeSaysTheBookingIsHeldNotDispatched", () => {
+    assert.equal(assignmentStatusName("active", "delivered"), "Booking held");
+    assert.equal(assignmentStatusName("active", "in_transit"), "Dispatched");
+    assert.equal(assignmentStatusName("reserved", "planned"), "Assigned");
+  });
+
+  it("DSP10_anEventOutsideTheWindowIsFlaggedForThatEventOnly", () => {
+    const load = { stops: [stop("s1", true, false), stop("s2", false, true)] };
+    assert.equal(recordedOutsideWindow(load, "s1", "arrived"), true);
+    assert.equal(recordedOutsideWindow(load, "s1", "departed"), false);
+    assert.equal(recordedOutsideWindow(load, "s2", "departed"), true);
+    assert.equal(recordedOutsideWindow(load, "missing", "arrived"), false);
   });
 });

@@ -2,7 +2,7 @@
 
 _Update this file at the end of every session that changes something. Keep it short; link to issues._
 
-**Last updated:** 2026-12-10 by Claude (cloud workspace)
+**Last updated:** 2026-12-12 by Claude (cloud workspace)
 **Current phase:** B3 (data and tenant foundation): FND-07, FND-08, FND-09, ID-1 done; ID-2 (website sign-in) in review
 **Next release:** v0.1 (platform foundation)
 
@@ -108,24 +108,27 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
 2. WF-01 (#81) is merged and demoed on the Mac (6 Dec 2026). **WF-02 (#87), assign a driver and a truck, is
    merged (PR #88, 6 Dec 2026)** before the partner's answer; the founder chose to keep it and fix forward.
    One exclusion constraint over half-open bookings (K-08), an organization time zone, a seed script for
-   synthetic drivers and trucks, and the side panel on the board (ADR-0019). **Follow-up #89, PR open:** the
+   synthetic drivers and trucks, and the side panel on the board (ADR-0019). **Follow-up #89 (merged, PR #90):** the
    database enforces that each reservation has exactly its own driver and truck bookings, and shown times come
    from the API with an explicit UTC offset (Alberta Time, UTC-06:00). Further WF-02 work waits for the
    partner's answer. #89 merged (PR #90, 10 Dec 2026).
-3. **WF-03 (#91), complete delivery.** Slice A merged (PR #92, 10 Dec 2026): dispatch an assigned load and
-   record arrival and departure at each stop; planned, dispatched, in transit, delivered through a transition
-   table, with history and audit. **Slice B built, PR open:** proof of delivery for a delivered load. Every
-   file goes to a quarantine folder, is scanned by ClamAV (new local container, also in CI), has its type
-   checked from its content (PDF, JPEG, PNG, up to 20 MB), and only then is stored as the next version in
-   `.data/documents` (ADR-0020). The board shows "POD missing" or "POD received" with a download link. Not yet:
-   HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Synthetic
-   files only. The founder asks the partner about WF-02 and WF-03 in parallel; if they say no, stop before
-   merging.
-4. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
+3. **WF-03 (#91), complete delivery: built and merged** (slice A PR #92, slice B PR #93, 10 Dec 2026). Dispatch,
+   arrival and departure at each stop, delivered; proof of delivery with ClamAV scanning, type from content and
+   versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
+   yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
+   feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
+4. **#95 (from tracking issue #94), PR open:** a stop-event time outside the assignment window is saved with
+   a warning; the event form is filled in with the current time; after delivery the board says "Booking held"
+   until the window ends instead of "Dispatched" (CR-30 part 1). **Open decision (CR-30 part 2, founder and
+   partner):** free the driver and truck at the final departure, or when the dispatcher releases them. A ready
+   implementation of the first option is on branch `wip/95-release-at-delivery` (not merged). Not yet: audited
+   correction of a wrong event. Next after #95 (founder, 12 Dec 2026): WF-04, prepare an invoice, in the
+   reviewed slices listed on #94.
+5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.
    Queued: FND-20 (#24) full synthetic data generator, FND-19 (#23) audit viewer, scale fixtures.
-5. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
+6. INT-01 (#51): verify Samsara API access (research only; needs founder approval to contact Samsara).
 
 ## Handover / known issues
 

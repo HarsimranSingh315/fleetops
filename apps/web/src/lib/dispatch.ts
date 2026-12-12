@@ -14,10 +14,23 @@ export type StopView = {
   arrived: string | null;
   departedAt: string | null;
   departed: string | null;
+  /** #95: the time is before or after the assignment window (a warning; the event is saved). */
+  arrivedOutsideWindow: boolean;
+  departedOutsideWindow: boolean;
 };
 
-/** WF-03: the event the office can record next on a dispatched or in-transit load (decided by the API). */
-export type NextEventView = { stopId: string; sequence: number; stopType: "pickup" | "delivery"; eventType: "arrived" | "departed" };
+/**
+ * WF-03: the event the office can record next on a dispatched or in-transit load (decided by the API).
+ * #95: `suggestedLocal` is the time to fill in ("2026-12-12T00:10", now in the organization's zone),
+ * computed by the API so the website never converts time zones.
+ */
+export type NextEventView = {
+  stopId: string;
+  sequence: number;
+  stopType: "pickup" | "delivery";
+  eventType: "arrived" | "departed";
+  suggestedLocal: string;
+};
 
 /**
  * WF-02: the load's current assignment. start and end are instants. What people see is `window`, made by the
@@ -40,7 +53,25 @@ export type AssignmentView = {
   startOffset: string;
   endOffset: string;
   window: string;
+  /** #95: the end of the window as text ("Dec 30, 23:25 (UTC-06:00)"), made by the API. */
+  heldUntil: string;
 };
+
+/**
+ * #95: what the assignment badge says. After delivery the driver and truck stay booked until the window ends
+ * (the release rule is still open, #94), so the badge says "Booking held", not "Dispatched".
+ */
+export function assignmentStatusName(assignmentStatus: string, loadStatus: string): string {
+  if (loadStatus === "delivered") return "Booking held";
+  return assignmentStatus === "active" ? "Dispatched" : "Assigned";
+}
+
+/** #95: whether the event just recorded on this stop is outside the assignment window. */
+export function recordedOutsideWindow(load: Pick<LoadView, "stops">, stopId: string, type: "arrived" | "departed"): boolean {
+  const stop = load.stops.find((s) => s.stopId === stopId);
+  if (!stop) return false;
+  return type === "arrived" ? stop.arrivedOutsideWindow : stop.departedOutsideWindow;
+}
 
 export type LoadView = {
   loadId: string;

@@ -168,6 +168,12 @@ When all charges are approved and none of these apply, the charge check is met. 
   carries `self_approved` and the reason for good; the audit code is `self_approved`.
 - The approver roles are written once in SQL (`charge_approver_roles()`) and once in `RolePermissions`; a test fails
   if they differ.
+- Serialization (V202612121700, Codex review): every approver-role or membership-status change first creates the
+  policy row if it is missing and locks it, as activation and self-approval do. So the two orders of a race both end
+  safely, also when the policy was off or absent: a change after activation suspends it; an activation after a
+  change counts two approvers and is refused.
+- Withdrawing (the proposer, no reason, not revisable) and rejecting (an approver, a reason code, revisable) stay
+  separate actions and statuses.
 
 ## Not decided here
 

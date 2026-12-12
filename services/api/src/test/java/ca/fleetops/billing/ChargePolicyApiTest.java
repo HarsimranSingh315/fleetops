@@ -200,6 +200,107 @@ class ChargePolicyApiTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void FIN04_turningTheExceptionOnWhileAnApproverIsBeingAddedIsRefused() throws Exception {
+        // Both starting points Codex asked for: no policy row yet, and a row that exists but is off.
+        for (boolean rowExists : new boolean[] {false, true}) {
+            UUID small = organization();
+            String owner = "auth0|pol-sole-" + shortId();
+            member(small, person(owner), "owner");
+            UUID helper = member(small, person("auth0|pol-help-" + shortId()), "driver");
+            admin("DELETE FROM fleetops.billing_policy WHERE organization_id = ?", small);
+            if (rowExists) {
+                admin("INSERT INTO fleetops.billing_policy (organization_id) VALUES (?)", small);
+            }
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            try (Connection change = connectAsAdministrator()) {
+                change.setAutoCommit(false);
+                try (PreparedStatement s = change.prepareStatement(
+                        "INSERT INTO fleetops.membership_role (organization_id, membership_id, role) VALUES (?, ?, 'accounting')")) {
+                    s.setObject(1, small);
+                    s.setObject(2, helper);
+                    s.executeUpdate();
+                }
+                Future<Response> activation = pool.submit(() -> setPolicy(owner, small, true, "Only me", 0));
+                Thread.sleep(500); // the activation now waits for the policy row the role change locked
+                assertThat(activation.isDone()).as("activation waits (row exists: %s)", rowExists).isFalse();
+                change.commit();
+                Response answer = activation.get(30, TimeUnit.SECONDS);
+                assertThat(answer.statusCode()).as("row exists: %s", rowExists).isEqualTo(409);
+                assertThat(answer.jsonPath().getString("code")).isEqualTo("sole-approver-required");
+            } finally {
+                pool.shutdownNow();
+            }
+            assertThat(texts("SELECT self_approval_enabled::text FROM fleetops.billing_policy WHERE organization_id = ?::uuid",
+                    small.toString())).containsExactly("false");
+        }
+    }
+
+    @Test
+    void FIN04_anApproverAddedWhileTheExceptionIsBeingTurnedOnSuspendsIt() throws Exception {
+        UUID small = organization();
+        member(small, person("auth0|pol-sole-" + shortId()), "owner");
+        UUID owner = UUID.fromString(texts("SELECT m.id::text FROM fleetops.membership m JOIN fleetops.membership_role r "
+                + "ON r.membership_id = m.id AND r.role = 'owner' WHERE m.organization_id = ?::uuid", small.toString()).getFirst());
+        UUID helper = member(small, person("auth0|pol-help-" + shortId()), "driver");
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        // An activation in progress holds the policy row, as the API's activation does before it counts approvers.
+        try (Connection activation = connectAsAdministrator()) {
+            activation.setAutoCommit(false);
+            try (PreparedStatement lock = activation.prepareStatement(
+                    "SELECT 1 FROM fleetops.billing_policy WHERE organization_id = ? FOR UPDATE");
+                    PreparedStatement turnOn = activation.prepareStatement("UPDATE fleetops.billing_policy SET self_approval_enabled = true, "
+                            + "sole_approver_membership = ?, change_reason = 'Only me', version = version + 1 WHERE organization_id = ?")) {
+                lock.setObject(1, small);
+                lock.executeQuery().close();
+                turnOn.setObject(1, owner);
+                turnOn.setObject(2, small);
+                turnOn.executeUpdate();
+            }
+            Future<?> roleChange = pool.submit(() -> {
+                admin("INSERT INTO fleetops.membership_role (organization_id, membership_id, role) VALUES (?, ?, 'accounting')", small, helper);
+                return null;
+            });
+            Thread.sleep(500); // the role change now waits for the policy row
+            assertThat(roleChange.isDone()).isFalse();
+            activation.commit();
+            roleChange.get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(texts("SELECT self_approval_enabled::text || ' ' || (suspended_at IS NOT NULL)::text FROM fleetops.billing_policy "
+                + "WHERE organization_id = ?::uuid", small.toString())).containsExactly("false true");
+        assertThat(texts("SELECT action FROM fleetops.audit_event WHERE organization_id = ?::uuid AND action LIKE 'billing.%' ORDER BY occurred_at",
+                small.toString())).containsExactly("billing.self_approval_enabled", "billing.self_approval_suspended");
+    }
+
+    @Test
+    void FIN04_withdrawalAndRejectionStayDistinctActions() throws SQLException {
+        UUID load = loadWithTerms(orgA, ownerA, "CAD");
+        String withdrawn = propose(dispatcherA, orgA, load, toll("4.00", "W-1")).then().statusCode(201).extract().path("id");
+        String rejected = propose(dispatcherA, orgA, load, toll("6.00", "W-2")).then().statusCode(201).extract().path("id");
+        // Only the proposer withdraws; withdrawing needs no reason.
+        assertThat(decide(accountingA, orgA, load, withdrawn, "withdraw", Map.of("expectedVersion", 1)).statusCode()).isEqualTo(403);
+        decide(dispatcherA, orgA, load, withdrawn, "withdraw", Map.of("expectedVersion", 1)).then().statusCode(200);
+        // Only an approver rejects, and a rejection needs a reason code.
+        assertThat(decide(dispatcherA, orgA, load, rejected, "reject", Map.of("expectedVersion", 1, "reason", "wrong_amount")).statusCode())
+                .isEqualTo(403);
+        assertThat(decide(accountingA, orgA, load, rejected, "reject", Map.of("expectedVersion", 1)).statusCode()).isEqualTo(400);
+        decide(accountingA, orgA, load, rejected, "reject", Map.of("expectedVersion", 1, "reason", "wrong_amount")).then().statusCode(200);
+
+        JsonPath list = as(dispatcherA, orgA).get(charges(load)).jsonPath();
+        assertThat(list.getList("items.status")).containsExactly("withdrawn", "rejected");
+        assertThat(list.getList("items.reason")).containsExactly(null, "wrong_amount");
+        assertThat(list.getList("totals.approved")).containsExactly("0.00");
+        assertThat(list.getList("totals.proposed")).containsExactly("0.00");
+        // Only a rejected charge can be revised; a withdrawn one can't.
+        Map<String, Object> revision = toll("6.50", "W-3");
+        revision.put("revisesChargeId", withdrawn);
+        assertThat(propose(dispatcherA, orgA, load, revision).jsonPath().getString("code")).isEqualTo("invalid-revision");
+        revision.put("revisesChargeId", rejected);
+        propose(dispatcherA, orgA, load, revision).then().statusCode(201);
+    }
+
+    @Test
     void SEC06_anotherCompanyCanNeitherReadTheseChargesNorTheirPolicy() throws SQLException {
         UUID load = loadWithTerms(orgA, ownerA, "CAD");
         String id = propose(dispatcherA, orgA, load, toll("3.00", "R-6")).then().statusCode(201).extract().path("id");

@@ -3,7 +3,7 @@
 - **Status:** **Accepted in direction**, founder, 12 Dec 2026, after review: Apache PDFBox, an isolated
   worker, HEIC via libheif, rendered processed copies, metadata removed by default, originals unchanged,
   30 pages, 20 MB. **Not implemented.** Before the implementation PR:
-  - verify libheif's licence and how it is packaged (section 5);
+  - verify libheif's licence and how it is packaged (section 6);
   - close the remaining risks in section 9.
 
   The implementation is its own PR (#102).

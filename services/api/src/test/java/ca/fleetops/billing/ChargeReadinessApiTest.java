@@ -1,0 +1,369 @@
+package ca.fleetops.billing;
+
+import static io.restassured.RestAssured.given;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import ca.fleetops.testsupport.PostgresIntegrationTest;
+import ca.fleetops.testsupport.TestIssuer;
+import io.restassured.RestAssured;
+import io.restassured.http.ContentType;
+import io.restassured.path.json.JsonPath;
+import io.restassured.response.Response;
+
+/**
+ * WF-04 A3b (#135; ADR-0023 §4; FIN-02, CR-17, SEC-06): billing readiness from a load's charges, through the HTTP API
+ * with real PostgreSQL. Synthetic data only. No load becomes ready here: problems and tax are still unknown.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class ChargeReadinessApiTest extends PostgresIntegrationTest {
+
+    private static final TestIssuer ISSUER = new TestIssuer();
+    private static final String HEADER = "FleetOps-Organization";
+
+    @DynamicPropertySource
+    static void identity(DynamicPropertyRegistry registry) {
+        registry.add("fleetops.security.environment", () -> "test");
+        registry.add("fleetops.security.issuer", () -> TestIssuer.ISSUER);
+        registry.add("fleetops.security.audience", () -> TestIssuer.AUDIENCE);
+        registry.add("fleetops.security.jwk-set-uri", ISSUER::jwkSetUri);
+    }
+
+    @LocalServerPort
+    int port;
+
+    private UUID orgA;
+    private UUID orgB;
+    private UUID membershipA;
+    private String accountingA;
+    private String accounting2A;
+    private String adminA;
+    private String dispatcherA;
+    private String accountingB;
+
+    @BeforeEach
+    void syntheticCarriers() throws SQLException {
+        RestAssured.port = port;
+        orgA = organization();
+        orgB = organization();
+        accountingA = "auth0|rdy-acc-" + shortId();
+        accounting2A = "auth0|rdy-acc2-" + shortId();
+        adminA = "auth0|rdy-admin-" + shortId();
+        dispatcherA = "auth0|rdy-disp-" + shortId();
+        accountingB = "auth0|rdy-b-" + shortId();
+        membershipA = member(orgA, person(accountingA), "accounting");
+        member(orgA, person(accounting2A), "accounting");
+        member(orgA, person(adminA), "admin");
+        member(orgA, person(dispatcherA), "dispatcher");
+        member(orgB, person(accountingB), "accounting");
+    }
+
+    @Test
+    void FIN02_aLoadNeedsAnApprovedLineHaulAndNoPendingChargesAndEachBlockerSaysWhoActs() throws SQLException {
+        UUID load = deliveredLoadWithTerms(orgA, "CAD", "RDY-1");
+        JsonPath none = item(accountingA, orgA, load);
+        assertThat(codes(none)).contains("LINE_HAUL_MISSING").doesNotContain("CHARGES_NOT_ENTERED");
+        Map<String, Object> lineHaul = check(none, "LINE_HAUL_MISSING");
+        assertThat(lineHaul.get("state")).isEqualTo("BLOCKER");
+        assertThat(lineHaul.get("responsibleRoles")).isEqualTo(List.of("accounting", "admin", "dispatcher", "owner"));
+        assertThat(lineHaul.get("nextActions")).isEqualTo(List.of("propose_charge", "approve_charge"));
+        assertThat(lineHaul.get("permittedActions")).isEqualTo(List.of("propose_charge", "approve_charge"));
+        assertThat(check(item(adminA, orgA, load), "LINE_HAUL_MISSING").get("permittedActions")).isEqualTo(List.of("propose_charge"));
+
+        String id = propose(dispatcherA, orgA, load, line("line_haul", "2800.00", "CAD", null)).then().statusCode(201).extract().path("id");
+        JsonPath pending = item(accountingA, orgA, load);
+        assertThat(codes(pending)).contains("LINE_HAUL_MISSING", "CHARGES_PENDING");
+        Map<String, Object> waiting = check(pending, "CHARGES_PENDING");
+        assertThat(waiting.get("chargeIds")).isEqualTo(List.of(id));
+        assertThat(waiting.get("responsibleRoles")).isEqualTo(List.of("accounting", "admin", "dispatcher", "owner"));
+        assertThat(waiting.get("permittedActions")).isEqualTo(List.of("approve_charge", "reject_charge", "withdraw_charge"));
+        assertThat(check(item(adminA, orgA, load), "CHARGES_PENDING").get("permittedActions")).isEqualTo(List.of("withdraw_charge"));
+        assertThat(pending.getList("amounts.pending")).containsExactly("2800.00");
+
+        decide(accountingA, orgA, load, id, "approve", Map.of("expectedVersion", 1)).then().statusCode(200);
+        JsonPath approved = item(accountingA, orgA, load);
+        assertThat(codes(approved)).contains("CHARGES_APPROVED").doesNotContain("LINE_HAUL_MISSING", "CHARGES_PENDING");
+        assertThat(check(approved, "CHARGES_APPROVED").get("state")).isEqualTo("MET");
+        assertThat(approved.getList("amounts.currency")).containsExactly("CAD");
+        assertThat(approved.getList("amounts.approved")).containsExactly("2800.00");
+        // Problems and tax are still unknown, so the load is still not ready.
+        assertThat(approved.getBoolean("ready")).isFalse();
+        assertThat(approved.getList("checks.state")).contains("UNKNOWN");
+    }
+
+    @Test
+    void FIN02_rejectedWithdrawnAndVoidedChargesAreLeftOutOfReadinessAndTotals() throws SQLException {
+        UUID load = deliveredLoadWithTerms(orgA, "CAD", "RDY-2");
+        String kept = propose(dispatcherA, orgA, load, line("line_haul", "1900.00", "CAD", null)).then().statusCode(201).extract().path("id");
+        decide(accountingA, orgA, load, kept, "approve", Map.of("expectedVersion", 1)).then().statusCode(200);
+        String rejected = propose(dispatcherA, orgA, load, line("toll", "12.40", "CAD", "R-1")).then().statusCode(201).extract().path("id");
+        decide(accountingA, orgA, load, rejected, "reject", Map.of("expectedVersion", 1, "reason", "wrong_amount")).then().statusCode(200);
+        String withdrawn = propose(dispatcherA, orgA, load, line("toll", "8.00", "CAD", "R-2")).then().statusCode(201).extract().path("id");
+        decide(dispatcherA, orgA, load, withdrawn, "withdraw", Map.of("expectedVersion", 1)).then().statusCode(200);
+        String voided = propose(dispatcherA, orgA, load, line("toll", "5.00", "CAD", "R-3")).then().statusCode(201).extract().path("id");
+        decide(accountingA, orgA, load, voided, "approve", Map.of("expectedVersion", 1)).then().statusCode(200);
+        decide(accountingA, orgA, load, voided, "void", Map.of("expectedVersion", 2, "reason", "Receipt cancelled")).then().statusCode(200);
+
+        JsonPath item = item(accountingA, orgA, load);
+        assertThat(codes(item)).contains("CHARGES_APPROVED").doesNotContain("CHARGES_PENDING", "CURRENCY_MISMATCH", "CHARGE_EVIDENCE_MISSING");
+        assertThat(item.getList("amounts.approved")).containsExactly("1900.00");
+        assertThat(item.getList("amounts.pending")).containsExactly("0.00");
+    }
+
+    @Test
+    void CR17_aChargeInAnotherCurrencyThanTheOrderTermsBlocksAndCurrenciesAreNeverAdded() throws SQLException {
+        UUID cad = deliveredLoadWithTerms(orgA, "CAD", "RDY-3");
+        String haul = propose(dispatcherA, orgA, cad, line("line_haul", "2800.00", "CAD", null)).then().statusCode(201).extract().path("id");
+        decide(accountingA, orgA, cad, haul, "approve", Map.of("expectedVersion", 1)).then().statusCode(200);
+        UUID usd = deliveredLoadWithTerms(orgA, "USD", "RDY-4");
+        String usdHaul = propose(dispatcherA, orgA, usd, line("line_haul", "3500.00", "USD", null)).then().statusCode(201).extract().path("id");
+        decide(accountingA, orgA, usd, usdHaul, "approve", Map.of("expectedVersion", 1)).then().statusCode(200);
+        JsonPath page = given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString())
+                .get("/api/v1/billing/readiness").jsonPath();
+        assertThat(page.getList("amounts.currency")).containsExactly("CAD", "USD");
+        assertThat(page.getList("amounts.approved")).containsExactly("2800.00", "3500.00");
+
+        // The CAD order's terms move to USD (an amendment with a reason): the approved CAD line haul no longer fits.
+        UUID order = orderOfLoad(cad);
+        UUID customer = UUID.fromString(texts("SELECT customer_id::text FROM fleetops.order_customer WHERE order_id = ?::uuid",
+                order.toString()).getFirst());
+        admin("UPDATE fleetops.customer SET billing_currency = 'USD', version = version + 1 WHERE id = ?", customer);
+        amendTerms(accountingA, orgA, order).then().statusCode(201);
+        JsonPath moved = item(accountingA, orgA, cad);
+        assertThat(moved.getString("billingCurrency")).isEqualTo("USD");
+        assertThat(codes(moved)).contains("CURRENCY_MISMATCH", "LINE_HAUL_MISSING");
+        assertThat(check(moved, "CURRENCY_MISMATCH").get("chargeIds")).isEqualTo(List.of(haul));
+        assertThat(check(moved, "CURRENCY_MISMATCH").get("permittedActions"))
+                .isEqualTo(List.of("withdraw_charge", "reject_charge", "void_charge", "propose_charge"));
+    }
+
+    @Test
+    void FIN02_aChargeTypeThatNeedsEvidenceBlocksUntilItHasEvidence() throws SQLException {
+        UUID load = deliveredLoadWithTerms(orgA, "CAD", "RDY-5");
+        String lumper = propose(dispatcherA, orgA, load, line("lumper", "120.00", "CAD", "L-1")).then().statusCode(201).extract().path("id");
+        JsonPath item = item(accountingA, orgA, load);
+        assertThat(codes(item)).contains("CHARGE_EVIDENCE_MISSING", "CHARGES_PENDING");
+        assertThat(check(item, "CHARGE_EVIDENCE_MISSING").get("chargeIds")).isEqualTo(List.of(lumper));
+        // A toll is not on the evidence list (ADR-0023 §3; carrier validation pending), so it doesn't add the blocker.
+        UUID other = deliveredLoadWithTerms(orgA, "CAD", "RDY-6");
+        propose(dispatcherA, orgA, other, line("toll", "9.00", "CAD", "T-1")).then().statusCode(201);
+        assertThat(codes(item(accountingA, orgA, other))).doesNotContain("CHARGE_EVIDENCE_MISSING");
+    }
+
+    @Test
+    void FIN02_anApprovalRacingATermsAmendmentNeverLeavesAWrongCurrencyUnflagged() throws Exception {
+        UUID load = deliveredLoadWithTerms(orgA, "CAD", "RDY-7");
+        String haul = propose(dispatcherA, orgA, load, line("line_haul", "2800.00", "CAD", null)).then().statusCode(201).extract().path("id");
+        UUID order = orderOfLoad(load);
+        UUID customer = UUID.fromString(texts("SELECT customer_id::text FROM fleetops.order_customer WHERE order_id = ?::uuid",
+                order.toString()).getFirst());
+        admin("UPDATE fleetops.customer SET billing_currency = 'USD', version = version + 1 WHERE id = ?", customer);
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Response> approval = pool.submit(() -> {
+                go.await();
+                return decide(accounting2A, orgA, load, haul, "approve", Map.of("expectedVersion", 1));
+            });
+            Future<Response> amendment = pool.submit(() -> {
+                go.await();
+                return amendTerms(accountingA, orgA, order);
+            });
+            go.countDown();
+            assertThat(amendment.get().statusCode()).isEqualTo(201);
+            approval.get();
+        } finally {
+            pool.shutdownNow();
+        }
+        // Whichever went first, the queue tells the truth: either the CAD charge was approved before the change and is now
+        // flagged, or the approval was refused and the charge is still waiting.
+        JsonPath item = item(accountingA, orgA, load);
+        String status = texts("SELECT status FROM fleetops.charge WHERE id = ?::uuid", haul).getFirst();
+        if (status.equals("approved")) {
+            assertThat(check(item, "CURRENCY_MISMATCH").get("chargeIds")).isEqualTo(List.of(haul));
+        } else {
+            assertThat(status).isEqualTo("proposed");
+            assertThat(check(item, "CHARGES_PENDING").get("chargeIds")).isEqualTo(List.of(haul));
+        }
+        assertThat(codes(item)).contains("LINE_HAUL_MISSING");
+        assertThat(item.getBoolean("ready")).isFalse();
+    }
+
+    @Test
+    void SEC06_anotherCompanysChargesNeverReachThisQueue() throws SQLException {
+        UUID mine = deliveredLoadWithTerms(orgA, "CAD", "RDY-8");
+        UUID theirs = deliveredLoadWithTermsIn(orgB, accountingB, "CAD", "RDY-B");
+        propose(accountingB, orgB, theirs, line("line_haul", "999.00", "CAD", null)).then().statusCode(201);
+        JsonPath page = given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString())
+                .get("/api/v1/billing/readiness").jsonPath();
+        assertThat(page.getList("items.loadId")).containsExactly(mine.toString());
+        assertThat(page.getList("amounts")).isEmpty();
+        assertThat(given().auth().oauth2(ISSUER.accessToken(dispatcherA)).header(HEADER, orgA.toString())
+                .get("/api/v1/billing/readiness").statusCode()).isEqualTo(403); // billing.read is still owner, admin, accounting
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------
+
+    private static JsonPath item(String subject, UUID org, UUID load) {
+        JsonPath page = given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, org.toString())
+                .get("/api/v1/billing/readiness?size=200").then().statusCode(200).extract().jsonPath();
+        List<String> ids = page.getList("items.loadId");
+        int index = ids.indexOf(load.toString());
+        assertThat(index).as("load in the queue").isNotNegative();
+        return new JsonPath(page.prettify()).setRootPath("items[" + index + "]");
+    }
+
+    private static List<String> codes(JsonPath item) {
+        return item.getList("checks.code");
+    }
+
+    private static Map<String, Object> check(JsonPath item, String code) {
+        List<Map<String, Object>> checks = item.getList("checks");
+        return checks.stream().filter(c -> code.equals(c.get("code"))).findFirst()
+                .orElseThrow(() -> new AssertionError("no " + code + " in " + codes(item)));
+    }
+
+    private static Map<String, Object> line(String type, String amount, String currency, String reference) {
+        Map<String, Object> line = new HashMap<>();
+        line.put("type", type);
+        line.put("unitAmount", amount);
+        line.put("currency", currency);
+        line.put("termsVersion", 1);
+        line.put("taxable", false);
+        if (reference != null) {
+            line.put("evidence", Map.of("reference", reference));
+        }
+        return line;
+    }
+
+    private static Response propose(String subject, UUID org, UUID load, Map<String, Object> body) {
+        return given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, org.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON).body(body)
+                .post("/api/v1/loads/" + load + "/charges");
+    }
+
+    private static Response decide(String subject, UUID org, UUID load, String charge, String action, Map<String, Object> body) {
+        return given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, org.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON).body(body)
+                .post("/api/v1/loads/" + load + "/charges/" + charge + "/" + action);
+    }
+
+    private static Response amendTerms(String subject, UUID org, UUID order) {
+        return given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, org.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("reason", "customer_profile_updated", "expectedVersion", 1)).post("/api/v1/orders/" + order + "/terms");
+    }
+
+    private UUID deliveredLoadWithTerms(UUID org, String currency, String reference) throws SQLException {
+        return deliveredLoadWithTermsIn(org, accountingA, currency, reference);
+    }
+
+    /** A delivered synthetic load whose order has a customer in {@code currency}, set through the API (terms version 1). */
+    private static UUID deliveredLoadWithTermsIn(UUID org, String setter, String currency, String reference) throws SQLException {
+        UUID maker = member(org, person("auth0|rdy-maker-" + shortId()), "dispatcher");
+        UUID load;
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement("""
+                WITH o AS (INSERT INTO fleetops.freight_order (organization_id, reference, created_by_membership)
+                           VALUES (?, ?, ?) RETURNING organization_id, id),
+                     l AS (INSERT INTO fleetops.freight_load (organization_id, order_id)
+                           SELECT organization_id, id FROM o RETURNING organization_id, id)
+                INSERT INTO fleetops.load_stop (organization_id, load_id, sequence, stop_type, location_label)
+                SELECT l.organization_id, l.id, s.seq, s.kind, 'Synthetic place' FROM l,
+                       (VALUES (1, 'pickup'), (2, 'delivery')) AS s (seq, kind)
+                RETURNING load_id""")) {
+            s.setObject(1, org);
+            s.setString(2, reference);
+            s.setObject(3, maker);
+            try (ResultSet rs = s.executeQuery()) {
+                rs.next();
+                load = rs.getObject(1, UUID.class);
+            }
+        }
+        for (String step : new String[] {"dispatched", "in_transit", "delivered"}) {
+            admin("UPDATE fleetops.freight_load SET status = ? WHERE id = ?", step, load);
+        }
+        admin("""
+                INSERT INTO fleetops.stop_event (organization_id, load_id, stop_id, event_type, occurred_at, recorded_by_membership)
+                SELECT organization_id, load_id, id, 'departed', '2026-12-01 10:00+00'::timestamptz, ? FROM fleetops.load_stop
+                WHERE load_id = ? AND sequence = 2""", maker, load);
+        UUID customer = UUID.randomUUID();
+        admin("INSERT INTO fleetops.customer (id, organization_id, legal_name, billing_currency, payment_terms_days, created_by_membership, "
+                + "updated_by_membership) VALUES (?, ?, ?, ?, 30, ?, ?)", customer, org, "Synthetic Customer " + shortId(), currency, maker, maker);
+        given().auth().oauth2(ISSUER.accessToken(setter)).header(HEADER, org.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("customerId", customer.toString())).put("/api/v1/orders/" + orderOfLoad(load) + "/customer")
+                .then().statusCode(200);
+        return load;
+    }
+
+    private static UUID orderOfLoad(UUID load) throws SQLException {
+        return UUID.fromString(texts("SELECT order_id::text FROM fleetops.freight_load WHERE id = ?::uuid", load.toString()).getFirst());
+    }
+
+    private static List<String> texts(String sql, String param) throws SQLException {
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement(sql)) {
+            s.setString(1, param);
+            try (ResultSet rs = s.executeQuery()) {
+                List<String> out = new ArrayList<>();
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+                return out;
+            }
+        }
+    }
+
+    private static UUID organization() throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.organization (id, slug, name) VALUES (?, ?, 'Synthetic Carrier')", id, "rdy-" + shortId());
+        return id;
+    }
+
+    private static UUID person(String subject) throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.user_account (id, email, display_name) VALUES (?, ?, 'Synthetic Person')",
+                id, subject.replace("|", "-") + "@example.test");
+        admin("INSERT INTO fleetops.external_identity (issuer, subject, user_id) VALUES (?, ?, ?)", TestIssuer.ISSUER, subject, id);
+        return id;
+    }
+
+    private static UUID member(UUID org, UUID user, String role) throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.membership (id, organization_id, user_id) VALUES (?, ?, ?)", id, org, user);
+        admin("INSERT INTO fleetops.membership_role (organization_id, membership_id, role) VALUES (?, ?, ?)", org, id, role);
+        return id;
+    }
+
+    private static void admin(String sql, Object... params) throws SQLException {
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement(sql)) {
+            for (int i = 0; i < params.length; i++) {
+                s.setObject(i + 1, params[i]);
+            }
+            s.executeUpdate();
+        }
+    }
+
+    private static String shortId() {
+        return UUID.randomUUID().toString().substring(0, 8);
+    }
+}

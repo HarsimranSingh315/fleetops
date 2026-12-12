@@ -121,21 +121,21 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
-4. **Operations → billing (tracker #94).** Merged: #95 (PR #96), #98 (PR #99), tracker pointer (PR #97),
-   WF-04 A1 billing readiness API with `billing.read` (PR #106), stale-tab browser test (PR #109), ADR-0022 and
-   CR-31 (PR #110) and their revisions (PR #112, still **proposed**, carrier validation pending), ADR-0023 charge
-   design (PR #118, direction approved by the founder for synthetic development on 12 Dec 2026), status (PR #111).
-   **WF-04 A2 merged (PR #114, 12 Dec 2026):** customer billing profiles (#113) and customer-specific readiness
-   (#115, PR #116). PR #127 (#120) captures commercial terms per order. See #120, #121 and #123 for the
-   12 Dec decisions. ADR-0024 (#124), charge refinements (#125) and licence review (#126) merged.
-   **WF-04 A3a (#122), in review on top of #127:** charge storage, immutable history, exact amounts,
-   order terms checks and independent approval guards. The draft on top of #128 adds proposals, updates, withdrawals,
-   independent approvals, rejections and voids with duplicate checks and idempotency. No self-approval.
-   Next: verify PostgreSQL and permission tests before merge. Sole-approver policy remains pending. HEIC remains off. ADR-0021 (#107) needs reconciliation with main.
-   **Pending carrier validation:** release rule (#100,
-   `wip/95-release-at-delivery` not to be merged), correction rules (#101), charge types, approvers and detention
-   terms (#117, #121). **UX:** prototype v3 on #104 (synthetic data); carrier sessions (UX-01) still come before any
-   production workspace.
+4. **Operations → billing (tracker #94).** On main: A1 readiness (#106), A2 customers and readiness (#114), A2.1
+   order commercial terms (#127), ADRs 0021–0024. **A3a charge lines are reviewed but not on main yet:** #128, #129,
+   #131 and #132 were merged into stacked branches. #133 brings them to main.
+   Open, in merge order:
+   - #133: A3a integration into main (no new code).
+   - #134: policy/membership serialization fix and withdraw-vs-reject test (Codex review), stacked on #133.
+   - #136: WF-04 A3b readiness from charges (#135), stacked on #134. `LINE_HAUL_MISSING`, `CHARGES_PENDING`,
+     `CURRENCY_MISMATCH`, `CHARGE_EVIDENCE_MISSING`; affected charge IDs, responsible roles and permitted actions
+     per blocker; totals per currency. Problems and tax stay unknown, so no load is ready yet.
+   **Repository is temporarily public** (founder, 12 Dec 2026) so CI can run; Actions minutes on the private plan ran
+   out. Return to private once a CI arrangement is decided.
+   **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms and
+   which charges need evidence (#117, #121, #135). **UX:** prototypes v1–v4 on #104 (synthetic, not production);
+   UX-01 carrier sessions still come before any production workspace.
+   **Next task:** revenue recovery workspace prototype (P1), then A4 problems and disputes.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

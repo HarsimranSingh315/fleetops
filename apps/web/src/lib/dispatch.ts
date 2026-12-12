@@ -14,10 +14,23 @@ export type StopView = {
   arrived: string | null;
   departedAt: string | null;
   departed: string | null;
+  /** PR A (#95): the time is before or after the assignment window (a warning; the event is saved). */
+  arrivedOutsideWindow: boolean;
+  departedOutsideWindow: boolean;
 };
 
-/** WF-03: the event the office can record next on a dispatched or in-transit load (decided by the API). */
-export type NextEventView = { stopId: string; sequence: number; stopType: "pickup" | "delivery"; eventType: "arrived" | "departed" };
+/**
+ * WF-03: the event the office can record next on a dispatched or in-transit load (decided by the API).
+ * PR A (#95): `suggestedLocal` is the time to fill in ("2026-12-12T00:10", now in the organization's zone),
+ * computed by the API so the website never converts time zones.
+ */
+export type NextEventView = {
+  stopId: string;
+  sequence: number;
+  stopType: "pickup" | "delivery";
+  eventType: "arrived" | "departed";
+  suggestedLocal: string;
+};
 
 /**
  * WF-02: the load's current assignment. start and end are instants. What people see is `window`, made by the
@@ -40,7 +53,22 @@ export type AssignmentView = {
   startOffset: string;
   endOffset: string;
   window: string;
+  /** PR A (#95): when the load was delivered and the driver and truck became free again; null until then. */
+  completedAt: string | null;
+  completed: string | null;
 };
+
+/** PR A (#95): what the assignment badge says. */
+export function assignmentStatusName(status: string): string {
+  return status === "completed" ? "Completed" : status === "active" ? "Dispatched" : "Assigned";
+}
+
+/** PR A (#95): whether the event just recorded on this stop is outside the assignment window. */
+export function recordedOutsideWindow(load: Pick<LoadView, "stops">, stopId: string, type: "arrived" | "departed"): boolean {
+  const stop = load.stops.find((s) => s.stopId === stopId);
+  if (!stop) return false;
+  return type === "arrived" ? stop.arrivedOutsideWindow : stop.departedOutsideWindow;
+}
 
 export type LoadView = {
   loadId: string;

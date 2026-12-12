@@ -5,6 +5,7 @@ import { fleetopsOf, getAuth } from "@/lib/auth";
 import { randomUUID } from "node:crypto";
 
 import {
+  assignmentStatusName,
   deliveryErrorMessage,
   describeDocument,
   type DocumentView,
@@ -51,6 +52,7 @@ export default async function DispatchBoardPage({
     deliveryError?: string;
     pod?: string;
     podError?: string;
+    warn?: string;
   }>;
 }) {
   const auth = getAuth();
@@ -74,7 +76,7 @@ export default async function DispatchBoardPage({
     throw e;
   }
   const selectedId = fleetopsOf(session).organizationId ?? null;
-  const { created, assigned, assign, start, end, error, event, done, deliveryError, pod, podError } = await searchParams;
+  const { created, assigned, assign, start, end, error, event, done, deliveryError, pod, podError, warn } = await searchParams;
   const membership = result.kind === "ok" ? result.data.memberships.find((m) => m.organizationId === selectedId) : undefined;
   const mayCreate = membership !== undefined && membership.organizationStatus === "active" && mayCreateOrders(membership.roles);
   const mayAssignHere = membership !== undefined && membership.organizationStatus === "active" && mayAssign(membership.roles);
@@ -196,11 +198,13 @@ export default async function DispatchBoardPage({
                       {stop.arrived ? (
                         <div className="text-muted" data-testid="stop-arrived">
                           Arrived {stop.arrived}
+                          {stop.arrivedOutsideWindow ? <OutsideWindow /> : null}
                         </div>
                       ) : null}
                       {stop.departed ? (
                         <div className="text-muted" data-testid="stop-departed">
                           Departed {stop.departed}
+                          {stop.departedOutsideWindow ? <OutsideWindow /> : null}
                         </div>
                       ) : null}
                     </li>
@@ -210,8 +214,8 @@ export default async function DispatchBoardPage({
               <td data-testid="board-assignment">
                 {load.assignment ? (
                   <>
-                    <span className="status-badge" data-status="assigned">
-                      {load.assignment.status === "active" ? "Dispatched" : "Assigned"}
+                    <span className="status-badge" data-status={load.assignment.status === "completed" ? "completed" : "assigned"}>
+                      {assignmentStatusName(load.assignment.status)}
                     </span>
                     <ul className="stop-list mt-1">
                       <li>
@@ -221,6 +225,11 @@ export default async function DispatchBoardPage({
                         <span className="text-muted">Truck:</span> {load.assignment.truckUnitNumber}
                       </li>
                       <li data-testid="assignment-window">{load.assignment.window}</li>
+                      {load.assignment.completed ? (
+                        <li className="text-muted" data-testid="assignment-completed">
+                          Completed {load.assignment.completed}. Driver and truck are free again.
+                        </li>
+                      ) : null}
                     </ul>
                   </>
                 ) : (
@@ -296,6 +305,12 @@ export default async function DispatchBoardPage({
               : done === "pod"
                 ? "Proof of delivery saved. It passed the virus scan."
                 : "Departure recorded."}
+          {warn === "outside-window" ? (
+            <span data-testid="outside-window-warning">
+              {" "}
+              Note: this time is outside the driver and truck assignment window. Check the time, or the window.
+            </span>
+          ) : null}
         </p>
       ) : null}
       {deliveryError && !eventLoad ? (
@@ -367,5 +382,15 @@ function PodStatus({ load, pod, known, mayAdd }: { load: LoadView; pod?: Documen
       </div>
       {add("Add a new version", `Add a new POD version for ${load.orderReference}`)}
     </div>
+  );
+}
+
+/** PR A (#95): an event time before or after the assignment window. Text, not only colour. */
+function OutsideWindow() {
+  return (
+    <span className="warning-text" data-testid="outside-window">
+      {" "}
+      (outside the assignment window)
+    </span>
   );
 }

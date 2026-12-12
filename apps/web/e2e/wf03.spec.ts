@@ -44,10 +44,12 @@ function rowFor(page: Page, reference: string) {
 async function recordNext(page: Page, label: string, when: string, notice: string) {
   await page.getByRole("link", { name: `${label}: ${REFERENCE}` }).click();
   await expect(page.getByTestId("event-panel")).toBeVisible();
+  // PR A (#95): the time is filled in (now, by FleetOps); the test types an earlier time over it.
+  await expect(page.getByLabel(/When did the/)).toHaveValue(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
   await page.getByLabel(/When did the/).fill(when);
   await page.getByRole("button", { name: /^Record (arrival|departure)$/ }).click();
   await page.waitForURL((url) => url.pathname === "/dispatch");
-  await expect(page.getByTestId("delivery-saved")).toHaveText(notice);
+  await expect(page.getByTestId("delivery-saved")).toContainText(notice);
 }
 
 test("DSP05_dispatcherDispatchesAndRecordsTheDeliveryStepByStep", async ({ browser }) => {
@@ -76,7 +78,11 @@ test("DSP05_dispatcherDispatchesAndRecordsTheDeliveryStepByStep", async ({ brows
 
   // Stop events in sequence; the load's status follows.
   await recordNext(page, "Record arrival at stop 1 (pickup)", "2026-12-01T08:00", "Arrival recorded.");
-  await expect(rowFor(page, REFERENCE).getByTestId("stop-arrived").first()).toHaveText("Arrived Dec 1, 08:00 (UTC-06:00)");
+  // PR A (#95): the assignment window is in April 2027, so this time is saved with a warning.
+  await expect(page.getByTestId("outside-window-warning")).toContainText("outside the driver and truck assignment window");
+  await expect(rowFor(page, REFERENCE).getByTestId("stop-arrived").first()).toHaveText(
+    "Arrived Dec 1, 08:00 (UTC-06:00) (outside the assignment window)",
+  );
   await recordNext(page, "Record departure from stop 1 (pickup)", "2026-12-01T09:00", "Departure recorded.");
   await expect(rowFor(page, REFERENCE)).toContainText("In transit");
   await recordNext(page, "Record arrival at stop 2 (delivery)", "2026-12-01T15:00", "Arrival recorded.");
@@ -85,7 +91,14 @@ test("DSP05_dispatcherDispatchesAndRecordsTheDeliveryStepByStep", async ({ brows
   await expect(row.locator(".status-badge").first()).toHaveText("Delivered");
   // WF-03 slice B: a delivered load asks for its proof of delivery.
   await expect(row.getByTestId("pod-status")).toContainText("POD missing");
-  await expect(row.getByTestId("stop-departed").last()).toHaveText("Departed Dec 1, 16:00 (UTC-06:00)");
+  await expect(row.getByTestId("stop-departed").last()).toHaveText(
+    "Departed Dec 1, 16:00 (UTC-06:00) (outside the assignment window)",
+  );
+  // PR A (#95): delivery completes the assignment and frees the driver and truck.
+  await expect(row.getByTestId("board-assignment").locator(".status-badge")).toHaveText("Completed");
+  await expect(row.getByTestId("assignment-completed")).toHaveText(
+    "Completed Dec 1, 16:00 (UTC-06:00). Driver and truck are free again.",
+  );
   await page.context().close();
 });
 

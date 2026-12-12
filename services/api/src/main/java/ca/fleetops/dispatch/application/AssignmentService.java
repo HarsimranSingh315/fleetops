@@ -91,7 +91,7 @@ public class AssignmentService {
             }
             BookingWindow window = BookingWindow.ofLocal(start, end, zone);
             Integer current = jdbc.queryForObject(
-                    "SELECT count(*) FROM fleetops.load_assignment WHERE load_id = ? AND status IN ('reserved', 'active')", Integer.class, loadId);
+                    "SELECT count(*) FROM fleetops.load_assignment WHERE load_id = ? AND status IN ('reserved', 'active', 'completed')", Integer.class, loadId);
             if (current != null && current > 0) {
                 throw new DispatchProblem(DispatchProblem.Kind.ALREADY_ASSIGNED);
             }

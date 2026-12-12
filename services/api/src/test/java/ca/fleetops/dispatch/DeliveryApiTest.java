@@ -95,10 +95,61 @@ class DeliveryApiTest extends PostgresIntegrationTest {
         assertThat(last.getString("nextEvent")).isNull();
         assertThat(last.getString("stops[0].arrived")).endsWith("(UTC-06:00)");
         assertThat(last.getString("stops[1].departed")).isNotNull();
+        // PR A (#95): delivery completes the assignment at the delivery departure time and frees the driver and truck.
+        assertThat(last.getString("assignment.status")).isEqualTo("completed");
+        assertThat(last.getString("assignment.completed")).isEqualTo(last.getString("stops[1].departed"));
+        assertThat(texts("SELECT string_agg(b.status, ',' ORDER BY b.status) FROM fleetops.resource_booking b "
+                + "JOIN fleetops.freight_load l ON l.id = ?::uuid "
+                + "JOIN fleetops.load_assignment a ON a.id = b.assignment_id AND a.load_id = l.id", load)).containsExactly("released,released");
+        assertThat(texts("SELECT count(*)::text FROM fleetops.audit_event WHERE action = 'assignment.completed' AND actor_user_id IS NOT NULL "
+                + "AND target_id = (SELECT id FROM fleetops.load_assignment WHERE load_id = ?::uuid)", load)).containsExactly("1");
+        // The same driver and truck can now take another load in the same window.
+        String next = load(dispatcherA, orgA, "SYN-NEXT");
+        given().auth().oauth2(ISSUER.accessToken(dispatcherA)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("driverId", last.getString("assignment.driverId"), "truckId", last.getString("assignment.truckId"),
+                        "start", "2027-05-04T10:00", "end", "2027-05-04T14:00"))
+                .post("/api/v1/loads/" + next + "/assignment").then().statusCode(201);
+        // A delivered load can't be assigned again.
+        given().auth().oauth2(ISSUER.accessToken(dispatcherA)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("driverId", last.getString("assignment.driverId"), "truckId", last.getString("assignment.truckId"),
+                        "start", "2027-06-04T10:00", "end", "2027-06-04T14:00"))
+                .post("/api/v1/loads/" + load + "/assignment").then().statusCode(409);
         // Every status change is in the history, in order, with who did it.
         assertThat(texts("SELECT from_status || '>' || to_status || ':' || (changed_by_user IS NOT NULL) FROM fleetops.load_transition "
                 + "WHERE load_id = ?::uuid ORDER BY changed_at, to_status", load))
                 .containsExactly("planned>dispatched:true", "dispatched>in_transit:true", "in_transit>delivered:true");
+    }
+
+    @Test
+    void DSP10_anEventOutsideTheAssignmentWindowIsSavedAndFlagged() {
+        // The window in assignedLoad is in May 2027, so events from today are before it.
+        String early = assignedLoad("SYN-EARLY");
+        String earlyStop = dispatch(dispatcherA, orgA, early, UUID.randomUUID()).then().statusCode(200).extract().path("stops[0].stopId");
+        JsonPath flagged = event(dispatcherA, orgA, early, earlyStop, "arrived", hoursAgo(1), UUID.randomUUID())
+                .then().statusCode(201).extract().jsonPath();
+        assertThat(flagged.getBoolean("stops[0].arrivedOutsideWindow")).isTrue();
+        assertThat(flagged.getBoolean("stops[0].departedOutsideWindow")).isFalse();
+
+        // A window around now: the same event is inside it.
+        String onTime = assignedLoad("SYN-ONTIME", hoursAgo(3), LocalDateTime.now(ZoneId.of("America/Edmonton")).plusHours(3).format(LOCAL));
+        String onTimeStop = dispatch(dispatcherA, orgA, onTime, UUID.randomUUID()).then().statusCode(200).extract().path("stops[0].stopId");
+        JsonPath inside = event(dispatcherA, orgA, onTime, onTimeStop, "arrived", hoursAgo(1), UUID.randomUUID())
+                .then().statusCode(201).extract().jsonPath();
+        assertThat(inside.getBoolean("stops[0].arrivedOutsideWindow")).isFalse();
+    }
+
+    @Test
+    void DSP10_theNextEventSuggestsTheCurrentTimeInTheOrganizationsZone() {
+        String load = assignedLoad("SYN-NOW");
+        JsonPath dispatched = dispatch(dispatcherA, orgA, load, UUID.randomUUID()).then().statusCode(200).extract().jsonPath();
+        LocalDateTime suggested = LocalDateTime.parse(dispatched.getString("nextEvent.suggestedLocal"), LOCAL);
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("America/Edmonton"));
+        assertThat(suggested).isBetween(now.minusMinutes(2), now.plusMinutes(1));
+        // Saving the suggestion as it is works.
+        event(dispatcherA, orgA, load, dispatched.getString("nextEvent.stopId"), "arrived", dispatched.getString("nextEvent.suggestedLocal"),
+                UUID.randomUUID()).then().statusCode(201);
     }
 
     @Test
@@ -195,8 +246,13 @@ class DeliveryApiTest extends PostgresIntegrationTest {
                 .post("/api/v1/loads/" + loadId + "/stops/" + stopId + "/events");
     }
 
-    /** A planned load in A with a driver and truck assigned through the WF-02 command. */
+    /** A planned load in A with a driver and truck assigned through the WF-02 command (May 2027 window). */
     private String assignedLoad(String reference) {
+        return assignedLoad(reference, "2027-05-04T10:00", "2027-05-04T14:00");
+    }
+
+    /** The same, with the window given as local times in the organization's zone. */
+    private String assignedLoad(String reference, String start, String end) {
         String load = load(dispatcherA, orgA, reference);
         UUID driver = UUID.randomUUID();
         UUID truck = UUID.randomUUID();
@@ -204,7 +260,7 @@ class DeliveryApiTest extends PostgresIntegrationTest {
         uncheckedAdmin("INSERT INTO fleetops.truck (id, organization_id, unit_number) VALUES (?, ?, ?)", truck, orgA, "T-" + shortId());
         given().auth().oauth2(ISSUER.accessToken(dispatcherA)).header(HEADER, orgA.toString())
                 .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
-                .body(Map.of("driverId", driver.toString(), "truckId", truck.toString(), "start", "2027-05-04T10:00", "end", "2027-05-04T14:00"))
+                .body(Map.of("driverId", driver.toString(), "truckId", truck.toString(), "start", start, "end", end))
                 .post("/api/v1/loads/" + load + "/assignment").then().statusCode(201);
         return load;
     }

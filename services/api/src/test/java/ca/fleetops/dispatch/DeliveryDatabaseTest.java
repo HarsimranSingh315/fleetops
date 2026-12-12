@@ -77,6 +77,46 @@ class DeliveryDatabaseTest extends PostgresIntegrationTest {
 
     // ---- helpers ---------------------------------------------------------------------------------
 
+    @Test
+    void DSP05_deliveryCompletesTheAssignmentReleasesItsBookingsAndNeitherGoesBack() throws SQLException {
+        UUID load = load();
+        UUID driver = UUID.randomUUID();
+        UUID truck = UUID.randomUUID();
+        admin("INSERT INTO fleetops.driver (id, organization_id, display_name) VALUES (?, ?, 'Synthetic Driver')", driver, org);
+        admin("INSERT INTO fleetops.truck (id, organization_id, unit_number) VALUES (?, ?, ?)", truck, org, "DD-" + shortId());
+        admin("""
+                WITH a AS (
+                    INSERT INTO fleetops.load_assignment (organization_id, load_id, driver_id, truck_id, window_range, created_by_membership)
+                    VALUES (?, ?, ?, ?, tstzrange('2027-05-04 10:00+00', '2027-05-04 14:00+00', '[)'), ?)
+                    RETURNING id, organization_id, driver_id, truck_id, window_range)
+                INSERT INTO fleetops.resource_booking (organization_id, booking_type, driver_id, truck_id, assignment_id, window_range)
+                SELECT organization_id, 'assignment', driver_id, NULL, id, window_range FROM a
+                UNION ALL
+                SELECT organization_id, 'assignment', NULL, truck_id, id, window_range FROM a""", org, load, driver, truck, membership);
+        String forLoad = " WHERE load_id = '" + load + "'";
+        String bookings = " WHERE assignment_id = (SELECT id FROM fleetops.load_assignment" + forLoad + ")";
+        // Only active -> completed, and only through delivery.
+        assertThat(sqlState("UPDATE fleetops.load_assignment SET status = 'completed', completed_at = now()" + forLoad)).isEqualTo("FO409");
+        assertThat(sqlState("UPDATE fleetops.load_assignment SET status = 'active'" + forLoad)).isNull();
+        for (String step : new String[] {"dispatched", "in_transit", "delivered"}) {
+            assertThat(sqlState("UPDATE fleetops.freight_load SET status = '" + step + "' WHERE id = '" + load + "'")).as(step).isNull();
+        }
+        assertThat(count("SELECT count(*) FROM fleetops.load_assignment WHERE load_id = ? AND status = 'completed' AND completed_at IS NOT NULL",
+                load)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM fleetops.resource_booking WHERE status = 'released' AND assignment_id = "
+                + "(SELECT id FROM fleetops.load_assignment WHERE load_id = ?)", load)).isEqualTo(2);
+        assertThat(count("SELECT count(*) FROM fleetops.audit_event WHERE action = 'assignment.completed' AND target_id = "
+                + "(SELECT id FROM fleetops.load_assignment WHERE load_id = ?)", load)).isEqualTo(1);
+        // Nothing goes back, and the completion time is set once.
+        assertThat(sqlState("UPDATE fleetops.load_assignment SET status = 'active', completed_at = NULL" + forLoad)).isEqualTo("FO409");
+        assertThat(sqlState("UPDATE fleetops.load_assignment SET completed_at = now()" + forLoad)).isEqualTo("FO409");
+        assertThat(sqlState("UPDATE fleetops.resource_booking SET status = 'active'" + bookings)).isEqualTo("FO409");
+        // The truck is free in that window again.
+        assertThat(sqlState("INSERT INTO fleetops.resource_booking (organization_id, booking_type, truck_id, window_range) VALUES "
+                + "(fleetops.current_org_id(), 'out_of_service', '" + truck + "', tstzrange('2027-05-04 11:00+00', '2027-05-04 12:00+00', '[)'))"))
+                .isNull();
+    }
+
     /** Runs one statement as the API role in its own transaction; returns its SQLSTATE, or null when it committed. */
     private String sqlState(String sql) throws SQLException {
         try (Connection c = connectAs(APP, APP_PASSWORD)) {

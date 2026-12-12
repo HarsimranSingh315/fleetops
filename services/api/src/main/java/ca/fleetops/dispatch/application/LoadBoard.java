@@ -35,12 +35,12 @@ public class LoadBoard {
     private static final String LOADS = """
             SELECT l.id, l.status, o.id, o.reference, o.status, l.created_at,
                    a.id, a.status, d.id, d.display_name, t.id, t.unit_number, lower(a.window_range), upper(a.window_range),
-                   org.time_zone
+                   org.time_zone, a.completed_at
             FROM fleetops.freight_load l
             JOIN fleetops.freight_order o ON o.organization_id = l.organization_id AND o.id = l.order_id
             JOIN fleetops.organization org ON org.id = l.organization_id
             LEFT JOIN fleetops.load_assignment a
-                   ON a.organization_id = l.organization_id AND a.load_id = l.id AND a.status IN ('reserved', 'active')
+                   ON a.organization_id = l.organization_id AND a.load_id = l.id AND a.status IN ('reserved', 'active', 'completed')
             LEFT JOIN fleetops.driver d ON d.organization_id = a.organization_id AND d.id = a.driver_id
             LEFT JOIN fleetops.truck t ON t.organization_id = a.organization_id AND t.id = a.truck_id
             """;
@@ -49,7 +49,8 @@ public class LoadBoard {
             rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getTimestamp(6).toInstant(), List.of(),
             rs.getObject(7) == null ? null : LoadView.AssignmentView.of(rs.getObject(7, UUID.class), rs.getString(8),
                     rs.getObject(9, UUID.class), rs.getString(10), rs.getObject(11, UUID.class), rs.getString(12),
-                    rs.getTimestamp(13).toInstant(), rs.getTimestamp(14).toInstant(), rs.getString(15)), null);
+                    rs.getTimestamp(13).toInstant(), rs.getTimestamp(14).toInstant(), rs.getString(15),
+                    rs.getTimestamp(16) == null ? null : rs.getTimestamp(16).toInstant()), null);
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -137,19 +138,23 @@ public class LoadBoard {
                     Instant departed = rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant();
                     stops.get(rs.getObject(1, UUID.class)).add(new LoadView.StopView(rs.getObject(2, UUID.class), rs.getInt(3),
                             rs.getString(4), rs.getString(5), arrived, arrived == null ? null : ShownTime.at(arrived, zone),
-                            departed, departed == null ? null : ShownTime.at(departed, zone)));
+                            departed, departed == null ? null : ShownTime.at(departed, zone), false, false));
                 },
                 ids);
         List<LoadView> result = new ArrayList<>();
+        Instant now = Instant.now();
         for (LoadView l : loads) {
-            List<LoadView.StopView> loadStops = List.copyOf(stops.get(l.loadId()));
-            result.add(l.withStops(loadStops, nextEvent(l.status(), loadStops)));
+            List<LoadView.StopView> loadStops = stops.get(l.loadId()).stream().map(s -> s.withWindow(l.assignment())).toList();
+            result.add(l.withStops(loadStops, nextEvent(l.status(), loadStops, zone, now)));
         }
         return result;
     }
 
-    /** The next event on a dispatched or in-transit load (StopProgress), or null. */
-    static LoadView.NextEventView nextEvent(String loadStatus, List<LoadView.StopView> stops) {
+    /**
+     * The next event on a dispatched or in-transit load (StopProgress), or null; with the time to fill in: now,
+     * or the latest recorded event if that is later (events may be up to 10 minutes ahead), to the minute.
+     */
+    static LoadView.NextEventView nextEvent(String loadStatus, List<LoadView.StopView> stops, ZoneId zone, Instant now) {
         if (!"dispatched".equals(loadStatus) && !"in_transit".equals(loadStatus)) {
             return null;
         }
@@ -159,6 +164,14 @@ public class LoadBoard {
             return null;
         }
         LoadView.StopView stop = stops.stream().filter(s -> s.sequence() == next.sequence()).findFirst().orElseThrow();
-        return new LoadView.NextEventView(stop.stopId(), stop.sequence(), stop.type(), next.eventType());
+        Instant suggested = now;
+        for (LoadView.StopView s : stops) {
+            for (Instant recorded : new Instant[] {s.arrivedAt(), s.departedAt()}) {
+                if (recorded != null && recorded.isAfter(suggested)) {
+                    suggested = recorded;
+                }
+            }
+        }
+        return new LoadView.NextEventView(stop.stopId(), stop.sequence(), stop.type(), next.eventType(), ShownTime.local(suggested, zone));
     }
 }

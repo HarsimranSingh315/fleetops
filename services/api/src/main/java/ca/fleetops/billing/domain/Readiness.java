@@ -4,10 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Whether a delivered load can be billed (FIN-02), as a list of checks with structured codes (WF-04 A1,
- * #103). Each check is met, a blocker, or unknown. A load is ready only when every check is met; while
- * FleetOps doesn't hold customer requirements, charges, problems or financial details, those checks are
- * unknown, so no load is ready yet. That is on purpose: never "ready" while something is unknown.
+ * Whether a delivered load can be billed (FIN-02), as a list of checks with structured codes (WF-04 A1, #103;
+ * customer rules A2, #115). Each check is met, a blocker, or unknown, with details where useful (which fields,
+ * which document). A load is ready only when every check is met. Charges, problems and the tax setup aren't held
+ * yet, so those checks stay unknown and no load is ready yet: a customer profile alone never makes a load ready.
  */
 public final class Readiness {
 
@@ -20,31 +20,81 @@ public final class Readiness {
         DELIVERED,
         POD_RECEIVED,
         POD_MISSING,
-        /** No customer billing profile yet (WF-04 A2, DOC-05). */
+        /** The order has no billing customer (A2). */
+        BILLING_CUSTOMER_MISSING,
+        /** No customer, so its requirements aren't known (A1 code, kept while no customer is set). */
         CUSTOMER_REQUIREMENTS_UNKNOWN,
+        /** The customer's billing email or address is incomplete; details list the fields. */
+        BILLING_PROFILE_INCOMPLETE,
+        PAYMENT_TERMS_MISSING,
+        BILLING_CURRENCY_MISSING,
+        /** The customer requires a document type FleetOps can't store yet; details name it. */
+        REQUIRED_DOCUMENT_NOT_VERIFIABLE,
         /** No charge lines yet (WF-04 A3, FIN-01). */
         CHARGES_NOT_ENTERED,
         /** No problem records yet (WF-04 A4, DSP-11). */
         PROBLEMS_NOT_TRACKED,
-        /** Billing currency, terms and tax setup aren't held yet (FIN-03, A-14). */
+        /** The tax setup isn't held yet (FIN-03, A-14). */
         FINANCIAL_INFORMATION_INCOMPLETE
     }
 
-    public record Check(Code code, State state) {
+    public record Check(Code code, State state, List<String> details) {
+
+        public Check(Code code, State state) {
+            this(code, state, List.of());
+        }
     }
 
     public record Result(boolean ready, List<Check> checks) {
     }
 
+    /**
+     * What readiness needs to know about the customer paying for the order. {@code missingFields} are the
+     * billing fields not filled in; {@code requiredDocuments} are the customer's document type codes.
+     */
+    public record CustomerFacts(List<String> missingFields, Integer paymentTermsDays, String billingCurrency,
+            List<String> requiredDocuments) {
+    }
+
+    /** Document types FleetOps can check today (others are reported as not verifiable). */
+    private static final List<String> VERIFIABLE = List.of("pod");
+
     private Readiness() {
     }
 
-    /** The checks for one delivered load. {@code podVersion} is null when no POD is stored. */
+    /** The checks for one delivered load with no customer information (A1 behaviour). */
     public static Result of(Integer podVersion) {
+        return of(podVersion, null);
+    }
+
+    /**
+     * The checks for one delivered load. {@code podVersion} is null when no POD is stored; {@code customer} is
+     * null when the order has no billing customer.
+     */
+    public static Result of(Integer podVersion, CustomerFacts customer) {
         List<Check> checks = new ArrayList<>();
         checks.add(new Check(Code.DELIVERED, State.MET));
+        // A POD is always required (FIN-02, DOC-05), whatever the customer profile says.
         checks.add(podVersion == null ? new Check(Code.POD_MISSING, State.BLOCKER) : new Check(Code.POD_RECEIVED, State.MET));
-        checks.add(new Check(Code.CUSTOMER_REQUIREMENTS_UNKNOWN, State.UNKNOWN));
+        if (customer == null) {
+            checks.add(new Check(Code.BILLING_CUSTOMER_MISSING, State.BLOCKER));
+            checks.add(new Check(Code.CUSTOMER_REQUIREMENTS_UNKNOWN, State.UNKNOWN));
+        } else {
+            if (!customer.missingFields().isEmpty()) {
+                checks.add(new Check(Code.BILLING_PROFILE_INCOMPLETE, State.BLOCKER, List.copyOf(customer.missingFields())));
+            }
+            if (customer.paymentTermsDays() == null) {
+                checks.add(new Check(Code.PAYMENT_TERMS_MISSING, State.BLOCKER));
+            }
+            if (customer.billingCurrency() == null) {
+                checks.add(new Check(Code.BILLING_CURRENCY_MISSING, State.BLOCKER));
+            }
+            for (String document : customer.requiredDocuments()) {
+                if (!VERIFIABLE.contains(document)) {
+                    checks.add(new Check(Code.REQUIRED_DOCUMENT_NOT_VERIFIABLE, State.UNKNOWN, List.of(document)));
+                }
+            }
+        }
         checks.add(new Check(Code.CHARGES_NOT_ENTERED, State.UNKNOWN));
         checks.add(new Check(Code.PROBLEMS_NOT_TRACKED, State.UNKNOWN));
         checks.add(new Check(Code.FINANCIAL_INFORMATION_INCOMPLETE, State.UNKNOWN));

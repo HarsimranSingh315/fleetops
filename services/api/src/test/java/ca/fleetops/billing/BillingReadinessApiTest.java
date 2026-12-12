@@ -74,18 +74,47 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
         assertThat(page.getInt("total")).isEqualTo(2);
         assertThat(page.getList("items.orderReference")).containsExactly("BILL-POD", "BILL-NOPOD"); // oldest delivery first
         assertThat(page.getList("items.ready")).containsExactly(false, false);
-        assertThat(page.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_RECEIVED",
+        assertThat(page.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_RECEIVED", "BILLING_CUSTOMER_MISSING",
                 "CUSTOMER_REQUIREMENTS_UNKNOWN", "CHARGES_NOT_ENTERED", "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
-        assertThat(page.getList("items[0].checks.state")).containsExactly("MET", "MET", "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN");
+        assertThat(page.getList("items[0].checks.state")).containsExactly("MET", "MET", "BLOCKER", "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN");
+        assertThat(page.getString("items[0].customerId")).isNull();
         assertThat(page.getInt("items[0].podVersion")).isEqualTo(1);
         // Several blockers at once: POD missing and the unknowns.
         assertThat(page.getList("items[1].checks.code")).contains("POD_MISSING");
-        assertThat(page.getList("items[1].checks.state")).containsExactly("MET", "BLOCKER", "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN");
+        assertThat(page.getList("items[1].checks.state")).containsExactly("MET", "BLOCKER", "BLOCKER", "UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN");
         assertThat(page.getString("items[1].podVersion")).isNull();
         assertThat(page.getString("items[0].delivered")).isEqualTo("Dec 1, 04:00 (UTC-06:00)");
         assertThat(page.getLong("items[0].waitingHours")).isGreaterThan(0);
         // No amounts exist yet, so no totals (CAD and USD would be listed separately).
         assertThat(page.getList("amounts")).isEmpty();
+    }
+
+    @Test
+    void FIN02_theOrdersCustomerDecidesTheCustomerChecks() throws SQLException {
+        UUID load = deliveredLoad("BILL-CUST", "2026-12-01 10:00+00");
+        UUID customer = UUID.randomUUID();
+        admin("INSERT INTO fleetops.customer (id, organization_id, legal_name, billing_email, required_documents, created_by_membership, "
+                + "updated_by_membership) VALUES (?, ?, 'Prairie Foods Ltd', 'ap@prairie.example', '{pod,bol}', ?, ?)",
+                customer, orgA, membershipA, membershipA);
+        admin("INSERT INTO fleetops.order_customer (organization_id, order_id, customer_id, set_by_membership) "
+                + "SELECT organization_id, order_id, ?, ? FROM fleetops.freight_load WHERE id = ?", customer, membershipA, load);
+        JsonPath page = get(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
+        assertThat(page.getString("items[0].customerName")).isEqualTo("Prairie Foods Ltd");
+        assertThat(page.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "BILLING_PROFILE_INCOMPLETE",
+                "PAYMENT_TERMS_MISSING", "BILLING_CURRENCY_MISSING", "REQUIRED_DOCUMENT_NOT_VERIFIABLE", "CHARGES_NOT_ENTERED",
+                "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
+        assertThat(page.getList("items[0].checks[2].details")).containsExactly("addressLine1", "city", "region", "postalCode", "country");
+        assertThat(page.getList("items[0].checks[5].details")).containsExactly("bol");
+        assertThat(page.getBoolean("items[0].ready")).isFalse();
+        // Completing the profile removes those blockers; the unknowns stay, so the load is still not ready.
+        admin("UPDATE fleetops.customer SET address_line1 = '1 Synthetic Way', city = 'Calgary', region = 'AB', postal_code = 'T2P 0A1', "
+                + "country = 'CA', payment_terms_days = 30, billing_currency = 'CAD', required_documents = '{pod}', version = version + 1 "
+                + "WHERE id = ?", customer);
+        JsonPath after = get(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
+        assertThat(after.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "CHARGES_NOT_ENTERED",
+                "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
+        assertThat(after.getString("items[0].billingCurrency")).isEqualTo("CAD");
+        assertThat(after.getBoolean("items[0].ready")).isFalse();
     }
 
     @Test

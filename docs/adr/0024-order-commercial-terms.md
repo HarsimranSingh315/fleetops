@@ -1,7 +1,13 @@
 # ADR-0024: Commercial terms are fixed per order, in versions
 
-- **Status:** **Proposed**, 12 Dec 2026, for founder review (#120). Not implemented. The amendment roles and the
-  "capture" moment are founder decisions; the terms themselves need carrier validation.
+- **Status:** **Accepted in direction**, founder, 12 Dec 2026, for synthetic development (#120). Implementation in
+  progress (#120). The terms values themselves still need carrier validation.
+- **Founder decisions (12 Dec 2026):** capture version 1 when the billing customer is first assigned; immutable
+  versions; amendments through `orders.terms`, initially owner and accounting, with a required reason; a
+  non-blocking notice with an exact comparison when the profile differs; never apply profile changes to existing
+  orders automatically; changing the customer after the first assignment is an audited amendment; terms locked
+  after invoice issuance; existing orders without trustworthy historical terms **require review** (no invented
+  history).
 - **Requirements:** FIN-01, FIN-02, FIN-05, CR-14, CR-17, SEC-06, SEC-08. Change request: CR-32 (proposed).
 - **Builds on:** ADR-0023 (charges), WF-04 A2 customer profiles (#113, PR #114).
 
@@ -46,16 +52,13 @@ A new billing-owned, **insert-only** table, `order_commercial_terms`:
 
 ### 2. When terms are captured
 
-**Recommended:** version 1 is captured automatically when a customer is first set on the order, by copying the
+**Decided:** version 1 is captured automatically when a customer is first set on the order, by copying the
 customer's current revision. Later profile changes do **not** change existing orders.
-
-Alternative (founder choice): terms follow the live profile until the load is dispatched, then freeze. Simpler for
-staff, but a change made between booking and dispatch is applied without anyone deciding it.
 
 ### 3. Changing the terms of one order (amendments)
 
 An amendment appends a new version. It needs:
-- the permission `orders.terms` (proposed roles: owner, admin, accounting);
+- the permission `orders.terms` (owner and accounting, founder decision);
 - the order's current terms `version` (`stale-version` otherwise; the order's terms row is locked while writing);
 - an idempotency key (CR-14);
 - a reason: `customer_profile_updated` (copy the latest revision), `customer_changed`, `agreed_with_customer`,
@@ -76,7 +79,10 @@ and document list into its own immutable record. After that, amendments to that 
 - Missing payment terms or currency are checked on the order's terms.
 - Required documents come from the order's terms.
 - New informational check (not a blocker) `TERMS_DIFFER_FROM_PROFILE`: the customer's profile changed after the
-  terms were captured. The action is "review and amend if agreed". Needs approval as part of CR-32.
+  terms were captured; the details list each changed field (old and new). The action is "review and amend if
+  agreed". Approved with CR-32.
+- New blocker `ORDER_TERMS_REVIEW_REQUIRED`: the order has a customer but no terms version (orders from before this
+  change).
 
 ### 6. Charges and terms (ADR-0023)
 
@@ -85,9 +91,10 @@ change after a charge was proposed, approval re-checks the currency and records 
 
 ### 7. Migration
 
-Additive. Orders that already have a customer from A2 (synthetic data only) get version 1 from the customer's
-current revision with source `customer_profile` and reason `initial_capture`. Orders without a customer get
-nothing.
+Additive, and **no history is invented**. Orders that already have a customer from A2 get **no** terms row:
+readiness reports the blocker `ORDER_TERMS_REVIEW_REQUIRED`, and a person with `orders.terms` confirms version 1
+from the customer's current profile with reason `reviewed_existing_order` (the review action). Orders without a
+customer get nothing.
 
 ## Tests to write (implementation PR)
 
@@ -100,12 +107,6 @@ nothing.
 - `SEC06_anotherCompanyCannotReadOrAmendTheseTerms` and the permission matrix rows.
 - `SEC08_termsRowsCannotBeUpdatedOrDeleted` (database).
 - `FIN05_termsAreLockedOnceAnInvoiceUsesThem` (slice C).
-
-## Founder decisions needed
-
-1. Capture moment: when the customer is set (recommended) or at dispatch.
-2. Who may amend: owner, admin, accounting (recommended), or add dispatcher.
-3. Approve the informational check `TERMS_DIFFER_FROM_PROFILE`.
 
 ## Consequences
 

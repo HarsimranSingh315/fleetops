@@ -7,7 +7,7 @@ work, pending founder decisions, child issues, PRs, CI evidence and the next tas
 
 **Last updated:** 2026-12-12 by Claude (cloud workspace)
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
-WF-04 (prepare an invoice) next, in slices (#94). Platform foundation (B1–B5) items still open are listed below.
+WF-04 (prepare an invoice) in progress, in slices (#94): A1 merged, A2 and readiness in review. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -121,21 +121,31 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
-4. **Operations → billing (tracker #94).** Merged: #95 (PR #96, event-time warnings, "Booking held"), #98 (PR
-   #99, duplicate stop events give one outcome), tracker pointer (PR #97). **In review:**
-   - PR #106: WF-04 A1 read-only billing readiness API (#103), with `billing.read` for owner, admin and
-     accounting. No load is shown as ready while customer requirements, charges, problems or financial details
-     are unknown.
-   - PR #109: stale-tab browser test (#108).
-   - PR #107: ADR-0021 safe document processing (#102), proposed.
-   - PR #110: ADR-0022 and CR-31 event corrections (#101), proposed.
+4. **Operations → billing (tracker #94).** Merged: #95 (PR #96), #98 (PR #99), tracker pointer (PR #97),
+   WF-04 A1 billing readiness API with `billing.read` (PR #106), stale-tab browser test (PR #109), ADR-0022 and
+   CR-31 proposed (PR #110), status (PR #111). **Waiting for founder review (CI green, evidence on each PR):**
+   - PR #107: ADR-0021 safe document processing (#102), **accepted in direction, not implemented**. Remaining
+     risks are listed in the ADR; the libheif/libde265 licence check comes before any code. Implementation is
+     a separate PR.
+   - PR #112: ADR-0022 revisions (#101): new reason codes, wrong-stop moved to a separate void-and-re-record
+     flow, 10-minute future allowance, stale-form check. Still proposed; carrier validation pending.
+   - PR #114: WF-04 A2 customer billing profiles (#113). Tables `customer`, insert-only `customer_revision`
+     and `order_customer`; permissions `customers.view`, `customers.manage`, `orders.customer`; duplicate
+     review, unique reference, versions, audit. Existing orders keep no customer. CI 580 tests green.
+   - PR #116 (stacked on #114): customer-specific readiness (#115). A complete profile alone never makes a
+     load ready; incomplete fields, missing terms or currency are separate blockers; document types FleetOps
+     can't store yet are "not verifiable". CI 584 tests green. Merge #114 first.
+   - PR #118: ADR-0023 charges (#117), proposed: types, propose / approve / issue / override kept separate,
+     exact decimals, explicit currency, nobody approves their own charge. Its ADR index row may need a one-line
+     merge after #107.
 
-   **Founder decisions 12 Dec 2026** are recorded on #100 to #104. **Pending carrier validation:** release
-   rule (#100, dispatcher-controlled preferred; `wip/95-release-at-delivery` not to be merged) and correction
-   rules (#101). **UX:** unified prototype (Action required, board, timeline, billing readiness) and a
-   five-task test plan per workspace on #104; carrier sessions are the next step before any production
-   workspace. Next build step: WF-04 A2 (customer billing profiles) after the founder answers the customer
-   questions on #103.
+   **Founder decisions 12 Dec 2026** are recorded on #100 to #104, #101, #102 and #113. **Pending carrier
+   validation:** release rule (#100, dispatcher-controlled preferred; `wip/95-release-at-delivery` not to be
+   merged), correction rules (#101), detention terms and charge types (#117). **UX:** unified prototype v2
+   (customer profiles, revenue recovery, charge approvals, Load 360) on #104, synthetic data only; carrier
+   sessions (UX-01) still come before any production workspace. **Next build step:** after #114 and #116 are
+   merged and the founder approves ADR-0023, WF-04 A3a (charge tables and propose/approve API). Document
+   processing (#102) starts only after the licence check.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

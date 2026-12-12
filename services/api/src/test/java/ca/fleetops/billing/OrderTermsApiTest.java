@@ -161,7 +161,8 @@ class OrderTermsApiTest extends PostgresIntegrationTest {
         assertThat(terms.getList("versions.reason")).containsExactly("initial_capture", "customer_changed");
         assertThat(terms.getList("versions.billingCurrency")).containsExactly("CAD", "USD");
         assertThat(texts("SELECT action FROM fleetops.audit_event WHERE target_id = ?::uuid AND action LIKE 'order.%' ORDER BY occurred_at",
-                order.toString())).containsExactlyInAnyOrder("order.customer_set", "order.terms_set", "order.customer_set", "order.terms_set");
+                order.toString())).containsExactlyInAnyOrder("order.created", "order.customer_set", "order.terms_set",
+                        "order.customer_set", "order.terms_set");
     }
 
     @Test

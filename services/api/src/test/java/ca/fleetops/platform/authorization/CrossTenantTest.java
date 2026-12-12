@@ -93,6 +93,12 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("PUT /api/v1/customers/{id}", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/orders/{id}/customer", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("PUT /api/v1/orders/{id}/customer", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/loads/{id}/charges", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("PUT /api/v1/loads/{id}/charges/{chargeId}", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/loads/{id}/charges/{chargeId}/approve", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/loads/{id}/charges/{chargeId}/reject", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/loads/{id}/charges/{chargeId}/void", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/loads/{id}/charges/{chargeId}/withdraw", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/orders/{id}/terms", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("POST /api/v1/orders/{id}/terms", Scope.ORGANIZATION_RECORD);
     }
@@ -199,6 +205,24 @@ class CrossTenantTest extends PostgresIntegrationTest {
             case "GET /api/v1/orders/{id}/customer" -> request.get("/api/v1/orders/" + orderA + "/customer").statusCode();
             case "PUT /api/v1/orders/{id}/customer" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                     .body(Map.of("customerId", customerA.toString())).put("/api/v1/orders/" + orderA + "/customer").statusCode();
+            case "POST /api/v1/loads/{id}/charges" -> request
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 1)).post("/api/v1/loads/" + loadA + "/charges").statusCode();
+            case "PUT /api/v1/loads/{id}/charges/{chargeId}" -> request
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 1)).put("/api/v1/loads/" + loadA + "/charges/" + UUID.randomUUID()).statusCode();
+            case "POST /api/v1/loads/{id}/charges/{chargeId}/approve" -> request
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 1)).post("/api/v1/loads/" + loadA + "/charges/" + UUID.randomUUID() + "/approve").statusCode();
+            case "POST /api/v1/loads/{id}/charges/{chargeId}/reject" -> request
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 1)).post("/api/v1/loads/" + loadA + "/charges/" + UUID.randomUUID() + "/reject").statusCode();
+            case "POST /api/v1/loads/{id}/charges/{chargeId}/void" -> request
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 1)).post("/api/v1/loads/" + loadA + "/charges/" + UUID.randomUUID() + "/void").statusCode();
+            case "POST /api/v1/loads/{id}/charges/{chargeId}/withdraw" -> request
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 1)).post("/api/v1/loads/" + loadA + "/charges/" + UUID.randomUUID() + "/withdraw").statusCode();
             case "GET /api/v1/orders/{id}/terms" -> request.get("/api/v1/orders/" + orderA + "/terms").statusCode();
             case "POST /api/v1/orders/{id}/terms" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                     .body(Map.of("reason", "reviewed_existing_order", "expectedVersion", 0)).post("/api/v1/orders/" + orderA + "/terms").statusCode();

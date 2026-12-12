@@ -34,6 +34,8 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `customers.view` | ✓ | ✓ | ✓ | ✓ | | ✓ | |
 | `customers.manage` | ✓ | ✓ | | | | ✓ | |
 | `orders.customer` | ✓ | ✓ | | ✓ | | ✓ | |
+| `charges.propose` | ✓ | ✓ | | ✓ | | ✓ | |
+| `charges.approve` | ✓ | | | | | ✓ | |
 | `orders.terms` | ✓ | | | | | ✓ | |
 
 **`billing.read`** (WF-04 A1, #103; founder decision, 12 Dec 2026). Owner, admin and accounting see the
@@ -103,6 +105,12 @@ download it. A separate document permission can come later if a carrier wants ot
 | `PUT /api/v1/customers/{id}` | `customers.manage` (idempotent; needs the `version` it was read at) |
 | `GET /api/v1/orders/{id}/customer` | `customers.view` |
 | `PUT /api/v1/orders/{id}/customer` | `orders.customer` (idempotent; active customers only; changing an existing customer also needs `orders.terms`) |
+| `POST /api/v1/loads/{id}/charges` | `charges.propose` (idempotent) |
+| `PUT /api/v1/loads/{id}/charges/{chargeId}` | `charges.propose` (idempotent) |
+| `POST /api/v1/loads/{id}/charges/{chargeId}/approve` | `charges.approve` (idempotent) |
+| `POST /api/v1/loads/{id}/charges/{chargeId}/reject` | `charges.approve` (idempotent) |
+| `POST /api/v1/loads/{id}/charges/{chargeId}/void` | `charges.approve` (idempotent) |
+| `POST /api/v1/loads/{id}/charges/{chargeId}/withdraw` | `charges.propose` (idempotent) |
 | `GET /api/v1/orders/{id}/terms` | `customers.view` (versions and differences from the current profile) |
 | `POST /api/v1/orders/{id}/terms` | `orders.terms` (idempotent; reason and current version required) |
 

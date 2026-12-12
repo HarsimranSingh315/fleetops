@@ -31,11 +31,19 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `loads.assign` | ✓ | ✓ | | ✓ | | | |
 | `loads.dispatch` | ✓ | ✓ | | ✓ | | | |
 | `billing.read` | ✓ | ✓ | | | | ✓ | |
+| `customers.view` | ✓ | ✓ | ✓ | ✓ | | ✓ | |
+| `customers.manage` | ✓ | ✓ | | | | ✓ | |
+| `orders.customer` | ✓ | ✓ | | ✓ | | ✓ | |
 
 **`billing.read`** (WF-04 A1, #103; founder decision, 12 Dec 2026). Owner, admin and accounting see the
 read-only "ready to bill" queue. Approving charges, issuing invoices and overriding readiness will be separate
 permissions, added with those features. Dispatchers will later see operational blockers only; manager, support
 and driver get nothing for now.
+
+**`customers.view`, `customers.manage`, `orders.customer`** (WF-04 A2, #113; proposed with the founder's
+12 Dec 2026 directive for "dedicated customer permissions", to confirm). Owner, admin and accounting keep the
+billing profiles. Manager and dispatcher can see them; the dispatcher also chooses which customer pays when
+taking an order, and accounting can correct that choice. Support and driver see no customers.
 
 **`/me` and `profile.read`.** Every active FleetOps account may read its own account through
 `GET /api/v1/me`, including **before choosing an organization**: the website needs it to show the
@@ -84,6 +92,12 @@ download it. A separate document permission can come later if a carrier wants ot
 | `GET /api/v1/loads/{id}/documents/{documentId}/content` | `loads.view` (always a download; another organization's document: 404) |
 | `GET /api/v1/documents/pods` | `loads.view` |
 | `GET /api/v1/billing/readiness` | `billing.read` (read-only; paged; the selected organization's delivered loads only) |
+| `GET /api/v1/customers` | `customers.view` (paged, searchable) |
+| `GET /api/v1/customers/{id}` | `customers.view` (another organization's customer: 404) |
+| `POST /api/v1/customers` | `customers.manage` (idempotent; a possible duplicate needs `confirmDuplicate`) |
+| `PUT /api/v1/customers/{id}` | `customers.manage` (idempotent; needs the `version` it was read at) |
+| `GET /api/v1/orders/{id}/customer` | `customers.view` |
+| `PUT /api/v1/orders/{id}/customer` | `orders.customer` (idempotent; active customers only) |
 
 Expected answers per endpoint and caller (including other organizations, people without an account and
 anonymous callers) are written out by hand in `PermissionMatrixTest`, independently of this table and of

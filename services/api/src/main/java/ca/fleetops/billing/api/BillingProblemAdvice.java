@@ -6,11 +6,13 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import ca.fleetops.billing.application.BillingProblem;
+import ca.fleetops.billing.application.CustomerService;
+import ca.fleetops.billing.domain.CustomerProfile;
 import ca.fleetops.platform.audit.Refusals;
 import jakarta.servlet.http.HttpServletRequest;
 
 /** RFC 9457 answers for the billing module. Fixed text only. */
-@RestControllerAdvice(assignableTypes = BillingController.class)
+@RestControllerAdvice(assignableTypes = {BillingController.class, CustomerController.class})
 class BillingProblemAdvice {
 
     @ExceptionHandler(BillingProblem.class)
@@ -19,8 +21,40 @@ class BillingProblemAdvice {
             case ORGANIZATION_REQUIRED -> problem(HttpStatus.BAD_REQUEST, "organization-required", "Select an organization first.");
             case NOT_ALLOWED -> problem(HttpStatus.FORBIDDEN, "not-allowed", "You can't see billing in this organization.");
             case INVALID_PAGE -> problem(HttpStatus.BAD_REQUEST, "invalid-page", "Page must be 0 or more, and size 1 to 200.");
+            case NOT_FOUND -> problem(HttpStatus.NOT_FOUND, "not-found", "Not found.");
+            case CUSTOMER_NOT_FOUND -> problem(HttpStatus.NOT_FOUND, "customer-not-found", "Choose a customer of this organization.");
+            case REFERENCE_TAKEN -> problem(HttpStatus.CONFLICT, "reference-taken", "Another customer already uses this reference.");
+            case CUSTOMER_INACTIVE -> problem(HttpStatus.CONFLICT, "customer-inactive",
+                    "This customer is inactive. Make it active first, or choose another customer.");
+            case VERSION_REQUIRED -> problem(HttpStatus.BAD_REQUEST, "version-required", "Send the version you opened the profile at.");
         };
         Refusals.code(request, (String) answer.getProperties().get("code"));
+        return answer;
+    }
+
+    @ExceptionHandler(CustomerProfile.InvalidCustomer.class)
+    ProblemDetail invalid(CustomerProfile.InvalidCustomer invalid, HttpServletRequest request) {
+        ProblemDetail answer = problem(HttpStatus.BAD_REQUEST, "invalid-customer", "Some fields need fixing. Nothing was saved.");
+        answer.setProperty("errors", invalid.errors());
+        Refusals.code(request, "invalid-customer");
+        return answer;
+    }
+
+    @ExceptionHandler(CustomerService.PossibleDuplicate.class)
+    ProblemDetail duplicate(CustomerService.PossibleDuplicate duplicate, HttpServletRequest request) {
+        ProblemDetail answer = problem(HttpStatus.CONFLICT, "possible-duplicate",
+                "A customer with a similar name or the same billing email exists. Check it, then save again with confirmDuplicate.");
+        answer.setProperty("matches", duplicate.matches());
+        Refusals.code(request, "possible-duplicate");
+        return answer;
+    }
+
+    @ExceptionHandler(CustomerService.StaleVersion.class)
+    ProblemDetail stale(CustomerService.StaleVersion stale, HttpServletRequest request) {
+        ProblemDetail answer = problem(HttpStatus.CONFLICT, "stale-version",
+                "Someone else changed this customer. Open it again to see the latest version.");
+        answer.setProperty("currentVersion", stale.currentVersion());
+        Refusals.code(request, "stale-version");
         return answer;
     }
 

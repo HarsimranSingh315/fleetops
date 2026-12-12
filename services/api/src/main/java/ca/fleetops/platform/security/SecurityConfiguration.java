@@ -106,6 +106,10 @@ public class SecurityConfiguration {
                         "/api/v1/documents/pods").authenticated()
                 // WF-04 A1 (#103): the read-only billing readiness queue.
                 .requestMatchers(HttpMethod.GET, "/api/v1/billing/readiness").authenticated()
+                // WF-04 A2 (#113): customer billing profiles and the customer paying for an order.
+                .requestMatchers(HttpMethod.GET, "/api/v1/customers", "/api/v1/customers/*", "/api/v1/orders/*/customer").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/v1/customers").authenticated()
+                .requestMatchers(HttpMethod.PUT, "/api/v1/customers/*", "/api/v1/orders/*/customer").authenticated()
                 .anyRequest().denyAll())
             .oauth2ResourceServer(resource -> resource
                 .jwt(jwt -> jwt.decoder(jwtDecoder))

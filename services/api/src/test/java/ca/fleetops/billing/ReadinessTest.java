@@ -2,6 +2,8 @@ package ca.fleetops.billing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 import ca.fleetops.billing.domain.Readiness;
@@ -16,7 +18,7 @@ class ReadinessTest {
         Readiness.Result withPod = Readiness.of(2);
         assertThat(withPod.ready()).isFalse();
         assertThat(withPod.checks()).extracting(Readiness.Check::code).containsExactly(Code.DELIVERED, Code.POD_RECEIVED,
-                Code.CUSTOMER_REQUIREMENTS_UNKNOWN, Code.CHARGES_NOT_ENTERED, Code.PROBLEMS_NOT_TRACKED,
+                Code.BILLING_CUSTOMER_MISSING, Code.CUSTOMER_REQUIREMENTS_UNKNOWN, Code.CHARGES_NOT_ENTERED, Code.PROBLEMS_NOT_TRACKED,
                 Code.FINANCIAL_INFORMATION_INCOMPLETE);
         assertThat(withPod.checks()).filteredOn(c -> c.state() == State.UNKNOWN).hasSize(4);
     }
@@ -26,6 +28,34 @@ class ReadinessTest {
         Readiness.Result withoutPod = Readiness.of(null);
         assertThat(withoutPod.ready()).isFalse();
         assertThat(withoutPod.checks()).contains(new Readiness.Check(Code.POD_MISSING, State.BLOCKER));
-        assertThat(withoutPod.checks()).filteredOn(c -> c.state() != State.MET).hasSize(5);
+        assertThat(withoutPod.checks()).filteredOn(c -> c.state() != State.MET).hasSize(6);
+    }
+
+    @Test
+    void FIN02_aCompleteCustomerProfileStillLeavesTheUnknownsSoNoLoadIsReady() {
+        Readiness.Result result = Readiness.of(1, new Readiness.CustomerFacts(List.of(), 30, "CAD", List.of("pod")));
+        assertThat(result.ready()).isFalse();
+        assertThat(result.checks()).extracting(Readiness.Check::code).containsExactly(Code.DELIVERED, Code.POD_RECEIVED,
+                Code.CHARGES_NOT_ENTERED, Code.PROBLEMS_NOT_TRACKED, Code.FINANCIAL_INFORMATION_INCOMPLETE);
+        assertThat(result.checks()).filteredOn(c -> c.state() == State.BLOCKER).isEmpty();
+    }
+
+    @Test
+    void FIN02_anIncompleteProfileListsWhatIsMissingAsSeparateBlockers() {
+        Readiness.Result result = Readiness.of(1, new Readiness.CustomerFacts(List.of("billingEmail", "city"), null, null, List.of("pod")));
+        assertThat(result.checks()).contains(
+                new Readiness.Check(Code.BILLING_PROFILE_INCOMPLETE, State.BLOCKER, List.of("billingEmail", "city")),
+                new Readiness.Check(Code.PAYMENT_TERMS_MISSING, State.BLOCKER),
+                new Readiness.Check(Code.BILLING_CURRENCY_MISSING, State.BLOCKER));
+        assertThat(result.checks()).extracting(Readiness.Check::code).doesNotContain(Code.CUSTOMER_REQUIREMENTS_UNKNOWN);
+    }
+
+    @Test
+    void DOC05_documentTypesFleetOpsCannotStoreYetAreReportedAsNotVerifiable() {
+        Readiness.Result result = Readiness.of(1, new Readiness.CustomerFacts(List.of(), 30, "USD", List.of("pod", "bol", "rate_confirmation")));
+        assertThat(result.checks()).filteredOn(c -> c.code() == Code.REQUIRED_DOCUMENT_NOT_VERIFIABLE)
+                .extracting(Readiness.Check::details).containsExactly(List.of("bol"), List.of("rate_confirmation"));
+        assertThat(result.checks()).filteredOn(c -> c.code() == Code.REQUIRED_DOCUMENT_NOT_VERIFIABLE)
+                .allMatch(c -> c.state() == State.UNKNOWN);
     }
 }

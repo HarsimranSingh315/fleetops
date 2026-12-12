@@ -2,7 +2,12 @@
 
 - **Status:** **Accepted in direction**, founder, 12 Dec 2026, after review: Apache PDFBox, an isolated
   worker, HEIC via libheif, rendered processed copies, metadata removed by default, originals unchanged,
-  30 pages, 20 MB. **Not implemented.** Before the implementation PR:
+  30 pages, 20 MB. **Not implemented.**
+- **Founder decisions, 12 Dec 2026 (#123):** HEIC stays **disabled** until the HEVC licensing question is
+  resolved ([licence review](../engineering/document-processing-licence-review.md)); PDF, JPEG and PNG
+  processing may proceed after the dependency checks; encrypted and password-protected PDFs are refused with a
+  clear message; originals, processed copies, checksums, processor versions and provenance are kept. The HEIC
+  question does not block the rest. Before the implementation PR:
   - verify libheif's licence and how it is packaged (section 6);
   - close the remaining risks in section 9.
 

@@ -95,7 +95,7 @@ download it. A separate document permission can come later if a carrier wants ot
 | `GET /api/v1/resources/availability` | `loads.view` |
 | `POST /api/v1/loads/{id}/dispatch` | `loads.dispatch` (idempotent; another organization's load: 404) |
 | `POST /api/v1/loads/{id}/stops/{stopId}/events` | `loads.dispatch` (idempotent; another organization's load: 404) |
-| `POST /api/v1/loads/{id}/documents` | `loads.dispatch` (idempotent; a delivered load only; virus-scanned before it is stored; another organization's load: 404) |
+| `POST /api/v1/loads/{id}/documents` | `loads.dispatch` (idempotent; a delivered load only; documentType pod, bol, rate_confirmation, lumper_receipt, scale_ticket or other_receipt (#138); virus-scanned before it is stored; another organization's load: 404) |
 | `GET /api/v1/loads/{id}/documents` | `loads.view` (another organization's load: 404) |
 | `GET /api/v1/loads/{id}/documents/{documentId}/content` | `loads.view` (always a download; another organization's document: 404) |
 | `GET /api/v1/documents/pods` | `loads.view` |

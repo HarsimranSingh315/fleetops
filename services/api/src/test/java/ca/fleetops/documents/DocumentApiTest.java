@@ -42,6 +42,8 @@ class DocumentApiTest extends PostgresIntegrationTest {
     private static final String HEADER = "FleetOps-Organization";
     private static final Path DOCUMENTS = temporaryFolder();
     private static final byte[] PDF = "%PDF-1.4\n% synthetic proof of delivery\n".getBytes(StandardCharsets.US_ASCII);
+    /** The start of an HEIC photo (ftyp box, brand heic): still refused, pending clearance (#123). */
+    private static final byte[] HEIC = {0, 0, 0, 0x18, 'f', 't', 'y', 'p', 'h', 'e', 'i', 'c', 0, 0, 0, 0, 'm', 'i', 'f', '1'};
     private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 'I', 'H', 'D', 'R'};
 
     @DynamicPropertySource
@@ -119,6 +121,37 @@ class DocumentApiTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void DOC04_supportingDocumentsGoThroughTheSamePipelineAndKeepTheirOwnVersions() throws Exception {
+        UUID load = deliveredLoad();
+        upload(dispatcherA, orgA, load, "pod.pdf", PDF, UUID.randomUUID()).then().statusCode(201);
+        JsonPath receipt = upload(dispatcherA, orgA, load, "lumper.pdf", PDF, UUID.randomUUID(), "lumper_receipt").then()
+                .statusCode(201).extract().jsonPath();
+        assertThat(receipt.getString("documentType")).isEqualTo("lumper_receipt");
+        assertThat(receipt.getInt("version")).isEqualTo(1);
+        JsonPath second = upload(dispatcherA, orgA, load, "lumper2.png", PNG, UUID.randomUUID(), "lumper_receipt").then()
+                .statusCode(201).extract().jsonPath();
+        assertThat(second.getInt("version")).isEqualTo(2);
+        for (String type : List.of("bol", "rate_confirmation", "scale_ticket", "other_receipt")) {
+            upload(dispatcherA, orgA, load, type + ".pdf", PDF, UUID.randomUUID(), type).then().statusCode(201);
+        }
+        JsonPath listed = as(dispatcherA, orgA).get("/api/v1/loads/" + load + "/documents").then().statusCode(200).extract().jsonPath();
+        assertThat(listed.getList("documentType", String.class)).hasSize(7).contains("pod", "lumper_receipt", "bol",
+                "rate_confirmation", "scale_ticket", "other_receipt");
+        // The POD stays version 1 and the board still shows only PODs.
+        JsonPath pods = as(dispatcherA, orgA).get("/api/v1/documents/pods").then().statusCode(200).extract().jsonPath();
+        assertThat(pods.getList("documentType", String.class)).containsOnly("pod");
+        assertThat(pods.getInt("[0].version")).isEqualTo(1);
+        // A flagged receipt is blocked and recorded like a flagged POD: no row.
+        byte[] flagged = ("%PDF-1.4\n" + FakeClamd.TEST_SIGNATURE + "\n").getBytes(StandardCharsets.US_ASCII);
+        upload(dispatcherA, orgA, load, "bad.pdf", flagged, UUID.randomUUID(), "lumper_receipt").then().statusCode(422);
+        assertThat(count("SELECT count(*) FROM fleetops.document WHERE load_id = ? AND document_type = 'lumper_receipt'", load))
+                .isEqualTo(2);
+        // Another carrier cannot add a receipt to this load.
+        upload(dispatcherB, orgB, load, "x.pdf", PDF, UUID.randomUUID(), "lumper_receipt").then().statusCode(404);
+        assertThat(quarantined()).isEmpty();
+    }
+
+    @Test
     void DOC01_wrongTypesEmptyFilesOversizedFilesAndOtherDocumentTypesAreRefused() throws Exception {
         UUID load = deliveredLoad();
         record Case(String name, byte[] bytes, String type, int status, String code) {
@@ -130,7 +163,8 @@ class DocumentApiTest extends PostgresIntegrationTest {
                 new Case("notes.txt", "plain text".getBytes(StandardCharsets.US_ASCII), "pod", 400, "file-type"),
                 new Case("empty.pdf", new byte[0], "pod", 400, "no-file"),
                 new Case("big.pdf", tooLarge, "pod", 413, "file-too-large"),
-                new Case("bol.pdf", PDF, "bol", 400, "invalid-document-type"))) {
+                new Case("heic.pdf", HEIC, "lumper_receipt", 400, "file-type"),
+                new Case("invoice.pdf", PDF, "invoice", 400, "invalid-document-type"))) {
             Response refused = given().auth().oauth2(ISSUER.accessToken(dispatcherA)).header(HEADER, orgA.toString())
                     .header("Idempotency-Key", UUID.randomUUID().toString())
                     .multiPart("file", c.name(), c.bytes(), "application/pdf").multiPart("documentType", c.type())
@@ -220,8 +254,12 @@ class DocumentApiTest extends PostgresIntegrationTest {
     // ---- helpers -----------------------------------------------------------------------------
 
     private Response upload(String subject, UUID organization, UUID load, String name, byte[] bytes, UUID key) {
+        return upload(subject, organization, load, name, bytes, key, "pod");
+    }
+
+    private Response upload(String subject, UUID organization, UUID load, String name, byte[] bytes, UUID key, String type) {
         return as(subject, organization).header("Idempotency-Key", key.toString())
-                .multiPart("file", name, bytes, "application/octet-stream").multiPart("documentType", "pod")
+                .multiPart("file", name, bytes, "application/octet-stream").multiPart("documentType", type)
                 .post("/api/v1/loads/" + load + "/documents");
     }
 

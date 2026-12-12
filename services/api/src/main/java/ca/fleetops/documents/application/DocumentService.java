@@ -48,6 +48,10 @@ import ca.fleetops.platform.tenancy.application.TenantContext;
 @Service
 public class DocumentService {
 
+    /** Document types a load can hold (#138); the same codes as a customer's required documents. */
+    public static final java.util.Set<String> TYPES = java.util.Set.of("pod", "bol", "rate_confirmation", "lumper_receipt",
+            "scale_ticket", "other_receipt");
+
     /** DOC-01: at most 20 MB per file. */
     public static final long MAX_BYTES = 20L * 1024 * 1024;
 
@@ -178,8 +182,14 @@ public class DocumentService {
         }
     }
 
-    /** Step 4, inside the idempotent command's transaction: records the next POD version and stores the file. */
-    public DocumentView store(UUID loadId, Received received) {
+    /**
+     * Step 4, inside the idempotent command's transaction: records the next version of this document type for the
+     * load and stores the file. Only files that passed the virus scan reach this step, so every row is clean.
+     */
+    public DocumentView store(UUID loadId, String documentType, Received received) {
+        if (documentType == null || !TYPES.contains(documentType)) {
+            throw new InvalidUpload(InvalidUpload.Problem.DOCUMENT_TYPE);
+        }
         UUID user = TenantContext.current().user()
                 .orElseThrow(() -> new DocumentProblem(DocumentProblem.Kind.NOT_ALLOWED)).value();
         return transactions.execute(status -> {
@@ -196,15 +206,15 @@ public class DocumentService {
             }
             // Versions are numbered per load; the unique key settles two uploads at the same moment.
             Integer version = jdbc.queryForObject("""
-                    SELECT coalesce(max(version), 0) + 1 FROM fleetops.document WHERE load_id = ? AND document_type = 'pod'""",
-                    Integer.class, loadId);
+                    SELECT coalesce(max(version), 0) + 1 FROM fleetops.document WHERE load_id = ? AND document_type = ?""",
+                    Integer.class, loadId, documentType);
             UUID documentId = UUID.randomUUID();
             String key = organization + "/" + loadId + "/" + documentId;
             jdbc.update("""
                     INSERT INTO fleetops.document (id, organization_id, load_id, document_type, version, content_type, size_bytes,
                                                    sha256, file_name, storage_key, uploaded_by_membership)
-                    VALUES (?, ?, ?, 'pod', ?, ?, ?, ?, ?, ?, ?)""",
-                    documentId, organization, loadId, version, received.kind().contentType(), received.size(), received.sha256(),
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    documentId, organization, loadId, documentType, version, received.kind().contentType(), received.size(), received.sha256(),
                     received.fileName(), key, membership.get(0));
             store.put(key, received.file());
             return list(loadId).stream().filter(d -> d.documentId().equals(documentId)).findFirst().orElseThrow();
@@ -247,6 +257,28 @@ public class DocumentService {
         jdbc.query("SELECT load_id, max(version) FROM fleetops.document WHERE document_type = 'pod' AND load_id = ANY (?::uuid[]) GROUP BY load_id",
                 (org.springframework.jdbc.core.RowCallbackHandler) rs -> versions.put(rs.getObject(1, UUID.class), rs.getInt(2)), ids);
         return versions;
+    }
+
+    /** A stored document as other modules need it: which load, which type. */
+    public record Stored(UUID documentId, UUID loadId, String documentType, int version) {
+    }
+
+    /**
+     * For other modules (WF-04 billing), inside their own transaction (they check their own permission): every stored
+     * document of these loads. Every row passed the virus scan (blocked files never get one); RLS keeps it to the
+     * selected organization.
+     */
+    public java.util.Map<UUID, List<Stored>> storedDocuments(java.util.Collection<UUID> loadIds) {
+        java.util.Map<UUID, List<Stored>> found = new java.util.HashMap<>();
+        if (loadIds.isEmpty()) {
+            return found;
+        }
+        String ids = "{" + String.join(",", loadIds.stream().map(UUID::toString).toList()) + "}";
+        jdbc.query("SELECT id, load_id, document_type, version FROM fleetops.document WHERE load_id = ANY (?::uuid[]) ORDER BY load_id, document_type, version",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> found.computeIfAbsent(rs.getObject(2, UUID.class),
+                        k -> new java.util.ArrayList<>()).add(new Stored(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                        rs.getString(3), rs.getInt(4))), ids);
+        return found;
     }
 
     /** One document's bytes, for a person who may see the load (404 for another organization's). */

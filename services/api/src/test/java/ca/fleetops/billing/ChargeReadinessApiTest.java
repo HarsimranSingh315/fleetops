@@ -298,6 +298,40 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void FIN02_anOpenProblemThatHoldsBillingBlocksAndSaysWhoIsResponsible() throws SQLException {
+        UUID load = deliveredLoadWithTerms(orgA, "CAD", "HOLD-1");
+        assertThat(check(item(accountingA, orgA, load), "NO_BILLING_HOLDS").get("state")).isEqualTo("MET");
+        String hold = problem(accountingA, orgA, load, "rate_dispute", "hold").then().statusCode(201).extract().path("problemId");
+        String info = problem(accountingA, orgA, load, "delay", "none").then().statusCode(201).extract().path("problemId");
+
+        JsonPath item = item(accountingA, orgA, load);
+        assertThat(codes(item)).contains("BILLING_HOLD", "PROBLEMS_OPEN").doesNotContain("NO_BILLING_HOLDS", "PROBLEMS_NOT_TRACKED");
+        Map<String, Object> blocked = check(item, "BILLING_HOLD");
+        assertThat(blocked.get("state")).isEqualTo("BLOCKER");
+        assertThat(blocked.get("details")).isEqualTo(List.of(hold));
+        assertThat(blocked.get("nextActions")).isEqualTo(List.of("resolve_problem", "cancel_problem", "release_hold"));
+        // Accounting may resolve or cancel; releasing the hold is for an owner or a manager (FIN-02 override).
+        assertThat(blocked.get("permittedActions")).isEqualTo(List.of("resolve_problem", "cancel_problem"));
+        assertThat(blocked.get("responsibleRoles")).isEqualTo(List.of("accounting", "admin", "dispatcher", "manager", "owner", "support"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> named = (List<Map<String, Object>>) blocked.get("problems");
+        assertThat(named).singleElement().satisfies(p -> {
+            assertThat(p.get("problemId")).isEqualTo(hold);
+            assertThat(p.get("type")).isEqualTo("rate_dispute");
+            assertThat(p.get("responsibleMembershipId")).isEqualTo(membershipA.toString());
+        });
+        assertThat(check(item, "PROBLEMS_OPEN").get("state")).isEqualTo("INFO");
+        assertThat(check(item, "PROBLEMS_OPEN").get("details")).isEqualTo(List.of(info));
+
+        given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("expectedVersion", 1, "text", "Customer paid the confirmed rate"))
+                .post("/api/v1/loads/" + load + "/problems/" + hold + "/resolve").then().statusCode(200);
+        JsonPath after = item(accountingA, orgA, load);
+        assertThat(codes(after)).contains("NO_BILLING_HOLDS", "PROBLEMS_OPEN").doesNotContain("BILLING_HOLD");
+    }
+
+    @Test
     void FIN02_anApprovalRacingATermsAmendmentNeverLeavesAWrongCurrencyUnflagged() throws Exception {
         UUID load = deliveredLoadWithTerms(orgA, "CAD", "RDY-7");
         String haul = propose(dispatcherA, orgA, load, line("line_haul", "2800.00", "CAD", null)).then().statusCode(201).extract().path("id");
@@ -368,6 +402,14 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         List<Map<String, Object>> checks = item.getList("checks");
         return checks.stream().filter(c -> code.equals(c.get("code"))).findFirst()
                 .orElseThrow(() -> new AssertionError("no " + code + " in " + codes(item)));
+    }
+
+    private Response problem(String subject, UUID org, UUID load, String type, String impact) {
+        return given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, org.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("type", type, "priority", "critical", "billingImpact", impact,
+                        "responsibleMembershipId", membershipA.toString(), "summary", "Synthetic " + type))
+                .post("/api/v1/loads/" + load + "/problems");
     }
 
     @SuppressWarnings("unchecked")

@@ -24,6 +24,18 @@ class ReadinessTest {
     }
 
     @Test
+    void FIN02_anOpenProblemHoldingBillingBlocksAndOtherOpenProblemsOnlyInform() {
+        Readiness.ChargeFacts charges = new Readiness.ChargeFacts(true, List.of(), List.of(), List.of());
+        Readiness.Result held = Readiness.of(1, null, charges, new Readiness.ProblemFacts(List.of("p1"), List.of("p2")));
+        assertThat(held.checks()).contains(new Readiness.Check(Code.BILLING_HOLD, State.BLOCKER, List.of("p1")),
+                new Readiness.Check(Code.PROBLEMS_OPEN, State.INFO, List.of("p2")));
+        assertThat(held.checks()).extracting(Readiness.Check::code).doesNotContain(Code.PROBLEMS_NOT_TRACKED, Code.NO_BILLING_HOLDS);
+        Readiness.Result clear = Readiness.of(1, null, charges, new Readiness.ProblemFacts(List.of(), List.of()));
+        assertThat(clear.checks()).contains(new Readiness.Check(Code.NO_BILLING_HOLDS, State.MET))
+                .extracting(Readiness.Check::code).doesNotContain(Code.PROBLEMS_OPEN, Code.BILLING_HOLD);
+    }
+
+    @Test
     void FIN02_aMissingPodIsABlockerAlongsideTheUnknowns() {
         Readiness.Result withoutPod = Readiness.of(null);
         assertThat(withoutPod.ready()).isFalse();

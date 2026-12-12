@@ -45,7 +45,8 @@ public class DocumentController {
     }
 
     /**
-     * Uploads a POD for a delivered load: multipart field {@code file}, and {@code documentType=pod}. The file is
+     * Uploads a document for a delivered load: multipart field {@code file}, and {@code documentType} (pod, bol,
+     * rate_confirmation, lumper_receipt, scale_ticket or other_receipt; #138). The file is
      * virus-scanned and checked (type from its content, at most 20 MB) before anything is stored. Idempotent
      * (CR-14): the fingerprint is the file's checksum, size and name, so a retry of the same file with the same
      * key gets the first answer and a different file with that key gets 422. A new upload makes a new version;
@@ -56,7 +57,7 @@ public class DocumentController {
     public ResponseEntity<String> upload(@PathVariable("id") UUID id, @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "documentType", required = false) String documentType,
             @RequestHeader(value = IdempotentCommands.HEADER, required = false) String idempotencyKey) {
-        if (!"pod".equals(documentType)) {
+        if (documentType == null || !DocumentService.TYPES.contains(documentType)) {
             throw new InvalidUpload(InvalidUpload.Problem.DOCUMENT_TYPE);
         }
         if (file == null || file.isEmpty()) {
@@ -71,10 +72,10 @@ public class DocumentController {
         try {
             documents.scan(id, received);
             documents.requireAllowedType(received);
-            Map<String, Object> fingerprint = Map.of("documentType", "pod", "sha256", received.sha256(), "sizeBytes",
+            Map<String, Object> fingerprint = Map.of("documentType", documentType, "sha256", received.sha256(), "sizeBytes",
                     received.size(), "fileName", received.fileName());
             return commands.run("document.upload", idempotencyKey, fingerprint, Map.of("id", id.toString()), HttpStatus.CREATED,
-                    documents::requireMayUpload, () -> documents.store(id, received));
+                    documents::requireMayUpload, () -> documents.store(id, documentType, received));
         } finally {
             // Gone already when stored or refused; still here after a replay or a failure.
             documents.discard(received.file());

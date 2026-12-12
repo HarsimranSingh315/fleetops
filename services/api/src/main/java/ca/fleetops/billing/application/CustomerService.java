@@ -238,6 +238,20 @@ public class CustomerService {
         return found.isEmpty() ? null : found.get(0);
     }
 
+    /** For readiness (#115), inside its transaction: the current customer of each of these orders that has one. */
+    public java.util.Map<UUID, CustomerView> customersOfOrders(java.util.Collection<UUID> orderIds) {
+        java.util.Map<UUID, CustomerView> found = new java.util.HashMap<>();
+        if (orderIds.isEmpty()) {
+            return found;
+        }
+        String ids = "{" + String.join(",", orderIds.stream().map(UUID::toString).toList()) + "}";
+        jdbc.query("SELECT oc.order_id, " + prefixed("c") + " FROM fleetops.order_customer oc "
+                + "JOIN fleetops.customer c ON c.organization_id = oc.organization_id AND c.id = oc.customer_id "
+                + "WHERE oc.order_id = ANY (?::uuid[])",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> found.put(rs.getObject(1, UUID.class), view(rs, 1)), ids);
+        return found;
+    }
+
     private void refuseDuplicates(CustomerProfile profile, UUID self) {
         List<Match> matches = new ArrayList<>(jdbc.query("""
                 SELECT id, legal_name, CASE WHEN name_key = fleetops.customer_name_key(?) THEN 'similar-name' ELSE 'same-billing-email' END
@@ -294,12 +308,19 @@ public class CustomerService {
     }
 
     private static CustomerView view(ResultSet rs) throws SQLException {
-        Array docs = rs.getArray(17);
+        return view(rs, 0);
+    }
+
+    /** The view from the columns after the first {@code skip} ones. */
+    private static CustomerView view(ResultSet rs, int skip) throws SQLException {
+        int k = skip;
+        Array docs = rs.getArray(k + 17);
         List<String> documents = docs == null ? List.of() : List.of((String[]) docs.getArray());
-        Object terms = rs.getObject(16);
-        return new CustomerView(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
-                rs.getString(6), rs.getString(7), rs.getString(8), rs.getString(9), rs.getString(10), rs.getString(11), rs.getString(12),
-                rs.getString(13), rs.getString(14), rs.getString(15), terms == null ? null : ((Number) terms).intValue(), documents,
-                rs.getString(18), rs.getString(19), rs.getInt(20), rs.getTimestamp(21).toInstant(), rs.getTimestamp(22).toInstant());
+        Object terms = rs.getObject(k + 16);
+        return new CustomerView(rs.getObject(k + 1, UUID.class), rs.getString(k + 2), rs.getString(k + 3), rs.getString(k + 4),
+                rs.getString(k + 5), rs.getString(k + 6), rs.getString(k + 7), rs.getString(k + 8), rs.getString(k + 9),
+                rs.getString(k + 10), rs.getString(k + 11), rs.getString(k + 12), rs.getString(k + 13), rs.getString(k + 14),
+                rs.getString(k + 15), terms == null ? null : ((Number) terms).intValue(), documents, rs.getString(k + 18),
+                rs.getString(k + 19), rs.getInt(k + 20), rs.getTimestamp(k + 21).toInstant(), rs.getTimestamp(k + 22).toInstant());
     }
 }

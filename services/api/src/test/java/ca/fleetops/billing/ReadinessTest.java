@@ -78,4 +78,21 @@ class ReadinessTest {
         assertThat(result.checks()).filteredOn(c -> c.state() == State.UNKNOWN).extracting(Readiness.Check::code)
                 .containsExactly(Code.CHARGES_NOT_ENTERED, Code.PROBLEMS_NOT_TRACKED, Code.FINANCIAL_INFORMATION_INCOMPLETE);
     }
+
+    @Test
+    void FIN02_chargeBlockersAreSeparateAndListTheChargesAndOnlyAllClearIsMet() {
+        Readiness.CustomerFacts terms = new Readiness.CustomerFacts(List.of(), 30, "CAD", List.of("pod"));
+        Readiness.Result blocked = Readiness.of(1, terms, new Readiness.ChargeFacts(false, List.of("c1"), List.of("c2"), List.of("c3")));
+        assertThat(blocked.checks()).contains(
+                new Readiness.Check(Code.LINE_HAUL_MISSING, State.BLOCKER),
+                new Readiness.Check(Code.CHARGES_PENDING, State.BLOCKER, List.of("c1")),
+                new Readiness.Check(Code.CURRENCY_MISMATCH, State.BLOCKER, List.of("c2")),
+                new Readiness.Check(Code.CHARGE_EVIDENCE_MISSING, State.BLOCKER, List.of("c3")));
+        assertThat(blocked.checks()).extracting(Readiness.Check::code).doesNotContain(Code.CHARGES_APPROVED, Code.CHARGES_NOT_ENTERED);
+
+        Readiness.Result clear = Readiness.of(1, terms, new Readiness.ChargeFacts(true, List.of(), List.of(), List.of()));
+        assertThat(clear.checks()).contains(new Readiness.Check(Code.CHARGES_APPROVED, State.MET));
+        // Still never ready while problems and tax are unknown.
+        assertThat(clear.ready()).isFalse();
+    }
 }

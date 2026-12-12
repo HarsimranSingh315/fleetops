@@ -38,8 +38,18 @@ public final class Readiness {
         TERMS_DIFFER_FROM_PROFILE,
         /** The customer requires a document type FleetOps can't store yet; details name it. */
         REQUIRED_DOCUMENT_NOT_VERIFIABLE,
-        /** No charge lines yet (WF-04 A3, FIN-01). */
+        /** No charge information was given (kept for callers that don't pass charges). */
         CHARGES_NOT_ENTERED,
+        /** WF-04 A3b (#135): no approved line haul in the order terms' currency. */
+        LINE_HAUL_MISSING,
+        /** Charges waiting for a decision; details list the charge IDs. */
+        CHARGES_PENDING,
+        /** Charges in another currency than the order's terms; details list the charge IDs (CR-17). */
+        CURRENCY_MISMATCH,
+        /** Charges of a type that needs evidence, without it; details list the charge IDs (ADR-0023 §3). */
+        CHARGE_EVIDENCE_MISSING,
+        /** Every open charge is approved, in the right currency, with its evidence, and a line haul exists. */
+        CHARGES_APPROVED,
         /** No problem records yet (WF-04 A4, DSP-11). */
         PROBLEMS_NOT_TRACKED,
         /** The tax setup isn't held yet (FIN-03, A-14). */
@@ -69,6 +79,14 @@ public final class Readiness {
         }
     }
 
+    /**
+     * What readiness needs to know about a load's charges (A3b). Only proposed and approved charges count; rejected,
+     * withdrawn and voided are left out by the caller. IDs are kept as text for the details.
+     */
+    public record ChargeFacts(boolean approvedLineHaul, List<String> pending, List<String> currencyMismatch,
+            List<String> evidenceMissing) {
+    }
+
     /** Document types FleetOps can check today (others are reported as not verifiable). */
     private static final List<String> VERIFIABLE = List.of("pod");
 
@@ -85,6 +103,14 @@ public final class Readiness {
      * null when the order has no billing customer.
      */
     public static Result of(Integer podVersion, CustomerFacts customer) {
+        return of(podVersion, customer, null);
+    }
+
+    /**
+     * The checks for one delivered load. {@code charges} is null when the caller has no charge information (then the
+     * charge check stays unknown, as in A1/A2).
+     */
+    public static Result of(Integer podVersion, CustomerFacts customer, ChargeFacts charges) {
         List<Check> checks = new ArrayList<>();
         checks.add(new Check(Code.DELIVERED, State.MET));
         // A POD is always required (FIN-02, DOC-05), whatever the customer profile says.
@@ -116,7 +142,26 @@ public final class Readiness {
                 }
             }
         }
-        checks.add(new Check(Code.CHARGES_NOT_ENTERED, State.UNKNOWN));
+        if (charges == null) {
+            checks.add(new Check(Code.CHARGES_NOT_ENTERED, State.UNKNOWN));
+        } else {
+            int before = checks.size();
+            if (!charges.approvedLineHaul()) {
+                checks.add(new Check(Code.LINE_HAUL_MISSING, State.BLOCKER));
+            }
+            if (!charges.pending().isEmpty()) {
+                checks.add(new Check(Code.CHARGES_PENDING, State.BLOCKER, List.copyOf(charges.pending())));
+            }
+            if (!charges.currencyMismatch().isEmpty()) {
+                checks.add(new Check(Code.CURRENCY_MISMATCH, State.BLOCKER, List.copyOf(charges.currencyMismatch())));
+            }
+            if (!charges.evidenceMissing().isEmpty()) {
+                checks.add(new Check(Code.CHARGE_EVIDENCE_MISSING, State.BLOCKER, List.copyOf(charges.evidenceMissing())));
+            }
+            if (checks.size() == before) {
+                checks.add(new Check(Code.CHARGES_APPROVED, State.MET));
+            }
+        }
         checks.add(new Check(Code.PROBLEMS_NOT_TRACKED, State.UNKNOWN));
         checks.add(new Check(Code.FINANCIAL_INFORMATION_INCOMPLETE, State.UNKNOWN));
         boolean ready = checks.stream().allMatch(c -> c.state() == State.MET || c.state() == State.INFO);

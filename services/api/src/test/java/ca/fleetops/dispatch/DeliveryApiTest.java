@@ -14,6 +14,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -133,6 +139,63 @@ class DeliveryApiTest extends PostgresIntegrationTest {
         // Saving the suggestion as it is works.
         event(dispatcherA, orgA, load, dispatched.getString("nextEvent.stopId"), "arrived", dispatched.getString("nextEvent.suggestedLocal"),
                 UUID.randomUUID()).then().statusCode(201);
+    }
+
+    @Test
+    void CR14_recordingTheSameEventTwiceWithOneKeyStoresOneEvent() {
+        String load = assignedLoad("SYN-RETRY");
+        String stop = dispatch(dispatcherA, orgA, load, UUID.randomUUID()).then().statusCode(200).extract().path("stops[0].stopId");
+        UUID key = UUID.randomUUID();
+        String when = hoursAgo(1);
+        Response first = event(dispatcherA, orgA, load, stop, "arrived", when, key);
+        Response retry = event(dispatcherA, orgA, load, stop, "arrived", when, key);
+        assertThat(first.statusCode()).isEqualTo(201);
+        assertThat(retry.statusCode()).isEqualTo(201);
+        assertThat(retry.header("Idempotent-Replay")).isEqualTo("true");
+        assertThat(retry.jsonPath().getString("stops[0].arrived")).isEqualTo(first.jsonPath().getString("stops[0].arrived"));
+        assertThat(texts("SELECT count(*)::text FROM fleetops.stop_event WHERE load_id = ?::uuid", load)).containsExactly("1");
+        assertThat(texts("SELECT count(*)::text FROM fleetops.audit_event WHERE action = 'stop_event.recorded' AND target_id IN "
+                + "(SELECT id FROM fleetops.stop_event WHERE load_id = ?::uuid)", load)).containsExactly("1");
+    }
+
+    @Test
+    void DSP10_theSameFinalDepartureSentTwiceAtOnceGivesOneOutcome() throws Exception {
+        String load = assignedLoad("SYN-DOUBLE");
+        List<String> stops = dispatch(dispatcherA, orgA, load, UUID.randomUUID()).then().statusCode(200).extract().path("stops.stopId");
+        event(dispatcherA, orgA, load, stops.get(0), "arrived", hoursAgo(4), UUID.randomUUID()).then().statusCode(201);
+        event(dispatcherA, orgA, load, stops.get(0), "departed", hoursAgo(3), UUID.randomUUID()).then().statusCode(201);
+        event(dispatcherA, orgA, load, stops.get(1), "arrived", hoursAgo(2), UUID.randomUUID()).then().statusCode(201);
+        String when = hoursAgo(1);
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Response>> results = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                Callable<Response> send = () -> {
+                    go.await();
+                    return event(dispatcherA, orgA, load, stops.get(1), "departed", when, UUID.randomUUID());
+                };
+                results.add(pool.submit(send));
+            }
+            go.countDown();
+            List<Integer> statuses = new ArrayList<>();
+            Response refused = null;
+            for (Future<Response> f : results) {
+                Response r = f.get(30, TimeUnit.SECONDS);
+                statuses.add(r.statusCode());
+                if (r.statusCode() == 409) {
+                    refused = r;
+                }
+            }
+            assertThat(statuses).containsExactlyInAnyOrder(201, 409);
+            assertThat(refused.jsonPath().getString("code")).isEqualTo("event-out-of-order");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(texts("SELECT count(*)::text FROM fleetops.stop_event WHERE load_id = ?::uuid AND event_type = 'departed'", load))
+                .containsExactly("2");
+        assertThat(texts("SELECT count(*)::text FROM fleetops.load_transition WHERE load_id = ?::uuid AND to_status = 'delivered'", load))
+                .containsExactly("1");
     }
 
     @Test

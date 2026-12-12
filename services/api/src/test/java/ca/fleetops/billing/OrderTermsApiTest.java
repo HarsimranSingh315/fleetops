@@ -258,6 +258,183 @@ class OrderTermsApiTest extends PostgresIntegrationTest {
                 .containsExactly("30");
     }
 
+    @Test
+    void FIN01_chargeAmountsAndHistoryAreBoundToTheOrderTerms() throws SQLException {
+        UUID order = order(orgA, "CHARGE-1");
+        UUID payer = customer(orgA, "Prairie Foods", "CAD", 30, "{pod}");
+        setCustomer(dispatcherA, orgA, order, payer, null).then().statusCode(200);
+        UUID charge = UUID.randomUUID();
+        UUID reviewer = member(orgA, person("auth0|review-" + shortId()), "accounting");
+        String insert = """
+                INSERT INTO fleetops.charge (organization_id, id, load_id, order_id, terms_version,
+                    charge_type, quantity, unit_amount, currency, taxable, proposed_by, changed_by)
+                SELECT organization_id, ?, id, order_id, 1, 'line_haul', ?::numeric, 1.00, ?, false, ?, ?
+                FROM fleetops.freight_load WHERE order_id = ?
+                """;
+        assertThatThrownBy(() -> chargeWrite(insert, charge, "1", "USD", ownerMembershipA, ownerMembershipA, order))
+                .isInstanceOf(SQLException.class).hasMessageContaining("review current order terms");
+        for (String invalid : List.of("0", "-1", "0.001", "0.1234", "1000000000")) {
+            assertThatThrownBy(() -> chargeWrite(insert, charge, invalid, "CAD", ownerMembershipA, ownerMembershipA, order))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("check constraint");
+        }
+        chargeWrite(insert, charge, "0.125", "CAD", ownerMembershipA, ownerMembershipA, order);
+        String approve = "UPDATE fleetops.charge SET status = 'approved', version = 2, changed_by = ? WHERE id = ?";
+        assertThatThrownBy(() -> chargeWrite(approve, ownerMembershipA, charge))
+                .hasMessageContaining("independent approval required");
+        chargeWrite(approve, reviewer, charge);
+        assertThatThrownBy(() -> chargeWrite(approve, reviewer, charge)).hasMessageContaining("invalid charge identity or version");
+        assertThat(texts("""
+                SELECT (snapshot->>'status') || ':' || (snapshot->>'amount') FROM fleetops.charge_event
+                WHERE charge_id = ?::uuid ORDER BY version
+                """, charge.toString())).containsExactly("proposed:0.13", "approved:0.13");
+        assertThat(texts("SELECT action FROM fleetops.audit_event WHERE target_id = ?::uuid", charge.toString()))
+                .containsExactly("charge.changed", "charge.changed");
+
+        try (Connection app = connectAs(APP, APP_PASSWORD); Statement s = app.createStatement()) {
+            s.execute("SELECT set_config('app.org_id', '" + orgB + "', false)");
+            for (String table : List.of("charge", "charge_event")) {
+                try (ResultSet rows = s.executeQuery("SELECT count(*) FROM fleetops." + table)) {
+                    rows.next();
+                    assertThat(rows.getInt(1)).isZero();
+                }
+            }
+            s.execute("SELECT set_config('app.org_id', '" + orgA + "', false)");
+            assertThatThrownBy(() -> s.executeUpdate("DELETE FROM fleetops.charge_event"))
+                    .hasMessageContaining("permission denied");
+        }
+    }
+
+    @Test
+    void FIN04_approvalAfterTermsChangeRechecksTheCurrency() throws SQLException {
+        UUID order = order(orgA, "CHARGE-2");
+        UUID first = customer(orgA, "First Carrier", "CAD", 30, "{pod}");
+        UUID second = customer(orgA, "Second Carrier", "USD", 15, "{pod}");
+        setCustomer(dispatcherA, orgA, order, first, null).then().statusCode(200);
+        UUID charge = UUID.randomUUID();
+        chargeWrite("""
+                INSERT INTO fleetops.charge (organization_id, id, load_id, order_id, terms_version,
+                    charge_type, unit_amount, currency, taxable, proposed_by, changed_by)
+                SELECT organization_id, ?, id, order_id, 1, 'line_haul', 25.00, 'CAD', false, ?, ?
+                FROM fleetops.freight_load WHERE order_id = ?
+                """, charge, ownerMembershipA, ownerMembershipA, order);
+        setCustomer(accountingA, orgA, order, second, 1).then().statusCode(200);
+        UUID reviewer = member(orgA, person("auth0|review-" + shortId()), "accounting");
+        assertThatThrownBy(() -> chargeWrite("UPDATE fleetops.charge SET status = 'approved', version = 2, changed_by = ? WHERE id = ?",
+                reviewer, charge)).hasMessageContaining("review current order terms");
+        assertThat(texts("SELECT status FROM fleetops.charge WHERE id = ?::uuid", charge.toString())).containsExactly("proposed");
+    }
+
+    private String chargePath() throws SQLException {
+        UUID order = order(orgA, "CHARGE-" + shortId());
+        UUID payer = customer(orgA, "Example Carrier", "CAD", 30, "{pod}");
+        setCustomer(dispatcherA, orgA, order, payer, null).then().statusCode(200);
+        String load = texts("SELECT id::text FROM fleetops.freight_load WHERE order_id = ?::uuid", order.toString()).getFirst();
+        return "/api/v1/loads/" + load + "/charges";
+    }
+
+    private Response command(String subject, String path, Object body, UUID key) {
+        return as(subject, orgA).header("Idempotency-Key", key.toString()).contentType(ContentType.JSON)
+                .body(body).post(path);
+    }
+
+    private static Map<String, Object> proposal() {
+        Map<String, Object> line = new HashMap<>();
+        line.put("type", "toll");
+        line.put("unitAmount", "12.50");
+        line.put("currency", "CAD");
+        line.put("termsVersion", 1);
+        line.put("taxable", false);
+        line.put("evidence", Map.of("reference", "AB-157"));
+        return line;
+    }
+
+    @Test
+    void FIN01_retriesAndDuplicateReview() throws SQLException {
+        String path = chargePath();
+        UUID key = UUID.randomUUID();
+        Map<String, Object> line = proposal();
+        String id = command(dispatcherA, path, line, key).then().statusCode(201).extract().path("id");
+        assertThat(command(dispatcherA, path, line, key).then().statusCode(201).extract().asString()).contains(id);
+        line.put("evidence", Map.of("reference", " ab-157 "));
+        assertThat(command(dispatcherA, path, line, UUID.randomUUID()).then().statusCode(409)
+                .extract().jsonPath().getList("matches", String.class)).containsExactly(id);
+        line.put("confirmDuplicate", true);
+        line.put("duplicateReason", "Second toll on return trip");
+        command(dispatcherA, path, line, UUID.randomUUID()).then().statusCode(201);
+        line.put("currency", "USD");
+        command(dispatcherA, path, line, UUID.randomUUID()).then().statusCode(409);
+        assertThat(texts("SELECT status FROM fleetops.charge WHERE organization_id = ?::uuid", orgA.toString()))
+                .containsExactly("proposed", "proposed");
+    }
+
+    @Test
+    void FIN04_versionedDecisionsRequireIndependentApproval() throws Exception {
+        String path = chargePath();
+        Map<String, Object> line = proposal();
+        String id = command(accountingA, path, line, UUID.randomUUID()).then().statusCode(201).extract().path("id");
+        String approval = path + "/" + id + "/approve";
+        Map<String, Integer> version = Map.of("expectedVersion", 1);
+        command(accountingA, approval, version, UUID.randomUUID()).then().statusCode(409);
+        command(dispatcherA, approval, version, UUID.randomUUID()).then().statusCode(403);
+        String reviewer = "auth0|accounting-" + shortId();
+        member(orgA, person(reviewer), "accounting");
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Integer> submit = () -> {
+                start.await();
+                return command(reviewer, approval, version, UUID.randomUUID()).statusCode();
+            };
+            Future<Integer> first = pool.submit(submit);
+            Future<Integer> second = pool.submit(submit);
+            start.countDown();
+            assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(200, 409);
+        }
+        command(reviewer, path + "/" + id + "/void", Map.of("expectedVersion", 2), UUID.randomUUID())
+                .then().statusCode(400);
+        command(reviewer, path + "/" + id + "/void", Map.of("expectedVersion", 2, "reason", "Receipt cancelled"),
+                UUID.randomUUID()).then().statusCode(200);
+        assertThat(texts("SELECT snapshot->>'status' FROM fleetops.charge_event WHERE charge_id = ?::uuid ORDER BY version", id))
+                .containsExactly("proposed", "approved", "voided");
+    }
+
+    @Test
+    void FIN04_rejectReviseEditAndWithdraw() throws SQLException {
+        String path = chargePath();
+        Map<String, Object> line = proposal();
+        String id = command(dispatcherA, path, line, UUID.randomUUID()).then().statusCode(201).extract().path("id");
+        command(accountingA, path + "/" + id + "/reject", Map.of("expectedVersion", 1, "reason", "wrong_amount"),
+                UUID.randomUUID()).then().statusCode(200);
+        line.put("revisesChargeId", id);
+        line.put("unitAmount", "14.50");
+        String revised = command(dispatcherA, path, line, UUID.randomUUID()).then().statusCode(201).extract().path("id");
+        line.remove("revisesChargeId");
+        line.put("expectedVersion", 1);
+        line.put("unitAmount", "15.50");
+        as(dispatcherA, orgA).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(line).put(path + "/" + revised).then().statusCode(200);
+        command(dispatcherA, path + "/" + revised + "/withdraw", Map.of("expectedVersion", 2), UUID.randomUUID())
+                .then().statusCode(200);
+        assertThat(texts("SELECT revises_charge_id::text FROM fleetops.charge WHERE id = ?::uuid", revised)).containsExactly(id);
+    }
+
+    // Exercise the database as a fixture writer with
+    // the same transaction-local tenant context that the history trigger receives from the API.
+    private void chargeWrite(String sql, Object... params) throws SQLException {
+        try (Connection c = connectAsAdministrator()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement context = c.prepareStatement("SELECT set_config('app.org_id', ?, true)");
+                    PreparedStatement command = c.prepareStatement(sql)) {
+                context.setString(1, orgA.toString());
+                context.execute();
+                for (int i = 0; i < params.length; i++) {
+                    command.setObject(i + 1, params[i]);
+                }
+                command.executeUpdate();
+                c.commit();
+            }
+        }
+    }
+
     // ---- helpers -----------------------------------------------------------------------------
 
     private static Response get(String subject, UUID organization, UUID order) {

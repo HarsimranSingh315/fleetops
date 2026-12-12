@@ -27,7 +27,11 @@ public enum Permission {
     /** WF-04 A2 (#113): set which customer pays for an order. */
     ORDERS_CUSTOMER("orders.customer"),
     /** WF-04 A2.1 (#120): amend an order's commercial terms, or review an older order's (founder: owner, accounting). */
-    ORDERS_TERMS("orders.terms");
+    ORDERS_TERMS("orders.terms"),
+    CHARGES_PROPOSE("charges.propose"),
+    CHARGES_APPROVE("charges.approve"),
+    /** WF-04 A3a (#122, #121): turn the sole-approver exception on or off (owner only, founder 12 Dec 2026). */
+    BILLING_POLICY("billing.policy");
 
     private final String key;
 

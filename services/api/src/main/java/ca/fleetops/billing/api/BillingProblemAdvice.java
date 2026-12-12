@@ -6,13 +6,15 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import ca.fleetops.billing.application.BillingProblem;
+import ca.fleetops.billing.application.ChargeService;
 import ca.fleetops.billing.application.CustomerService;
+import ca.fleetops.billing.domain.ChargeRules;
 import ca.fleetops.billing.domain.CustomerProfile;
 import ca.fleetops.platform.audit.Refusals;
 import jakarta.servlet.http.HttpServletRequest;
 
 /** RFC 9457 answers for the billing module. Fixed text only. */
-@RestControllerAdvice(assignableTypes = {BillingController.class, CustomerController.class, OrderTermsController.class})
+@RestControllerAdvice(assignableTypes = {BillingController.class, CustomerController.class, OrderTermsController.class, ChargeController.class})
 class BillingProblemAdvice {
 
     @ExceptionHandler(BillingProblem.class)
@@ -63,6 +65,31 @@ class BillingProblemAdvice {
                 "Someone else changed this at the same time. Open it again to see the latest version.");
         answer.setProperty("currentVersion", stale.currentVersion());
         Refusals.code(request, "stale-version");
+        return answer;
+    }
+
+    @ExceptionHandler(ChargeRules.Invalid.class)
+    ProblemDetail invalidCharge(ChargeRules.Invalid error, HttpServletRequest request) {
+        Refusals.code(request, error.getMessage());
+        return problem(HttpStatus.BAD_REQUEST, error.getMessage(), "Check the charge fields, precision and reason.");
+    }
+
+    @ExceptionHandler(ChargeService.Conflict.class)
+    ProblemDetail chargeConflict(ChargeService.Conflict error, HttpServletRequest request) {
+        String code = error.getMessage();
+        Refusals.code(request, code);
+        String detail = switch (code) {
+            case "possible-duplicate" -> "Review the matching charges before confirming a duplicate with a reason.";
+            case "independent-approval-required" -> "Ask a different approver to review this charge.";
+            case "self-approval-not-allowed" -> "The sole-approver exception is off, or someone else can now approve. Ask another approver.";
+            case "sole-approver-required" -> "The exception is only for organizations where you are the only person who can approve charges.";
+            case "stale-terms", "terms-required", "currency-mismatch" -> "Review the order terms and billing currency.";
+            default -> "Reload the charge and check its version and status.";
+        };
+        ProblemDetail answer = problem(HttpStatus.CONFLICT, code, detail);
+        if (!error.matches().isEmpty()) {
+            answer.setProperty("matches", error.matches());
+        }
         return answer;
     }
 

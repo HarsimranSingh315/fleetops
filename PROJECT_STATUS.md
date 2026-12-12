@@ -126,21 +126,13 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    CR-31 (PR #110) and their revisions (PR #112, still **proposed**, carrier validation pending), ADR-0023 charge
    design (PR #118, direction approved by the founder for synthetic development on 12 Dec 2026), status (PR #111).
    **WF-04 A2 merged (PR #114, 12 Dec 2026):** customer billing profiles (#113) and customer-specific readiness
-   (#115, PR #116). CI on a2e495a: 584 backend tests, 0 failures. Known limit: readiness reads the customer's
-   current profile, not the terms agreed for the order (fix proposed in #120).
-   **Waiting for founder review (CI green, evidence on each PR):**
-   - PR #107: ADR-0021 safe document processing (#102), accepted in direction, not implemented. Main merged in again
-     on 12 Dec (index rows 021–023 kept).
-   - PR #124: ADR-0024 and CR-32, versioned commercial terms per order (#120), **proposed**.
-   - PR #125: ADR-0023 refinements (#121): no self-approval with an audited sole-approver policy, duplicate review,
-     lifecycle where rejected or voided charges never block, money rules and unsupported inputs. **Proposed.**
-   - PR #126: document-processing licence review (#123): PDFBox cleared in principle; libheif/libde265 fine as a
-     separate program; **HEVC patent question open**, so HEIC stays off.
-
-   **Next build step:** WF-04 A3a, charge lines API (#122). #114 is merged; it starts once the founder decides on
-   #121 (sole-approver policy; zero and negative amounts). A2.1 (#120) is built after ADR-0024 is approved.
-   **Founder decisions open:** #120 (capture moment, amendment roles, `TERMS_DIFFER_FROM_PROFILE`), #121 (see above),
-   #123 (HEIC approach, encrypted PDFs). **Pending carrier validation:** release rule (#100,
+   (#115, PR #116). PR #127 (#120) captures commercial terms per order. See #120, #121 and #123 for the
+   12 Dec decisions. ADR-0024 (#124), charge refinements (#125) and licence review (#126) merged.
+   **WF-04 A3a (#122), in review on top of #127:** charge storage, immutable history, exact amounts,
+   order terms checks and independent approval guards. The draft on top of #128 adds proposals, updates, withdrawals,
+   independent approvals, rejections and voids with duplicate checks and idempotency. No self-approval.
+   Next: verify PostgreSQL and permission tests before merge. Sole-approver policy remains pending. HEIC remains off. ADR-0021 (#107) needs reconciliation with main.
+   **Pending carrier validation:** release rule (#100,
    `wip/95-release-at-delivery` not to be merged), correction rules (#101), charge types, approvers and detention
    terms (#117, #121). **UX:** prototype v3 on #104 (synthetic data); carrier sessions (UX-01) still come before any
    production workspace.

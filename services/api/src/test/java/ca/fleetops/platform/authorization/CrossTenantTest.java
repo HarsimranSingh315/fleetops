@@ -93,6 +93,8 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("PUT /api/v1/customers/{id}", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/orders/{id}/customer", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("PUT /api/v1/orders/{id}/customer", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/orders/{id}/terms", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/orders/{id}/terms", Scope.ORGANIZATION_RECORD);
     }
 
     @Autowired
@@ -197,6 +199,9 @@ class CrossTenantTest extends PostgresIntegrationTest {
             case "GET /api/v1/orders/{id}/customer" -> request.get("/api/v1/orders/" + orderA + "/customer").statusCode();
             case "PUT /api/v1/orders/{id}/customer" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                     .body(Map.of("customerId", customerA.toString())).put("/api/v1/orders/" + orderA + "/customer").statusCode();
+            case "GET /api/v1/orders/{id}/terms" -> request.get("/api/v1/orders/" + orderA + "/terms").statusCode();
+            case "POST /api/v1/orders/{id}/terms" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("reason", "reviewed_existing_order", "expectedVersion", 0)).post("/api/v1/orders/" + orderA + "/terms").statusCode();
             default -> throw new AssertionError("No cross-tenant request written for " + endpoint);
         };
     }
@@ -224,6 +229,7 @@ class CrossTenantTest extends PostgresIntegrationTest {
         assertThat(text("SELECT version::text || ' ' || legal_name FROM fleetops.customer WHERE organization_id = ?", orgA))
                 .isEqualTo("0 Synthetic Customer A");
         assertThat(text("SELECT count(*)::text FROM fleetops.order_customer WHERE organization_id = ?", orgA)).isEqualTo("0");
+        assertThat(text("SELECT count(*)::text FROM fleetops.order_commercial_terms WHERE organization_id = ?", orgA)).isEqualTo("0");
     }
 
     private void syntheticOrganizations() throws SQLException {

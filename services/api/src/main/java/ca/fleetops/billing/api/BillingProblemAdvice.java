@@ -12,7 +12,7 @@ import ca.fleetops.platform.audit.Refusals;
 import jakarta.servlet.http.HttpServletRequest;
 
 /** RFC 9457 answers for the billing module. Fixed text only. */
-@RestControllerAdvice(assignableTypes = {BillingController.class, CustomerController.class})
+@RestControllerAdvice(assignableTypes = {BillingController.class, CustomerController.class, OrderTermsController.class})
 class BillingProblemAdvice {
 
     @ExceptionHandler(BillingProblem.class)
@@ -27,6 +27,14 @@ class BillingProblemAdvice {
             case CUSTOMER_INACTIVE -> problem(HttpStatus.CONFLICT, "customer-inactive",
                     "This customer is inactive. Make it active first, or choose another customer.");
             case VERSION_REQUIRED -> problem(HttpStatus.BAD_REQUEST, "version-required", "Send the version you opened the profile at.");
+            case TERMS_AMENDMENT_REQUIRED -> problem(HttpStatus.CONFLICT, "terms-amendment-required",
+                    "This order already has a billing customer. Changing it is an amendment: send the order's current terms version.");
+            case INVALID_TERMS_REASON -> problem(HttpStatus.BAD_REQUEST, "invalid-reason",
+                    "Choose an allowed reason. For \"other\", write a short explanation (up to 200 characters).");
+            case TERMS_UNCHANGED -> problem(HttpStatus.CONFLICT, "terms-unchanged",
+                    "The customer's profile already matches this order's terms. Nothing was changed.");
+            case BILLING_CUSTOMER_MISSING -> problem(HttpStatus.CONFLICT, "billing-customer-missing",
+                    "Choose the order's billing customer first.");
         };
         Refusals.code(request, (String) answer.getProperties().get("code"));
         return answer;
@@ -52,7 +60,7 @@ class BillingProblemAdvice {
     @ExceptionHandler(CustomerService.StaleVersion.class)
     ProblemDetail stale(CustomerService.StaleVersion stale, HttpServletRequest request) {
         ProblemDetail answer = problem(HttpStatus.CONFLICT, "stale-version",
-                "Someone else changed this customer. Open it again to see the latest version.");
+                "Someone else changed this at the same time. Open it again to see the latest version.");
         answer.setProperty("currentVersion", stale.currentVersion());
         Refusals.code(request, "stale-version");
         return answer;

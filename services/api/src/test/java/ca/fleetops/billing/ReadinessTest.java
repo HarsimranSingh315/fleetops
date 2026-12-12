@@ -58,4 +58,24 @@ class ReadinessTest {
         assertThat(result.checks()).filteredOn(c -> c.code() == Code.REQUIRED_DOCUMENT_NOT_VERIFIABLE)
                 .allMatch(c -> c.state() == State.UNKNOWN);
     }
+
+    @Test
+    void FIN02_withoutOrderTermsNothingAboutCurrencyTermsOrDocumentsIsAssumed() {
+        Readiness.Result result = Readiness.of(1, new Readiness.CustomerFacts(List.of(), null, null, List.of(), true, List.of()));
+        assertThat(result.ready()).isFalse();
+        assertThat(result.checks()).contains(new Readiness.Check(Code.ORDER_TERMS_REVIEW_REQUIRED, State.BLOCKER));
+        assertThat(result.checks()).extracting(Readiness.Check::code)
+                .doesNotContain(Code.PAYMENT_TERMS_MISSING, Code.BILLING_CURRENCY_MISSING, Code.TERMS_DIFFER_FROM_PROFILE);
+    }
+
+    @Test
+    void FIN02_aProfileDifferenceIsShownButNeverBlocks() {
+        Readiness.Result result = Readiness.of(1, new Readiness.CustomerFacts(List.of(), 30, "CAD", List.of("pod"), false,
+                List.of("billingCurrency")));
+        assertThat(result.checks()).contains(new Readiness.Check(Code.TERMS_DIFFER_FROM_PROFILE, State.INFO, List.of("billingCurrency")));
+        // Still not ready, but only because of the unknowns (charges, problems, tax), not the difference.
+        assertThat(result.checks()).filteredOn(c -> c.state() == State.BLOCKER).isEmpty();
+        assertThat(result.checks()).filteredOn(c -> c.state() == State.UNKNOWN).extracting(Readiness.Check::code)
+                .containsExactly(Code.CHARGES_NOT_ENTERED, Code.PROBLEMS_NOT_TRACKED, Code.FINANCIAL_INFORMATION_INCOMPLETE);
+    }
 }

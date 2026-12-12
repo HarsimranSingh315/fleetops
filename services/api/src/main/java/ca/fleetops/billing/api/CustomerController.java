@@ -47,7 +47,11 @@ public class CustomerController {
         }
     }
 
-    public record OrderCustomerRequest(UUID customerId) {
+    /**
+     * {@code expectedTermsVersion} is needed only to change a customer already set (an amendment, WF-04 A2.1): the
+     * order's current terms version, 0 when it has none.
+     */
+    public record OrderCustomerRequest(UUID customerId, Integer expectedTermsVersion) {
     }
 
     private final CustomerService customers;
@@ -102,7 +106,10 @@ public class CustomerController {
         return customers.orderCustomer(id);
     }
 
-    /** Sets which (active) customer pays for an order. Idempotent. */
+    /**
+     * Sets which (active) customer pays for an order; the first time, its commercial terms version 1 is captured.
+     * Changing it later is an amendment ({@code orders.terms} and {@code expectedTermsVersion}). Idempotent.
+     */
     @PutMapping("/api/v1/orders/{id}/customer")
     @Access(value = AccessLevel.PERMISSION, permission = Permission.ORDERS_CUSTOMER)
     public ResponseEntity<String> setOrderCustomer(@PathVariable("id") UUID id, @RequestBody OrderCustomerRequest request,
@@ -111,7 +118,7 @@ public class CustomerController {
             throw new BillingProblem(BillingProblem.Kind.CUSTOMER_NOT_FOUND);
         }
         return commands.run("order.customer", idempotencyKey, request, Map.of("id", id.toString()), HttpStatus.OK,
-                customers::requireMaySetOrderCustomer, () -> customers.setOrderCustomer(id, request.customerId()));
+                customers::requireMaySetOrderCustomer, () -> customers.setOrderCustomer(id, request.customerId(), request.expectedTermsVersion()));
     }
 
     private static int number(String value) {

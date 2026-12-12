@@ -99,6 +99,10 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("POST /api/v1/loads/{id}/charges/{chargeId}/reject", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("POST /api/v1/loads/{id}/charges/{chargeId}/void", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("POST /api/v1/loads/{id}/charges/{chargeId}/withdraw", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/loads/{id}/charges", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/loads/{id}/charges/{chargeId}", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/billing/policy", Scope.ORGANIZATION);
+        CATALOGUE.put("PUT /api/v1/billing/policy", Scope.ORGANIZATION);
         CATALOGUE.put("GET /api/v1/orders/{id}/terms", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("POST /api/v1/orders/{id}/terms", Scope.ORGANIZATION_RECORD);
     }
@@ -205,6 +209,11 @@ class CrossTenantTest extends PostgresIntegrationTest {
             case "GET /api/v1/orders/{id}/customer" -> request.get("/api/v1/orders/" + orderA + "/customer").statusCode();
             case "PUT /api/v1/orders/{id}/customer" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                     .body(Map.of("customerId", customerA.toString())).put("/api/v1/orders/" + orderA + "/customer").statusCode();
+            case "GET /api/v1/loads/{id}/charges" -> request.get("/api/v1/loads/" + loadA + "/charges").statusCode();
+            case "GET /api/v1/loads/{id}/charges/{chargeId}" -> request.get("/api/v1/loads/" + loadA + "/charges/" + UUID.randomUUID()).statusCode();
+            case "GET /api/v1/billing/policy" -> request.get("/api/v1/billing/policy").statusCode();
+            case "PUT /api/v1/billing/policy" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("selfApprovalEnabled", false, "expectedVersion", 0)).put("/api/v1/billing/policy").statusCode();
             case "POST /api/v1/loads/{id}/charges" -> request
                     .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                     .body(Map.of("expectedVersion", 1)).post("/api/v1/loads/" + loadA + "/charges").statusCode();

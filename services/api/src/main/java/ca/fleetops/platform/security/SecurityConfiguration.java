@@ -108,6 +108,9 @@ public class SecurityConfiguration {
                         "/api/v1/loads/*/charges/*/reject", "/api/v1/loads/*/charges/*/void",
                         "/api/v1/loads/*/charges/*/withdraw").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/v1/loads/*/charges/*").authenticated()
+                // WF-04 A3a follow-up (#122): reading charges, and the sole-approver exception.
+                .requestMatchers(HttpMethod.GET, "/api/v1/loads/*/charges", "/api/v1/loads/*/charges/*", "/api/v1/billing/policy").authenticated()
+                .requestMatchers(HttpMethod.PUT, "/api/v1/billing/policy").authenticated()
                 // WF-04 A1 (#103): the read-only billing readiness queue.
                 .requestMatchers(HttpMethod.GET, "/api/v1/billing/readiness").authenticated()
                 // WF-04 A2 (#113): customer billing profiles and the customer paying for an order.

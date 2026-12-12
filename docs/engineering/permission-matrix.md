@@ -36,6 +36,7 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `orders.customer` | ✓ | ✓ | | ✓ | | ✓ | |
 | `charges.propose` | ✓ | ✓ | | ✓ | | ✓ | |
 | `charges.approve` | ✓ | | | | | ✓ | |
+| `billing.policy` | ✓ | | | | | | |
 | `orders.terms` | ✓ | | | | | ✓ | |
 
 **`billing.read`** (WF-04 A1, #103; founder decision, 12 Dec 2026). Owner, admin and accounting see the
@@ -111,6 +112,15 @@ download it. A separate document permission can come later if a carrier wants ot
 | `POST /api/v1/loads/{id}/charges/{chargeId}/reject` | `charges.approve` (idempotent) |
 | `POST /api/v1/loads/{id}/charges/{chargeId}/void` | `charges.approve` (idempotent) |
 | `POST /api/v1/loads/{id}/charges/{chargeId}/withdraw` | `charges.propose` (idempotent) |
+| `GET /api/v1/loads/{id}/charges` | `charges.propose` (totals per currency; rejected, withdrawn and voided count nowhere) |
+| `GET /api/v1/loads/{id}/charges/{chargeId}` | `charges.propose` (with its history) |
+| `GET /api/v1/billing/policy` | `charges.approve` |
+| `PUT /api/v1/billing/policy` | `billing.policy` (idempotent; turning it on needs a reason and exactly one possible approver: the owner) |
+
+**`billing.policy`** (#122, founder decisions on #121, 12 Dec 2026). Only the owner turns the sole-approver
+exception on or off. It is off by default, needs a reason, applies only while one member can approve charges,
+and is suspended automatically (until turned on again) when an approver role or membership changes. Every use
+is flagged on the charge and audited.
 | `GET /api/v1/orders/{id}/terms` | `customers.view` (versions and differences from the current profile) |
 | `POST /api/v1/orders/{id}/terms` | `orders.terms` (idempotent; reason and current version required) |
 

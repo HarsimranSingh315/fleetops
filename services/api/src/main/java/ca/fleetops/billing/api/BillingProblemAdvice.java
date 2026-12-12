@@ -81,6 +81,8 @@ class BillingProblemAdvice {
         String detail = switch (code) {
             case "possible-duplicate" -> "Review the matching charges before confirming a duplicate with a reason.";
             case "independent-approval-required" -> "Ask a different approver to review this charge.";
+            case "self-approval-not-allowed" -> "The sole-approver exception is off, or someone else can now approve. Ask another approver.";
+            case "sole-approver-required" -> "The exception is only for organizations where you are the only person who can approve charges.";
             case "stale-terms", "terms-required", "currency-mismatch" -> "Review the order terms and billing currency.";
             default -> "Reload the charge and check its version and status.";
         };

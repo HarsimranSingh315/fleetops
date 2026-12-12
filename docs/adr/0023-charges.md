@@ -73,6 +73,13 @@ FleetOps never invents a rate, a tax or a contract term.
 
 When all charges are approved and none of these apply, the charge check is met. The other checks still apply.
 
+**As built (A3b, #135):** rejected, withdrawn and voided charges are never read. The line haul must be approved
+*in the order terms' currency*. Each check lists the affected charge IDs, the roles that can resolve it (read from
+the permission matrix) and the next actions, plus those the caller may take now. Totals are per currency for each
+load and for the page. "Needs evidence" means lumper and other (§3); which types need evidence is pending carrier
+validation, and receipts can't be uploaded yet (documents hold PODs only), so a lumper charge stays blocked until
+receipt documents exist. Problems and tax stay unknown, so no load is ready yet.
+
 ### 5. Concurrency and idempotency
 
 - Every command is idempotent (CR-14) and carries the charge's `version` (`stale-version` otherwise).

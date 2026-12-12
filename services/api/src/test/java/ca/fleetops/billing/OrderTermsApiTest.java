@@ -271,18 +271,18 @@ class OrderTermsApiTest extends PostgresIntegrationTest {
                 SELECT organization_id, ?, id, order_id, 1, 'line_haul', ?::numeric, 1.00, ?, false, ?, ?
                 FROM fleetops.freight_load WHERE order_id = ?
                 """;
-        assertThatThrownBy(() -> admin(insert, charge, "1", "USD", ownerMembershipA, ownerMembershipA, order))
+        assertThatThrownBy(() -> chargeWrite(insert, charge, "1", "USD", ownerMembershipA, ownerMembershipA, order))
                 .isInstanceOf(SQLException.class).hasMessageContaining("review current order terms");
         for (String invalid : List.of("0", "-1", "0.001", "0.1234", "1000000000")) {
-            assertThatThrownBy(() -> admin(insert, charge, invalid, "CAD", ownerMembershipA, ownerMembershipA, order))
+            assertThatThrownBy(() -> chargeWrite(insert, charge, invalid, "CAD", ownerMembershipA, ownerMembershipA, order))
                     .isInstanceOf(SQLException.class).hasMessageContaining("check constraint");
         }
-        admin(insert, charge, "0.125", "CAD", ownerMembershipA, ownerMembershipA, order);
+        chargeWrite(insert, charge, "0.125", "CAD", ownerMembershipA, ownerMembershipA, order);
         String approve = "UPDATE fleetops.charge SET status = 'approved', version = 2, changed_by = ? WHERE id = ?";
-        assertThatThrownBy(() -> admin(approve, ownerMembershipA, charge))
+        assertThatThrownBy(() -> chargeWrite(approve, ownerMembershipA, charge))
                 .hasMessageContaining("independent approval required");
-        admin(approve, reviewer, charge);
-        assertThatThrownBy(() -> admin(approve, reviewer, charge)).hasMessageContaining("invalid charge identity or version");
+        chargeWrite(approve, reviewer, charge);
+        assertThatThrownBy(() -> chargeWrite(approve, reviewer, charge)).hasMessageContaining("invalid charge identity or version");
         assertThat(texts("""
                 SELECT (snapshot->>'status') || ':' || (snapshot->>'amount') FROM fleetops.charge_event
                 WHERE charge_id = ?::uuid ORDER BY version
@@ -311,7 +311,7 @@ class OrderTermsApiTest extends PostgresIntegrationTest {
         UUID second = customer(orgA, "Second Carrier", "USD", 15, "{pod}");
         setCustomer(dispatcherA, orgA, order, first, null).then().statusCode(200);
         UUID charge = UUID.randomUUID();
-        admin("""
+        chargeWrite("""
                 INSERT INTO fleetops.charge (organization_id, id, load_id, order_id, terms_version,
                     charge_type, unit_amount, currency, taxable, proposed_by, changed_by)
                 SELECT organization_id, ?, id, order_id, 1, 'line_haul', 25.00, 'CAD', false, ?, ?
@@ -319,9 +319,27 @@ class OrderTermsApiTest extends PostgresIntegrationTest {
                 """, charge, ownerMembershipA, ownerMembershipA, order);
         setCustomer(accountingA, orgA, order, second, 1).then().statusCode(200);
         UUID reviewer = member(orgA, person("auth0|review-" + shortId()), "accounting");
-        assertThatThrownBy(() -> admin("UPDATE fleetops.charge SET status = 'approved', version = 2, changed_by = ? WHERE id = ?",
+        assertThatThrownBy(() -> chargeWrite("UPDATE fleetops.charge SET status = 'approved', version = 2, changed_by = ? WHERE id = ?",
                 reviewer, charge)).hasMessageContaining("review current order terms");
         assertThat(texts("SELECT status FROM fleetops.charge WHERE id = ?::uuid", charge.toString())).containsExactly("proposed");
+    }
+
+    // This slice keeps application writes disabled. Exercise the database as a fixture writer with
+    // the same transaction-local tenant context that the history trigger receives from the API.
+    private void chargeWrite(String sql, Object... params) throws SQLException {
+        try (Connection c = connectAsAdministrator()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement context = c.prepareStatement("SELECT set_config('app.org_id', ?, true)");
+                    PreparedStatement command = c.prepareStatement(sql)) {
+                context.setString(1, orgA.toString());
+                context.execute();
+                for (int i = 0; i < params.length; i++) {
+                    command.setObject(i + 1, params[i]);
+                }
+                command.executeUpdate();
+                c.commit();
+            }
+        }
     }
 
     // ---- helpers -----------------------------------------------------------------------------

@@ -7,7 +7,7 @@ work, pending founder decisions, child issues, PRs, CI evidence and the next tas
 
 **Last updated:** 2026-12-12 by Claude (cloud workspace)
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
-WF-04 (prepare an invoice) in progress, in slices (#94): A1 merged; A2 with readiness in review (#114); charge and commercial-terms designs in review. Platform foundation (B1–B5) items still open are listed below.
+WF-04 (prepare an invoice) in progress, in slices (#94): A1 and A2 merged; charge and commercial-terms designs in review. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -125,10 +125,10 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    WF-04 A1 billing readiness API with `billing.read` (PR #106), stale-tab browser test (PR #109), ADR-0022 and
    CR-31 (PR #110) and their revisions (PR #112, still **proposed**, carrier validation pending), ADR-0023 charge
    design (PR #118, direction approved by the founder for synthetic development on 12 Dec 2026), status (PR #111).
+   **WF-04 A2 merged (PR #114, 12 Dec 2026):** customer billing profiles (#113) and customer-specific readiness
+   (#115, PR #116). CI on a2e495a: 584 backend tests, 0 failures. Known limit: readiness reads the customer's
+   current profile, not the terms agreed for the order (fix proposed in #120).
    **Waiting for founder review (CI green, evidence on each PR):**
-   - PR #114: WF-04 A2 customer billing profiles (#113) **and** customer-specific readiness (#115, PR #116 merged
-     into this branch). Combined CI on a2e495a: 584 backend tests, 0 failures. Known limit: readiness reads the
-     customer's current profile (fixed by #120 below).
    - PR #107: ADR-0021 safe document processing (#102), accepted in direction, not implemented. Main merged in again
      on 12 Dec (index rows 021–023 kept).
    - PR #124: ADR-0024 and CR-32, versioned commercial terms per order (#120), **proposed**.
@@ -137,7 +137,7 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    - PR #126: document-processing licence review (#123): PDFBox cleared in principle; libheif/libde265 fine as a
      separate program; **HEVC patent question open**, so HEIC stays off.
 
-   **Next build step:** WF-04 A3a, charge lines API (#122). It starts after #114 is merged and the founder decides on
+   **Next build step:** WF-04 A3a, charge lines API (#122). #114 is merged; it starts once the founder decides on
    #121 (sole-approver policy; zero and negative amounts). A2.1 (#120) is built after ADR-0024 is approved.
    **Founder decisions open:** #120 (capture moment, amendment roles, `TERMS_DIFFER_FROM_PROFILE`), #121 (see above),
    #123 (HEIC approach, encrypted PDFs). **Pending carrier validation:** release rule (#100,

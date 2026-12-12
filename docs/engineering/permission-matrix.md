@@ -34,6 +34,7 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `customers.view` | ✓ | ✓ | ✓ | ✓ | | ✓ | |
 | `customers.manage` | ✓ | ✓ | | | | ✓ | |
 | `orders.customer` | ✓ | ✓ | | ✓ | | ✓ | |
+| `orders.terms` | ✓ | | | | | ✓ | |
 
 **`billing.read`** (WF-04 A1, #103; founder decision, 12 Dec 2026). Owner, admin and accounting see the
 read-only "ready to bill" queue. Approving charges, issuing invoices and overriding readiness will be separate
@@ -44,6 +45,10 @@ and driver get nothing for now.
 12 Dec 2026 directive for "dedicated customer permissions", to confirm). Owner, admin and accounting keep the
 billing profiles. Manager and dispatcher can see them; the dispatcher also chooses which customer pays when
 taking an order, and accounting can correct that choice. Support and driver see no customers.
+
+**`orders.terms`** (WF-04 A2.1, #120; founder decision, 12 Dec 2026). Only owner and accounting amend an
+order's commercial terms (a new version, with a reason) or review an older order that has no terms. Changing
+an order's billing customer after it was first set is such an amendment, so it needs this permission too.
 
 **`/me` and `profile.read`.** Every active FleetOps account may read its own account through
 `GET /api/v1/me`, including **before choosing an organization**: the website needs it to show the
@@ -97,7 +102,9 @@ download it. A separate document permission can come later if a carrier wants ot
 | `POST /api/v1/customers` | `customers.manage` (idempotent; a possible duplicate needs `confirmDuplicate`) |
 | `PUT /api/v1/customers/{id}` | `customers.manage` (idempotent; needs the `version` it was read at) |
 | `GET /api/v1/orders/{id}/customer` | `customers.view` |
-| `PUT /api/v1/orders/{id}/customer` | `orders.customer` (idempotent; active customers only) |
+| `PUT /api/v1/orders/{id}/customer` | `orders.customer` (idempotent; active customers only; changing an existing customer also needs `orders.terms`) |
+| `GET /api/v1/orders/{id}/terms` | `customers.view` (versions and differences from the current profile) |
+| `POST /api/v1/orders/{id}/terms` | `orders.terms` (idempotent; reason and current version required) |
 
 Expected answers per endpoint and caller (including other organizations, people without an account and
 anonymous callers) are written out by hand in `PermissionMatrixTest`, independently of this table and of

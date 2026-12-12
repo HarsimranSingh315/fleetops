@@ -90,30 +90,62 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
     }
 
     @Test
-    void FIN02_theOrdersCustomerDecidesTheCustomerChecks() throws SQLException {
+    void FIN02_anOlderOrderWithACustomerButNoTermsNeedsAReviewAndNothingIsAssumed() throws SQLException {
         UUID load = deliveredLoad("BILL-CUST", "2026-12-01 10:00+00");
         UUID customer = UUID.randomUUID();
         admin("INSERT INTO fleetops.customer (id, organization_id, legal_name, billing_email, required_documents, created_by_membership, "
                 + "updated_by_membership) VALUES (?, ?, 'Prairie Foods Ltd', 'ap@prairie.example', '{pod,bol}', ?, ?)",
                 customer, orgA, membershipA, membershipA);
+        // As an order from before commercial terms existed: a customer, no terms version.
         admin("INSERT INTO fleetops.order_customer (organization_id, order_id, customer_id, set_by_membership) "
                 + "SELECT organization_id, order_id, ?, ? FROM fleetops.freight_load WHERE id = ?", customer, membershipA, load);
         JsonPath page = get(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
         assertThat(page.getString("items[0].customerName")).isEqualTo("Prairie Foods Ltd");
         assertThat(page.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "BILLING_PROFILE_INCOMPLETE",
+                "ORDER_TERMS_REVIEW_REQUIRED", "CHARGES_NOT_ENTERED", "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
+        assertThat(page.getList("items[0].checks[2].details")).containsExactly("addressLine1", "city", "region", "postalCode", "country");
+        assertThat(page.getString("items[0].billingCurrency")).isNull();
+        assertThat(page.getString("items[0].termsVersion")).isNull();
+
+        // The review records version 1 from the profile as it is now; its gaps become the order's blockers.
+        UUID order = orderOfLoad(load);
+        amend(accountingA, orgA, order, "reviewed_existing_order", 0).then().statusCode(201);
+        JsonPath reviewed = get(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
+        assertThat(reviewed.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "BILLING_PROFILE_INCOMPLETE",
                 "PAYMENT_TERMS_MISSING", "BILLING_CURRENCY_MISSING", "REQUIRED_DOCUMENT_NOT_VERIFIABLE", "CHARGES_NOT_ENTERED",
                 "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
-        assertThat(page.getList("items[0].checks[2].details")).containsExactly("addressLine1", "city", "region", "postalCode", "country");
-        assertThat(page.getList("items[0].checks[5].details")).containsExactly("bol");
-        assertThat(page.getBoolean("items[0].ready")).isFalse();
-        // Completing the profile removes those blockers; the unknowns stay, so the load is still not ready.
-        admin("UPDATE fleetops.customer SET address_line1 = '1 Synthetic Way', city = 'Calgary', region = 'AB', postal_code = 'T2P 0A1', "
-                + "country = 'CA', payment_terms_days = 30, billing_currency = 'CAD', required_documents = '{pod}', version = version + 1 "
-                + "WHERE id = ?", customer);
+        assertThat(reviewed.getList("items[0].checks[5].details")).containsExactly("bol");
+        assertThat(reviewed.getInt("items[0].termsVersion")).isEqualTo(1);
+    }
+
+    @Test
+    void FIN02_aProfileChangeAfterDeliveryDoesNotChangeTheLoadsTerms() throws SQLException {
+        UUID load = deliveredLoad("BILL-TERMS", "2026-12-11 10:00+00");
+        UUID customer = UUID.randomUUID();
+        admin("INSERT INTO fleetops.customer (id, organization_id, legal_name, billing_email, address_line1, city, region, postal_code, country, "
+                + "billing_currency, payment_terms_days, created_by_membership, updated_by_membership) "
+                + "VALUES (?, ?, 'Northline Retail', 'ap@northline.example', '1 Synthetic Way', 'Calgary', 'AB', 'T2P 0A1', 'CA', 'CAD', 30, ?, ?)",
+                customer, orgA, membershipA, membershipA);
+        UUID order = orderOfLoad(load);
+        given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(io.restassured.http.ContentType.JSON)
+                .body(java.util.Map.of("customerId", customer.toString())).put("/api/v1/orders/" + order + "/customer").then().statusCode(200);
+        // Dec 15: the customer moves to USD, net 45, POD and BOL.
+        admin("UPDATE fleetops.customer SET billing_currency = 'USD', payment_terms_days = 45, required_documents = '{pod,bol}', "
+                + "version = version + 1 WHERE id = ?", customer);
+        JsonPath page = get(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
+        assertThat(page.getString("items[0].billingCurrency")).isEqualTo("CAD");
+        assertThat(page.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "TERMS_DIFFER_FROM_PROFILE",
+                "CHARGES_NOT_ENTERED", "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
+        assertThat(page.getString("items[0].checks[2].state")).isEqualTo("INFO");
+        assertThat(page.getList("items[0].checks[2].details")).containsExactly("billingCurrency", "paymentTermsDays", "requiredDocuments");
+        // Applied on purpose, with a reason: now the order uses the new terms, and the earlier version is kept.
+        amend(accountingA, orgA, order, "customer_profile_updated", 1).then().statusCode(201);
         JsonPath after = get(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
-        assertThat(after.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "CHARGES_NOT_ENTERED",
-                "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
-        assertThat(after.getString("items[0].billingCurrency")).isEqualTo("CAD");
+        assertThat(after.getString("items[0].billingCurrency")).isEqualTo("USD");
+        assertThat(after.getInt("items[0].termsVersion")).isEqualTo(2);
+        assertThat(after.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "REQUIRED_DOCUMENT_NOT_VERIFIABLE",
+                "CHARGES_NOT_ENTERED", "PROBLEMS_NOT_TRACKED", "FINANCIAL_INFORMATION_INCOMPLETE");
         assertThat(after.getBoolean("items[0].ready")).isFalse();
     }
 
@@ -163,6 +195,22 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
     }
 
     // ---- helpers -----------------------------------------------------------------------------
+
+    private static Response amend(String subject, UUID organization, UUID order, String reason, int expectedVersion) {
+        return given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, organization.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(io.restassured.http.ContentType.JSON)
+                .body(java.util.Map.of("reason", reason, "expectedVersion", expectedVersion)).post("/api/v1/orders/" + order + "/terms");
+    }
+
+    private static UUID orderOfLoad(UUID load) throws SQLException {
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement("SELECT order_id FROM fleetops.freight_load WHERE id = ?")) {
+            s.setObject(1, load);
+            try (ResultSet rs = s.executeQuery()) {
+                rs.next();
+                return rs.getObject(1, UUID.class);
+            }
+        }
+    }
 
     private static Response get(String subject, UUID organization, String query) {
         return given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, organization.toString())

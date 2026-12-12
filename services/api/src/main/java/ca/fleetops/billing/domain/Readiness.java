@@ -8,11 +8,15 @@ import java.util.List;
  * customer rules A2, #115). Each check is met, a blocker, or unknown, with details where useful (which fields,
  * which document). A load is ready only when every check is met. Charges, problems and the tax setup aren't held
  * yet, so those checks stay unknown and no load is ready yet: a customer profile alone never makes a load ready.
+ * Since A2.1 (#120) currency, payment terms and required documents come from the order's own commercial terms,
+ * not the customer's live profile. Informational checks ({@link State#INFO}) never block.
  */
 public final class Readiness {
 
     public enum State {
-        MET, BLOCKER, UNKNOWN
+        MET, BLOCKER, UNKNOWN,
+        /** Worth knowing, never blocks (e.g. the customer's profile changed after the order's terms were set). */
+        INFO
     }
 
     /** Stable codes for the website to explain and, later, to offer the action that resolves them. */
@@ -28,6 +32,10 @@ public final class Readiness {
         BILLING_PROFILE_INCOMPLETE,
         PAYMENT_TERMS_MISSING,
         BILLING_CURRENCY_MISSING,
+        /** The order has a customer but no commercial terms version yet (older order): someone must review it (A2.1). */
+        ORDER_TERMS_REVIEW_REQUIRED,
+        /** The customer's current profile differs from the order's terms; details list the fields. Not applied by itself. */
+        TERMS_DIFFER_FROM_PROFILE,
         /** The customer requires a document type FleetOps can't store yet; details name it. */
         REQUIRED_DOCUMENT_NOT_VERIFIABLE,
         /** No charge lines yet (WF-04 A3, FIN-01). */
@@ -53,7 +61,12 @@ public final class Readiness {
      * billing fields not filled in; {@code requiredDocuments} are the customer's document type codes.
      */
     public record CustomerFacts(List<String> missingFields, Integer paymentTermsDays, String billingCurrency,
-            List<String> requiredDocuments) {
+            List<String> requiredDocuments, boolean termsReviewRequired, List<String> fieldsDifferingFromProfile) {
+
+        /** Facts read straight from a profile (no order terms involved). */
+        public CustomerFacts(List<String> missingFields, Integer paymentTermsDays, String billingCurrency, List<String> requiredDocuments) {
+            this(missingFields, paymentTermsDays, billingCurrency, requiredDocuments, false, List.of());
+        }
     }
 
     /** Document types FleetOps can check today (others are reported as not verifiable). */
@@ -83,22 +96,30 @@ public final class Readiness {
             if (!customer.missingFields().isEmpty()) {
                 checks.add(new Check(Code.BILLING_PROFILE_INCOMPLETE, State.BLOCKER, List.copyOf(customer.missingFields())));
             }
-            if (customer.paymentTermsDays() == null) {
-                checks.add(new Check(Code.PAYMENT_TERMS_MISSING, State.BLOCKER));
-            }
-            if (customer.billingCurrency() == null) {
-                checks.add(new Check(Code.BILLING_CURRENCY_MISSING, State.BLOCKER));
-            }
-            for (String document : customer.requiredDocuments()) {
-                if (!VERIFIABLE.contains(document)) {
-                    checks.add(new Check(Code.REQUIRED_DOCUMENT_NOT_VERIFIABLE, State.UNKNOWN, List.of(document)));
+            if (customer.termsReviewRequired()) {
+                // No trustworthy terms for this order: nothing about currency, terms or documents is assumed.
+                checks.add(new Check(Code.ORDER_TERMS_REVIEW_REQUIRED, State.BLOCKER));
+            } else {
+                if (customer.paymentTermsDays() == null) {
+                    checks.add(new Check(Code.PAYMENT_TERMS_MISSING, State.BLOCKER));
+                }
+                if (customer.billingCurrency() == null) {
+                    checks.add(new Check(Code.BILLING_CURRENCY_MISSING, State.BLOCKER));
+                }
+                for (String document : customer.requiredDocuments()) {
+                    if (!VERIFIABLE.contains(document)) {
+                        checks.add(new Check(Code.REQUIRED_DOCUMENT_NOT_VERIFIABLE, State.UNKNOWN, List.of(document)));
+                    }
+                }
+                if (!customer.fieldsDifferingFromProfile().isEmpty()) {
+                    checks.add(new Check(Code.TERMS_DIFFER_FROM_PROFILE, State.INFO, List.copyOf(customer.fieldsDifferingFromProfile())));
                 }
             }
         }
         checks.add(new Check(Code.CHARGES_NOT_ENTERED, State.UNKNOWN));
         checks.add(new Check(Code.PROBLEMS_NOT_TRACKED, State.UNKNOWN));
         checks.add(new Check(Code.FINANCIAL_INFORMATION_INCOMPLETE, State.UNKNOWN));
-        boolean ready = checks.stream().allMatch(c -> c.state() == State.MET);
+        boolean ready = checks.stream().allMatch(c -> c.state() == State.MET || c.state() == State.INFO);
         return new Result(ready, List.copyOf(checks));
     }
 }

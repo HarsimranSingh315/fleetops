@@ -189,7 +189,10 @@ class CustomerApiTest extends PostgresIntegrationTest {
         String second = create(accountingA, orgA, Map.of("legalName", "Second Customer"), UUID.randomUUID()).then().extract().path("customerId");
         assertThat(setCustomer(dispatcherA, orgA, order, first).then().statusCode(200).extract().jsonPath().getString("customer.customerId"))
                 .isEqualTo(first);
-        setCustomer(accountingA, orgA, order, second).then().statusCode(200);
+        // Changing it later is an amendment (WF-04 A2.1): it needs the order's current terms version.
+        assertThat(setCustomer(accountingA, orgA, order, second).jsonPath().getString("code")).isEqualTo("terms-amendment-required");
+        as(accountingA, orgA).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("customerId", second, "expectedTermsVersion", 1)).put("/api/v1/orders/" + order + "/customer").then().statusCode(200);
         assertThat(get(dispatcherA, orgA, "/api/v1/orders/" + order + "/customer").jsonPath().getString("customer.legalName"))
                 .isEqualTo("Second Customer");
         assertThat(texts("SELECT count(*)::text FROM fleetops.audit_event WHERE action = 'order.customer_set' AND target_id = ?::uuid",

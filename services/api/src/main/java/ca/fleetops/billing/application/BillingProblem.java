@@ -14,7 +14,15 @@ public class BillingProblem extends RuntimeException {
         /** An inactive customer can't be chosen for an order. */
         CUSTOMER_INACTIVE,
         /** An update needs the version the form was opened with. */
-        VERSION_REQUIRED
+        VERSION_REQUIRED,
+        /** WF-04 A2.1: changing an order's billing customer is an amendment; send expectedTermsVersion. */
+        TERMS_AMENDMENT_REQUIRED,
+        /** The reason for new order terms is missing or not allowed here. */
+        INVALID_TERMS_REASON,
+        /** The customer's profile already matches the order's terms: nothing to amend. */
+        TERMS_UNCHANGED,
+        /** The order has no billing customer, so it has no terms. */
+        BILLING_CUSTOMER_MISSING
     }
 
     private final Kind kind;

@@ -90,12 +90,15 @@ public class CustomerService {
     private final TransactionTemplate transactions;
     private final CurrentPermissions permissions;
     private final LoadBoard loads;
+    private final OrderTermsService terms;
 
-    public CustomerService(JdbcTemplate jdbc, TransactionTemplate transactions, CurrentPermissions permissions, LoadBoard loads) {
+    public CustomerService(JdbcTemplate jdbc, TransactionTemplate transactions, CurrentPermissions permissions, LoadBoard loads,
+            OrderTermsService terms) {
         this.jdbc = jdbc;
         this.transactions = transactions;
         this.permissions = permissions;
         this.loads = loads;
+        this.terms = terms;
     }
 
     /** Customers of the selected organization, by legal name then ID (stable for paging); {@code q} searches names and reference. */
@@ -196,8 +199,14 @@ public class CustomerService {
         });
     }
 
-    /** Sets (or changes) which customer pays for an order. Only an active customer can be chosen. */
-    public OrderCustomer setOrderCustomer(UUID orderId, UUID customerId) {
+    /**
+     * Sets which customer pays for an order (WF-04 A2, A2.1). The first time, the order's commercial terms version 1
+     * is captured from the customer's current profile. Choosing the same customer again changes nothing. Changing to
+     * another customer is an audited amendment (ADR-0024): it needs {@code orders.terms} and the order's current terms
+     * version ({@code expectedTermsVersion}, 0 when it has none), and records a new terms version.
+     * Only an active customer can be chosen.
+     */
+    public OrderCustomer setOrderCustomer(UUID orderId, UUID customerId, Integer expectedTermsVersion) {
         return transactions.execute(tx -> {
             requireMaySetOrderCustomer();
             UUID membership = membership();
@@ -208,14 +217,25 @@ public class CustomerService {
             if (!"active".equals(customer.status())) {
                 throw new BillingProblem(BillingProblem.Kind.CUSTOMER_INACTIVE);
             }
-            jdbc.update("""
-                    INSERT INTO fleetops.order_customer (organization_id, order_id, customer_id, set_by_membership)
-                    VALUES (fleetops.current_org_id(), ?, ?, ?)
-                    ON CONFLICT (organization_id, order_id) DO UPDATE
-                       SET customer_id = EXCLUDED.customer_id, set_by_membership = EXCLUDED.set_by_membership, set_at = now(),
-                           version = fleetops.order_customer.version + 1
-                     WHERE fleetops.order_customer.customer_id <> EXCLUDED.customer_id""",
-                    orderId, customerId, membership);
+            List<UUID> existing = jdbc.queryForList("SELECT customer_id FROM fleetops.order_customer WHERE order_id = ? FOR UPDATE",
+                    UUID.class, orderId);
+            if (existing.isEmpty()) {
+                try {
+                    jdbc.update("INSERT INTO fleetops.order_customer (organization_id, order_id, customer_id, set_by_membership) "
+                            + "VALUES (fleetops.current_org_id(), ?, ?, ?)", orderId, customerId, membership);
+                } catch (DuplicateKeyException e) {
+                    // Someone set it at the same moment: the caller sees the order's state and can try again knowingly.
+                    throw new StaleVersion(terms.currentVersion(orderId));
+                }
+                terms.captureInitial(orderId, customerId, membership);
+            } else if (!existing.get(0).equals(customerId)) {
+                if (!terms.mayAmend() || expectedTermsVersion == null) {
+                    throw new BillingProblem(terms.mayAmend() ? BillingProblem.Kind.TERMS_AMENDMENT_REQUIRED : BillingProblem.Kind.NOT_ALLOWED);
+                }
+                jdbc.update("UPDATE fleetops.order_customer SET customer_id = ?, set_by_membership = ?, set_at = now(), version = version + 1 "
+                        + "WHERE order_id = ?", customerId, membership, orderId);
+                terms.captureCustomerChange(orderId, customerId, expectedTermsVersion, membership);
+            }
             return new OrderCustomer(orderId, customer);
         });
     }

@@ -130,6 +130,9 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         EXPECTED.put("PUT /api/v1/customers/{id}",             new int[] {200, 200, 403, 403, 403, 200, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/orders/{id}/customer",       new int[] {200, 200, 200, 200, 403, 200, 403, 404, 403, 401});
         EXPECTED.put("PUT /api/v1/orders/{id}/customer",       new int[] {200, 200, 403, 200, 403, 200, 403, 404, 403, 401});
+        // WF-04 A2.1 (#120): order terms are seen with customers.view; amended or reviewed with orders.terms (owner, accounting).
+        EXPECTED.put("GET /api/v1/orders/{id}/terms",          new int[] {200, 200, 200, 200, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/orders/{id}/terms",         new int[] {201, 403, 403, 403, 403, 201, 403, 404, 403, 401});
     }
 
     @Autowired
@@ -259,6 +262,11 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
             case "PUT /api/v1/orders/{id}/customer" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
                     .contentType(ContentType.JSON).body(Map.of("customerId", freshCustomer().toString()))
                     .put("/api/v1/orders/" + orderOf(freshLoad()) + "/customer").statusCode();
+            case "GET /api/v1/orders/{id}/terms" -> request.header(HEADER, inOrganization)
+                    .get("/api/v1/orders/" + orderOf(freshLoad()) + "/terms").statusCode();
+            case "POST /api/v1/orders/{id}/terms" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON).body(Map.of("reason", "reviewed_existing_order", "expectedVersion", 0))
+                    .post("/api/v1/orders/" + olderOrderWithCustomer() + "/terms").statusCode();
             default -> throw new AssertionError("No request written for " + endpoint + "; add one here and a row in EXPECTED");
         };
     }
@@ -304,6 +312,14 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         admin("INSERT INTO fleetops.customer (id, organization_id, legal_name, created_by_membership, updated_by_membership) "
                 + "VALUES (?, ?, ?, ?, ?)", id, orgA, "PM Customer " + id, ownerA, ownerA);
         return id;
+    }
+
+    /** An order of organization A that got a customer before order terms existed (so it needs a review). */
+    private UUID olderOrderWithCustomer() throws SQLException {
+        UUID order = orderOf(freshLoad());
+        admin("INSERT INTO fleetops.order_customer (organization_id, order_id, customer_id, set_by_membership) VALUES (?, ?, ?, ?)",
+                orgA, order, freshCustomer(), ownerA);
+        return order;
     }
 
     private static UUID orderOf(UUID load) throws SQLException {

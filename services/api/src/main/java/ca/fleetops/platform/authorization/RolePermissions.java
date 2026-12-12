@@ -19,6 +19,8 @@ public final class RolePermissions {
             Permission.INVITATIONS_MANAGE, Permission.MEMBERS_MANAGE, Permission.ORDERS_CREATE, Permission.LOADS_VIEW,
             Permission.LOADS_ASSIGN, Permission.LOADS_DISPATCH, Permission.BILLING_READ, Permission.CUSTOMERS_VIEW,
             Permission.CUSTOMERS_MANAGE, Permission.ORDERS_CUSTOMER);
+    /** Owner: everything owner and admin share, plus amending an order's commercial terms (WF-04 A2.1, founder 12 Dec 2026). */
+    private static final Set<Permission> OWNERS = with(PEOPLE_MANAGERS, Permission.ORDERS_TERMS);
     /** Dispatchers create orders and assign drivers and trucks (WF-01 and WF-02, founder 6 Dec 2026). */
     private static final Set<Permission> DISPATCHERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.ORDERS_CREATE, Permission.LOADS_VIEW, Permission.LOADS_ASSIGN, Permission.LOADS_DISPATCH,
@@ -33,10 +35,10 @@ public final class RolePermissions {
     /** Accounting sees the board and billing readiness, read-only (WF-04 A1, founder 12 Dec 2026). */
     private static final Set<Permission> ACCOUNTING = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.LOADS_VIEW, Permission.BILLING_READ, Permission.CUSTOMERS_VIEW, Permission.CUSTOMERS_MANAGE,
-            Permission.ORDERS_CUSTOMER);
+            Permission.ORDERS_CUSTOMER, Permission.ORDERS_TERMS);
 
     static final Map<String, Set<Permission>> MATRIX = Map.of(
-            "owner", PEOPLE_MANAGERS,
+            "owner", OWNERS,
             "admin", PEOPLE_MANAGERS,
             "manager", MANAGERS,
             "dispatcher", DISPATCHERS,
@@ -45,6 +47,12 @@ public final class RolePermissions {
             "driver", EVERY_MEMBER);
 
     private RolePermissions() {
+    }
+
+    private static Set<Permission> with(Set<Permission> base, Permission... more) {
+        Set<Permission> all = EnumSet.copyOf(base);
+        all.addAll(java.util.List.of(more));
+        return all;
     }
 
     /** True when any of the roles grants the permission. */

@@ -36,7 +36,7 @@ public class BillingReadiness {
      * {@code waitingHours} is the whole hours since then (the delivery-to-invoice clock).
      */
     public record Item(UUID loadId, String orderReference, Instant deliveredAt, String delivered, long waitingHours,
-            Integer podVersion, UUID customerId, String customerName, String billingCurrency, boolean ready,
+            Integer podVersion, UUID customerId, String customerName, String billingCurrency, Integer termsVersion, boolean ready,
             List<Readiness.Check> checks) {
     }
 
@@ -53,10 +53,12 @@ public class BillingReadiness {
     private final LoadBoard loads;
     private final DocumentService documents;
     private final CustomerService customers;
+    private final OrderTermsService terms;
 
     public BillingReadiness(JdbcTemplate jdbc, TransactionTemplate transactions, CurrentPermissions permissions, LoadBoard loads,
-            DocumentService documents, CustomerService customers) {
+            DocumentService documents, CustomerService customers, OrderTermsService terms) {
         this.customers = customers;
+        this.terms = terms;
         this.jdbc = jdbc;
         this.transactions = transactions;
         this.permissions = permissions;
@@ -80,19 +82,24 @@ public class BillingReadiness {
             int total = loads.deliveredCount();
             List<LoadBoard.DeliveredLoad> delivered = loads.delivered((int) Math.min((long) page * size, Integer.MAX_VALUE), size);
             Map<UUID, Integer> pods = documents.latestPodVersions(delivered.stream().map(LoadBoard.DeliveredLoad::loadId).toList());
-            Map<UUID, CustomerService.CustomerView> payers = customers.customersOfOrders(
-                    delivered.stream().map(LoadBoard.DeliveredLoad::orderId).distinct().toList());
+            List<UUID> orders = delivered.stream().map(LoadBoard.DeliveredLoad::orderId).distinct().toList();
+            Map<UUID, CustomerService.CustomerView> payers = customers.customersOfOrders(orders);
+            Map<UUID, OrderTermsService.Facts> orderTerms = terms.factsOfOrders(orders);
             Instant now = Instant.now();
             List<Item> items = delivered.stream().map(d -> {
                 Integer pod = pods.get(d.loadId());
                 CustomerService.CustomerView c = payers.get(d.orderId());
+                OrderTermsService.Facts f = orderTerms.get(d.orderId());
+                OrderTermsService.TermsVersion t = f == null ? null : f.current();
+                // Contact details come from the live profile; commercial terms only from the order's own terms (ADR-0024).
                 Readiness.Result result = Readiness.of(pod, c == null ? null : new Readiness.CustomerFacts(
                         CustomerProfile.missingForBilling(c.billingEmail(), c.addressLine1(), c.city(), c.region(), c.postalCode(), c.country()),
-                        c.paymentTermsDays(), c.billingCurrency(), c.requiredDocuments()));
+                        t == null ? null : t.paymentTermsDays(), t == null ? null : t.billingCurrency(),
+                        t == null ? List.of() : t.requiredDocuments(), t == null, f == null ? List.of() : f.differingFields()));
                 long waiting = Math.max(0, Duration.between(d.deliveredAt(), now).toHours());
                 return new Item(d.loadId(), d.orderReference(), d.deliveredAt(), ShownTime.at(d.deliveredAt(), zone), waiting, pod,
-                        c == null ? null : c.customerId(), c == null ? null : c.legalName(), c == null ? null : c.billingCurrency(),
-                        result.ready(), result.checks());
+                        c == null ? null : c.customerId(), c == null ? null : c.legalName(), t == null ? null : t.billingCurrency(),
+                        t == null ? null : t.version(), result.ready(), result.checks());
             }).toList();
             return new Page(page, size, total, items, List.of());
         });

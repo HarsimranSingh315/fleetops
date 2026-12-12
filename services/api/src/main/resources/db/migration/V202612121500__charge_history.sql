@@ -148,6 +148,11 @@ ALTER TABLE fleetops.audit_event ADD CONSTRAINT audit_event_action_check CHECK (
     'customer.created', 'customer.updated', 'order.customer_set', 'order.terms_set',
     'charge.changed', 'request.refused'));
 
+ALTER TABLE fleetops.audit_event DROP CONSTRAINT audit_event_target_type_check;
+ALTER TABLE fleetops.audit_event ADD CONSTRAINT audit_event_target_type_check
+    CHECK (target_type IN ('invitation', 'membership', 'organization', 'freight_order', 'load_assignment',
+                           'freight_load', 'stop_event', 'document', 'customer', 'charge'));
+
 CREATE FUNCTION fleetops.record_charge_event() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE

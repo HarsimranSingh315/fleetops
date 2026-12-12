@@ -23,7 +23,7 @@ import ca.fleetops.platform.tenancy.application.TenantContext;
 
 /**
  * Customer billing profiles and which customer pays for an order (WF-04 A2, #113). Profiles may be incomplete;
- * readiness (#114) says what's missing. Every save keeps an insert-only revision (database trigger), so the
+ * readiness (#115) says what's missing. Every save keeps an insert-only revision (database trigger), so the
  * terms an invoice used can always be found again (WF-04 C). Orders are read only through the dispatch
  * module's public lookup; the association lives in this module's own table.
  */
@@ -230,7 +230,7 @@ public class CustomerService {
         });
     }
 
-    /** For readiness (#114), inside its transaction: the current profile of the customer paying for an order, or null. */
+    /** For readiness (#115), inside its transaction: the current profile of the customer paying for an order, or null. */
     public CustomerView customerOfOrder(UUID orderId) {
         List<CustomerView> found = jdbc.query("SELECT " + prefixed("c") + " FROM fleetops.order_customer oc "
                 + "JOIN fleetops.customer c ON c.organization_id = oc.organization_id AND c.id = oc.customer_id WHERE oc.order_id = ?",

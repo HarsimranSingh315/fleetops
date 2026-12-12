@@ -110,7 +110,7 @@ public record CustomerProfile(String legalName, String operatingName, String ref
                 countryCode, currency, paymentTermsDays, List.copyOf(documents), instructions, state);
     }
 
-    /** Fields a customer needs before its loads can be billed (readiness, #114), by API field name. */
+    /** Fields a customer needs before its loads can be billed (readiness, #115), by API field name. */
     public static List<String> missingForBilling(String billingEmail, String addressLine1, String city, String region,
             String postalCode, String country) {
         List<String> missing = new ArrayList<>();

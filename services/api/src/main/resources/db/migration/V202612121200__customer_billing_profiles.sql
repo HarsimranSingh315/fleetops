@@ -1,7 +1,7 @@
 -- WF-04 A2 (#113): customer billing profiles, their revisions, and the order -> customer association.
 --
 -- * customer: one billing party of an organization. Only the legal name is required, so an incomplete profile
---   can be saved; what's missing becomes a readiness blocker (#114). Optimistic concurrency via version.
+--   can be saved; what's missing becomes a readiness blocker (#115). Optimistic concurrency via version.
 -- * customer_revision: insert-only copy of every saved version (written by trigger), so historical commercial
 --   terms are preserved. Invoices (WF-04 C) will point at the revision they used.
 -- * order_customer: which customer pays for an order. Owned by the billing module (no change to dispatch

@@ -122,6 +122,14 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         EXPECTED.put("GET /api/v1/documents/pods",             new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
         // WF-04 A1 (#103): billing readiness, read-only, for owner, admin and accounting (founder, 12 Dec 2026).
         EXPECTED.put("GET /api/v1/billing/readiness",          new int[] {200, 200, 403, 403, 403, 200, 403, 404, 403, 401});
+        // WF-04 A2 (#113): customers.view (owner, admin, manager, dispatcher, accounting), customers.manage (owner, admin,
+        // accounting), orders.customer (owner, admin, dispatcher, accounting).
+        EXPECTED.put("GET /api/v1/customers",                  new int[] {200, 200, 200, 200, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/customers/{id}",             new int[] {200, 200, 200, 200, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/customers",                 new int[] {201, 201, 403, 403, 403, 201, 403, 404, 403, 401});
+        EXPECTED.put("PUT /api/v1/customers/{id}",             new int[] {200, 200, 403, 403, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/orders/{id}/customer",       new int[] {200, 200, 200, 200, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("PUT /api/v1/orders/{id}/customer",       new int[] {200, 200, 403, 200, 403, 200, 403, 404, 403, 401});
     }
 
     @Autowired
@@ -238,6 +246,19 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
             }
             case "GET /api/v1/documents/pods" -> request.header(HEADER, inOrganization).get("/api/v1/documents/pods").statusCode();
             case "GET /api/v1/billing/readiness" -> request.header(HEADER, inOrganization).get("/api/v1/billing/readiness").statusCode();
+            case "GET /api/v1/customers" -> request.header(HEADER, inOrganization).get("/api/v1/customers").statusCode();
+            case "GET /api/v1/customers/{id}" -> request.header(HEADER, inOrganization).get("/api/v1/customers/" + freshCustomer()).statusCode();
+            case "POST /api/v1/customers" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON).body(Map.of("legalName", "Synthetic Customer " + UUID.randomUUID()))
+                    .post("/api/v1/customers").statusCode();
+            case "PUT /api/v1/customers/{id}" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON).body(Map.of("legalName", "Synthetic Customer " + UUID.randomUUID(), "version", 0))
+                    .put("/api/v1/customers/" + freshCustomer()).statusCode();
+            case "GET /api/v1/orders/{id}/customer" -> request.header(HEADER, inOrganization)
+                    .get("/api/v1/orders/" + orderOf(freshLoad()) + "/customer").statusCode();
+            case "PUT /api/v1/orders/{id}/customer" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON).body(Map.of("customerId", freshCustomer().toString()))
+                    .put("/api/v1/orders/" + orderOf(freshLoad()) + "/customer").statusCode();
             default -> throw new AssertionError("No request written for " + endpoint + "; add one here and a row in EXPECTED");
         };
     }
@@ -275,6 +296,24 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
                 id, orgA, "pending-" + shortId() + "@example.test", UUID.randomUUID().toString().replace("-", "")
                         + UUID.randomUUID().toString().replace("-", ""), ownerA);
         return id;
+    }
+
+    /** A synthetic, active customer of organization A with a unique name. */
+    private UUID freshCustomer() throws SQLException {
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.customer (id, organization_id, legal_name, created_by_membership, updated_by_membership) "
+                + "VALUES (?, ?, ?, ?, ?)", id, orgA, "PM Customer " + id, ownerA, ownerA);
+        return id;
+    }
+
+    private static UUID orderOf(UUID load) throws SQLException {
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement("SELECT order_id FROM fleetops.freight_load WHERE id = ?")) {
+            s.setObject(1, load);
+            try (ResultSet rs = s.executeQuery()) {
+                rs.next();
+                return rs.getObject(1, UUID.class);
+            }
+        }
     }
 
     /** A synthetic order with its load and two stops in organization A, made in one statement. */

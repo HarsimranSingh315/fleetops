@@ -4,7 +4,17 @@ package ca.fleetops.billing.application;
 public class BillingProblem extends RuntimeException {
 
     public enum Kind {
-        ORGANIZATION_REQUIRED, NOT_ALLOWED, INVALID_PAGE
+        ORGANIZATION_REQUIRED, NOT_ALLOWED, INVALID_PAGE,
+        /** WF-04 A2: the customer or the order isn't in this organization. */
+        NOT_FOUND,
+        /** The customer chosen for an order isn't in this organization. */
+        CUSTOMER_NOT_FOUND,
+        /** Another customer already uses this reference. */
+        REFERENCE_TAKEN,
+        /** An inactive customer can't be chosen for an order. */
+        CUSTOMER_INACTIVE,
+        /** An update needs the version the form was opened with. */
+        VERSION_REQUIRED
     }
 
     private final Kind kind;

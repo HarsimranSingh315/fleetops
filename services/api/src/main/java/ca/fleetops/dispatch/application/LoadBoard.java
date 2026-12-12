@@ -127,6 +127,16 @@ public class LoadBoard {
                 (rs, n) -> new DeliveredLoad(rs.getObject(1, UUID.class), rs.getString(2), rs.getTimestamp(3).toInstant()), offset, limit);
     }
 
+    /** For other modules (WF-04 customers), inside their transaction: whether this organization has the order. */
+    public boolean orderExists(UUID orderId) {
+        return !jdbc.queryForList("SELECT 1 FROM fleetops.freight_order WHERE id = ?", Integer.class, orderId).isEmpty();
+    }
+
+    /** For other modules (WF-04 billing): the order of one of this organization's loads, if any. */
+    public java.util.Optional<UUID> orderOf(UUID loadId) {
+        return jdbc.queryForList("SELECT order_id FROM fleetops.freight_load WHERE id = ?", UUID.class, loadId).stream().findFirst();
+    }
+
     /** How many delivered loads the selected organization has. */
     public int deliveredCount() {
         Integer count = jdbc.queryForObject("SELECT count(*) FROM fleetops.freight_load WHERE status = 'delivered'", Integer.class);

@@ -258,6 +258,72 @@ class OrderTermsApiTest extends PostgresIntegrationTest {
                 .containsExactly("30");
     }
 
+    @Test
+    void FIN01_chargeAmountsAndHistoryAreBoundToTheOrderTerms() throws SQLException {
+        UUID order = order(orgA, "CHARGE-1");
+        UUID payer = customer(orgA, "Prairie Foods", "CAD", 30, "{pod}");
+        setCustomer(dispatcherA, orgA, order, payer, null).then().statusCode(200);
+        UUID charge = UUID.randomUUID();
+        UUID reviewer = member(orgA, person("auth0|review-" + shortId()), "accounting");
+        String insert = """
+                INSERT INTO fleetops.charge (organization_id, id, load_id, order_id, terms_version,
+                    charge_type, quantity, unit_amount, currency, taxable, proposed_by, changed_by)
+                SELECT organization_id, ?, id, order_id, 1, 'line_haul', ?::numeric, 1.00, ?, false, ?, ?
+                FROM fleetops.freight_load WHERE order_id = ?
+                """;
+        assertThatThrownBy(() -> admin(insert, charge, "1", "USD", ownerMembershipA, ownerMembershipA, order))
+                .isInstanceOf(SQLException.class).hasMessageContaining("review current order terms");
+        for (String invalid : List.of("0", "-1", "0.001", "0.1234", "1000000000")) {
+            assertThatThrownBy(() -> admin(insert, charge, invalid, "CAD", ownerMembershipA, ownerMembershipA, order))
+                    .isInstanceOf(SQLException.class).hasMessageContaining("check constraint");
+        }
+        admin(insert, charge, "0.125", "CAD", ownerMembershipA, ownerMembershipA, order);
+        String approve = "UPDATE fleetops.charge SET status = 'approved', version = 2, changed_by = ? WHERE id = ?";
+        assertThatThrownBy(() -> admin(approve, ownerMembershipA, charge))
+                .hasMessageContaining("independent approval required");
+        admin(approve, reviewer, charge);
+        assertThatThrownBy(() -> admin(approve, reviewer, charge)).hasMessageContaining("invalid charge identity or version");
+        assertThat(texts("""
+                SELECT (snapshot->>'status') || ':' || (snapshot->>'amount') FROM fleetops.charge_event
+                WHERE charge_id = ?::uuid ORDER BY version
+                """, charge.toString())).containsExactly("proposed:0.13", "approved:0.13");
+        assertThat(texts("SELECT action FROM fleetops.audit_event WHERE target_id = ?::uuid", charge.toString()))
+                .containsExactly("charge.changed", "charge.changed");
+
+        try (Connection app = connectAs(APP, APP_PASSWORD); Statement s = app.createStatement()) {
+            s.execute("SELECT set_config('app.org_id', '" + orgB + "', false)");
+            for (String table : List.of("charge", "charge_event")) {
+                try (ResultSet rows = s.executeQuery("SELECT count(*) FROM fleetops." + table)) {
+                    rows.next();
+                    assertThat(rows.getInt(1)).isZero();
+                }
+            }
+            s.execute("SELECT set_config('app.org_id', '" + orgA + "', false)");
+            assertThatThrownBy(() -> s.executeUpdate("DELETE FROM fleetops.charge_event"))
+                    .hasMessageContaining("permission denied");
+        }
+    }
+
+    @Test
+    void FIN04_approvalAfterTermsChangeRechecksTheCurrency() throws SQLException {
+        UUID order = order(orgA, "CHARGE-2");
+        UUID first = customer(orgA, "First Carrier", "CAD", 30, "{pod}");
+        UUID second = customer(orgA, "Second Carrier", "USD", 15, "{pod}");
+        setCustomer(dispatcherA, orgA, order, first, null).then().statusCode(200);
+        UUID charge = UUID.randomUUID();
+        admin("""
+                INSERT INTO fleetops.charge (organization_id, id, load_id, order_id, terms_version,
+                    charge_type, unit_amount, currency, taxable, proposed_by, changed_by)
+                SELECT organization_id, ?, id, order_id, 1, 'line_haul', 25.00, 'CAD', false, ?, ?
+                FROM fleetops.freight_load WHERE order_id = ?
+                """, charge, ownerMembershipA, ownerMembershipA, order);
+        setCustomer(accountingA, orgA, order, second, 1).then().statusCode(200);
+        UUID reviewer = member(orgA, person("auth0|review-" + shortId()), "accounting");
+        assertThatThrownBy(() -> admin("UPDATE fleetops.charge SET status = 'approved', version = 2, changed_by = ? WHERE id = ?",
+                reviewer, charge)).hasMessageContaining("review current order terms");
+        assertThat(texts("SELECT status FROM fleetops.charge WHERE id = ?::uuid", charge.toString())).containsExactly("proposed");
+    }
+
     // ---- helpers -----------------------------------------------------------------------------
 
     private static Response get(String subject, UUID organization, UUID order) {

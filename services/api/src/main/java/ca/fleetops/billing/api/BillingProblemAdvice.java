@@ -12,7 +12,7 @@ import ca.fleetops.platform.audit.Refusals;
 import jakarta.servlet.http.HttpServletRequest;
 
 /** RFC 9457 answers for the billing module. Fixed text only. */
-@RestControllerAdvice(assignableTypes = {BillingController.class, CustomerController.class, OrderTermsController.class})
+@RestControllerAdvice(assignableTypes = {BillingController.class, CustomerController.class, OrderTermsController.class, ChargeController.class})
 class BillingProblemAdvice {
 
     @ExceptionHandler(BillingProblem.class)
@@ -35,6 +35,25 @@ class BillingProblemAdvice {
                     "The customer's profile already matches this order's terms. Nothing was changed.");
             case BILLING_CUSTOMER_MISSING -> problem(HttpStatus.CONFLICT, "billing-customer-missing",
                     "Choose the order's billing customer first.");
+            case CHARGE_NOT_PROPOSED -> problem(HttpStatus.CONFLICT, "charge-not-proposed",
+                    "This charge has already been decided. Only a proposed charge can be changed, approved or rejected.");
+            case CHARGE_NOT_APPROVED -> problem(HttpStatus.CONFLICT, "charge-not-approved", "Only an approved charge can be voided.");
+            case CHARGE_NOT_REVISABLE -> problem(HttpStatus.CONFLICT, "charge-not-revisable",
+                    "Only a rejected charge of the same load can be revised.");
+            case CHARGE_ALREADY_REVISED -> problem(HttpStatus.CONFLICT, "charge-already-revised",
+                    "This rejected charge already has a revision. Change that one instead.");
+            case CURRENCY_MISMATCH -> problem(HttpStatus.CONFLICT, "currency-mismatch",
+                    "The charge's currency is not the currency in the order's terms. One invoice has one currency.");
+            case ORDER_TERMS_REQUIRED -> problem(HttpStatus.CONFLICT, "order-terms-required",
+                    "The order needs commercial terms with a billing currency before charges are approved.");
+            case SELF_APPROVAL_NOT_ALLOWED -> problem(HttpStatus.FORBIDDEN, "self-approval-not-allowed",
+                    "You proposed this charge, so another person must approve it.");
+            case SELF_APPROVAL_REASON_REQUIRED -> problem(HttpStatus.BAD_REQUEST, "self-approval-reason-required",
+                    "You are approving your own charge under the sole-approver exception. Write a short reason.");
+            case SOLE_APPROVER_REQUIRED -> problem(HttpStatus.CONFLICT, "sole-approver-required",
+                    "This exception is only for organizations where you are the only person who can approve charges.");
+            case INVALID_DECISION_REASON -> problem(HttpStatus.BAD_REQUEST, "invalid-reason",
+                    "Choose an allowed reason. For \"other\", write a short explanation (up to 200 characters).");
         };
         Refusals.code(request, (String) answer.getProperties().get("code"));
         return answer;
@@ -52,6 +71,23 @@ class BillingProblemAdvice {
     ProblemDetail duplicate(CustomerService.PossibleDuplicate duplicate, HttpServletRequest request) {
         ProblemDetail answer = problem(HttpStatus.CONFLICT, "possible-duplicate",
                 "A customer with a similar name or the same billing email exists. Check it, then save again with confirmDuplicate.");
+        answer.setProperty("matches", duplicate.matches());
+        Refusals.code(request, "possible-duplicate");
+        return answer;
+    }
+
+    @ExceptionHandler(ca.fleetops.billing.application.ChargeService.InvalidCharge.class)
+    ProblemDetail invalidCharge(ca.fleetops.billing.application.ChargeService.InvalidCharge invalid, HttpServletRequest request) {
+        ProblemDetail answer = problem(HttpStatus.BAD_REQUEST, "invalid-charge", "Some fields need fixing. Nothing was saved.");
+        answer.setProperty("errors", invalid.errors());
+        Refusals.code(request, "invalid-charge");
+        return answer;
+    }
+
+    @ExceptionHandler(ca.fleetops.billing.application.ChargeService.PossibleDuplicate.class)
+    ProblemDetail duplicateCharge(ca.fleetops.billing.application.ChargeService.PossibleDuplicate duplicate, HttpServletRequest request) {
+        ProblemDetail answer = problem(HttpStatus.CONFLICT, "possible-duplicate",
+                "This looks like a charge that already exists. Check it, then send again with confirmDuplicate and a reason.");
         answer.setProperty("matches", duplicate.matches());
         Refusals.code(request, "possible-duplicate");
         return answer;

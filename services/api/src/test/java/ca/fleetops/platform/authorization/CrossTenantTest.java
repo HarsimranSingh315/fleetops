@@ -95,6 +95,15 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("PUT /api/v1/orders/{id}/customer", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/orders/{id}/terms", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("POST /api/v1/orders/{id}/terms", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/loads/{id}/charges", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/loads/{id}/charges", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/charges/{id}", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("PUT /api/v1/charges/{id}", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/charges/{id}/approve", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/charges/{id}/reject", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/charges/{id}/void", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/billing/policy", Scope.ORGANIZATION);
+        CATALOGUE.put("PUT /api/v1/billing/policy", Scope.ORGANIZATION);
     }
 
     @Autowired
@@ -113,6 +122,7 @@ class CrossTenantTest extends PostgresIntegrationTest {
     private UUID stopA;
     private UUID documentA;
     private UUID customerA;
+    private UUID chargeA;
     private UUID orderA;
     private String ownerB;
 
@@ -200,6 +210,23 @@ class CrossTenantTest extends PostgresIntegrationTest {
             case "PUT /api/v1/orders/{id}/customer" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                     .body(Map.of("customerId", customerA.toString())).put("/api/v1/orders/" + orderA + "/customer").statusCode();
             case "GET /api/v1/orders/{id}/terms" -> request.get("/api/v1/orders/" + orderA + "/terms").statusCode();
+            case "GET /api/v1/loads/{id}/charges" -> request.get("/api/v1/loads/" + loadA + "/charges").statusCode();
+            case "POST /api/v1/loads/{id}/charges" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("type", "tolls", "quantity", "1", "unitAmount", "10.00", "currency", "CAD", "taxable", false))
+                    .post("/api/v1/loads/" + loadA + "/charges").statusCode();
+            case "GET /api/v1/charges/{id}" -> request.get("/api/v1/charges/" + chargeA).statusCode();
+            case "PUT /api/v1/charges/{id}" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("type", "line_haul", "quantity", "1", "unitAmount", "1.00", "currency", "CAD", "taxable", true, "version", 0))
+                    .put("/api/v1/charges/" + chargeA).statusCode();
+            case "POST /api/v1/charges/{id}/approve" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("version", 0)).post("/api/v1/charges/" + chargeA + "/approve").statusCode();
+            case "POST /api/v1/charges/{id}/reject" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("version", 0, "reason", "wrong_amount")).post("/api/v1/charges/" + chargeA + "/reject").statusCode();
+            case "POST /api/v1/charges/{id}/void" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("version", 0, "reason", "entry_error")).post("/api/v1/charges/" + chargeA + "/void").statusCode();
+            case "GET /api/v1/billing/policy" -> request.get("/api/v1/billing/policy").statusCode();
+            case "PUT /api/v1/billing/policy" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("selfApprovalEnabled", false, "version", 0)).put("/api/v1/billing/policy").statusCode();
             case "POST /api/v1/orders/{id}/terms" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                     .body(Map.of("reason", "reviewed_existing_order", "expectedVersion", 0)).post("/api/v1/orders/" + orderA + "/terms").statusCode();
             default -> throw new AssertionError("No cross-tenant request written for " + endpoint);
@@ -230,6 +257,10 @@ class CrossTenantTest extends PostgresIntegrationTest {
                 .isEqualTo("0 Synthetic Customer A");
         assertThat(text("SELECT count(*)::text FROM fleetops.order_customer WHERE organization_id = ?", orgA)).isEqualTo("0");
         assertThat(text("SELECT count(*)::text FROM fleetops.order_commercial_terms WHERE organization_id = ?", orgA)).isEqualTo("0");
+        // WF-04 A3a: A's charge is untouched and nothing new was proposed on A's load.
+        assertThat(text("SELECT count(*)::text || ' ' || min(status) || ' ' || min(version)::text FROM fleetops.charge WHERE organization_id = ?",
+                orgA)).isEqualTo("1 proposed 0");
+        assertThat(text("SELECT count(*)::text FROM fleetops.billing_policy WHERE organization_id = ?", orgA)).isEqualTo("0");
     }
 
     private void syntheticOrganizations() throws SQLException {
@@ -257,6 +288,10 @@ class CrossTenantTest extends PostgresIntegrationTest {
         admin("INSERT INTO fleetops.customer (id, organization_id, legal_name, created_by_membership, updated_by_membership) "
                 + "VALUES (?, ?, 'Synthetic Customer A', ?, ?)", customerA, orgA, ownerMembershipA, ownerMembershipA);
         orderA = UUID.fromString(text("SELECT order_id::text FROM fleetops.freight_load WHERE id = ?", loadA));
+        chargeA = UUID.randomUUID();
+        admin("INSERT INTO fleetops.charge (id, organization_id, load_id, charge_type, quantity, unit_amount, amount, currency, taxable, "
+                + "proposed_by_membership, updated_by_membership) VALUES (?, ?, ?, 'line_haul', 1, 2800.00, 2800.00, 'CAD', true, ?, ?)",
+                chargeA, orgA, loadA, memberA, memberA);
         ownerB = "auth0|b-owner-" + shortId();
         member(orgB, person(ownerB), "owner");
         member(orgB, person("auth0|b-member-" + shortId()), "dispatcher");

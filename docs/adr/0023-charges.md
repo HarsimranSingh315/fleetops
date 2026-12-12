@@ -1,8 +1,10 @@
 # ADR-0023: Charge lines: proposing, approving and keeping money exact
 
 - **Status:** **Accepted in direction for synthetic development**, 12 Dec 2026 (founder, #117). Refinements in
-  sections 6–9 proposed on #121. Charge types, approvers and carrier-specific policies still need **carrier
-  validation**. Not implemented (implementation: #122).
+  sections 6–9 **decided** by the founder on 12 Dec 2026 (#121): the sole-approver exception is allowed (off by
+  default, owner only, reason, audited, automatic suspension); zero and negative amounts are refused, including
+  positive calculations that round to zero. Charge types, approvers and carrier-specific policies still need
+  **carrier validation**. Implementation: #122 (section 10).
 - **Requirements:** FIN-01, FIN-02, FIN-04, DSP-12, CR-14, CR-17, SEC-07, SEC-08. Builds on WF-04 A1 and A2.
 
 ## Context
@@ -154,6 +156,25 @@ When all charges are approved and none of these apply, the charge check is met. 
 `FIN04_detentionAtAnotherStopIsNotADuplicate`, `FIN02_rejectedAndVoidedChargesNeverBlockReadiness`,
 `FIN04_aRevisionPointsToTheRejectedCharge`, `FIN04_approvalAfterTermsChangeRechecksTheCurrency`,
 `SEC06_anotherCompanyCannotSeeOrChangeTheseCharges`, permission-matrix rows for every endpoint.
+
+## 10. As built in A3a (#122)
+
+- Tables `charge` (the line, its decisions and its version), `charge_event` (insert-only snapshot per change,
+  written by trigger) and `billing_policy` (the sole-approver exception). The database itself refuses: amounts that
+  aren't `round(quantity × unit amount, 2)`, zero or negative values, editing a charge that isn't proposed, any
+  transition outside the table in section 7, rewriting an approval, and a decision by the proposer (except a
+  flagged self-approval, or rejecting one's own proposal).
+- **Rejecting one's own proposal is allowed** (it adds no money and works as "take it back", so a sole approver is
+  never stuck with a wrong proposal). Approving one's own is not, except under section 6. `withdrawn` (section 7)
+  is therefore not a separate status.
+- Void reasons: `entry_error`, `duplicate`, `customer_disputed`, `other` (+ text).
+- The approver roles are written once in SQL (`charge_approver_roles()`, used by the suspension trigger) and once
+  in `RolePermissions`; a test fails if they differ.
+- A role change or membership status change that touches an approver role suspends an enabled exception in the
+  same transaction. The approval locks the policy row, so the two can't interleave.
+- Amounts are returned as strings with fixed decimals ("187.50"). Exponent forms that are exact (`1e3`) are read
+  as their exact value; anything with more decimal places than allowed is refused.
+- Charges don't change readiness yet: `CHARGES_NOT_ENTERED` stays unknown until A3b.
 
 ## Not decided here
 

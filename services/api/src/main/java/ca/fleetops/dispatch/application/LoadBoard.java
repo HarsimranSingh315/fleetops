@@ -138,6 +138,12 @@ public class LoadBoard {
         return jdbc.queryForList("SELECT order_id FROM fleetops.freight_load WHERE id = ?", UUID.class, loadId).stream().findFirst();
     }
 
+    /** True when the stop is one of this load's stops (both in the selected organization). */
+    public boolean stopOfLoad(UUID loadId, UUID stopId) {
+        Integer n = jdbc.queryForObject("SELECT count(*) FROM fleetops.load_stop WHERE id = ? AND load_id = ?", Integer.class, stopId, loadId);
+        return n != null && n == 1;
+    }
+
     /** How many delivered loads the selected organization has. */
     public int deliveredCount() {
         Integer count = jdbc.queryForObject("SELECT count(*) FROM fleetops.freight_load WHERE status = 'delivered'", Integer.class);

@@ -133,6 +133,17 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         // WF-04 A2.1 (#120): order terms are seen with customers.view; amended or reviewed with orders.terms (owner, accounting).
         EXPECTED.put("GET /api/v1/orders/{id}/terms",          new int[] {200, 200, 200, 200, 403, 200, 403, 404, 403, 401});
         EXPECTED.put("POST /api/v1/orders/{id}/terms",         new int[] {201, 403, 403, 403, 403, 201, 403, 404, 403, 401});
+        // WF-04 A3a (#122): charges.propose (owner, admin, dispatcher, accounting) sees and proposes; charges.approve
+        // (owner, accounting) decides; billing.policy (owner) sets the sole-approver exception. Founder, 12 Dec 2026.
+        EXPECTED.put("GET /api/v1/loads/{id}/charges",         new int[] {200, 200, 403, 200, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/loads/{id}/charges",        new int[] {201, 201, 403, 201, 403, 201, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/charges/{id}",               new int[] {200, 200, 403, 200, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("PUT /api/v1/charges/{id}",               new int[] {200, 200, 403, 200, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/charges/{id}/approve",      new int[] {200, 403, 403, 403, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/charges/{id}/reject",       new int[] {200, 403, 403, 403, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/charges/{id}/void",         new int[] {200, 403, 403, 403, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/billing/policy",             new int[] {200, 403, 403, 403, 403, 200, 403, 404, 403, 401});
+        EXPECTED.put("PUT /api/v1/billing/policy",             new int[] {200, 403, 403, 403, 403, 403, 403, 404, 403, 401});
     }
 
     @Autowired
@@ -267,6 +278,26 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
             case "POST /api/v1/orders/{id}/terms" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
                     .contentType(ContentType.JSON).body(Map.of("reason", "reviewed_existing_order", "expectedVersion", 0))
                     .post("/api/v1/orders/" + olderOrderWithCustomer() + "/terms").statusCode();
+            case "GET /api/v1/loads/{id}/charges" -> request.header(HEADER, inOrganization).get("/api/v1/loads/" + freshLoad() + "/charges").statusCode();
+            case "POST /api/v1/loads/{id}/charges" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON).body(Map.of("type", "line_haul", "quantity", "1", "unitAmount", "2800.00", "currency", "CAD",
+                            "taxable", true)).post("/api/v1/loads/" + freshLoad() + "/charges").statusCode();
+            case "GET /api/v1/charges/{id}" -> request.header(HEADER, inOrganization).get("/api/v1/charges/" + freshCharge(false)).statusCode();
+            case "PUT /api/v1/charges/{id}" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON).body(Map.of("type", "line_haul", "quantity", "1", "unitAmount", "2900.00", "currency", "CAD",
+                            "taxable", true, "version", 0)).put("/api/v1/charges/" + freshCharge(false)).statusCode();
+            case "POST /api/v1/charges/{id}/approve" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON).body(Map.of("version", 0)).post("/api/v1/charges/" + freshCharge(false) + "/approve").statusCode();
+            case "POST /api/v1/charges/{id}/reject" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON).body(Map.of("version", 0, "reason", "wrong_amount"))
+                    .post("/api/v1/charges/" + freshCharge(false) + "/reject").statusCode();
+            case "POST /api/v1/charges/{id}/void" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON).body(Map.of("version", 1, "reason", "entry_error"))
+                    .post("/api/v1/charges/" + freshCharge(true) + "/void").statusCode();
+            case "GET /api/v1/billing/policy" -> request.header(HEADER, inOrganization).get("/api/v1/billing/policy").statusCode();
+            case "PUT /api/v1/billing/policy" -> request.header(HEADER, inOrganization).header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(ContentType.JSON).body(Map.of("selfApprovalEnabled", false, "version", policyVersion()))
+                    .put("/api/v1/billing/policy").statusCode();
             default -> throw new AssertionError("No request written for " + endpoint + "; add one here and a row in EXPECTED");
         };
     }
@@ -312,6 +343,44 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         admin("INSERT INTO fleetops.customer (id, organization_id, legal_name, created_by_membership, updated_by_membership) "
                 + "VALUES (?, ?, ?, ?, ?)", id, orgA, "PM Customer " + id, ownerA, ownerA);
         return id;
+    }
+
+    /**
+     * A synthetic CAD line-haul charge of organization A, proposed by a separate dispatcher (so owner and accounting
+     * may decide it), on an order with CAD terms. {@code approved}: already approved by another member, version 1.
+     */
+    private UUID freshCharge(boolean approved) throws SQLException {
+        UUID load = freshLoad();
+        UUID order = orderOf(load);
+        UUID customer = UUID.randomUUID();
+        admin("INSERT INTO fleetops.customer (id, organization_id, legal_name, billing_currency, created_by_membership, updated_by_membership) "
+                + "VALUES (?, ?, ?, 'CAD', ?, ?)", customer, orgA, "PM Charge Customer " + customer, ownerA, ownerA);
+        admin("INSERT INTO fleetops.order_customer (organization_id, order_id, customer_id, set_by_membership) VALUES (?, ?, ?, ?)",
+                orgA, order, customer, ownerA);
+        admin("INSERT INTO fleetops.order_commercial_terms (organization_id, order_id, version, customer_id, customer_revision_id, "
+                + "required_documents, reason_code, created_by_membership) SELECT ?, ?, 1, ?, id, '{}', 'initial_capture', ? "
+                + "FROM fleetops.customer_revision WHERE customer_id = ?", orgA, order, customer, ownerA, customer);
+        UUID proposer = member(orgA, person("auth0|pm-proposer-" + shortId()), "dispatcher");
+        UUID id = UUID.randomUUID();
+        admin("INSERT INTO fleetops.charge (id, organization_id, load_id, charge_type, quantity, unit_amount, amount, currency, taxable, "
+                + "proposed_by_membership, updated_by_membership) VALUES (?, ?, ?, 'line_haul', 1, 2800.00, 2800.00, 'CAD', true, ?, ?)",
+                id, orgA, load, proposer, proposer);
+        if (approved) {
+            admin("UPDATE fleetops.charge SET status = 'approved', decided_by_membership = ?, decided_at = now(), approved_terms_version = 1, "
+                    + "version = version + 1 WHERE id = ?", ownerA, id);
+        }
+        return id;
+    }
+
+    private int policyVersion() throws SQLException {
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement(
+                "SELECT coalesce((SELECT version FROM fleetops.billing_policy WHERE organization_id = ?), 0)")) {
+            s.setObject(1, orgA);
+            try (ResultSet rs = s.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
     }
 
     /** An order of organization A that got a customer before order terms existed (so it needs a review). */

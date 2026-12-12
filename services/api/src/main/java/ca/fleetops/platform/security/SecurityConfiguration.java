@@ -110,6 +110,11 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/api/v1/customers", "/api/v1/customers/*", "/api/v1/orders/*/customer", "/api/v1/orders/*/terms").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/customers", "/api/v1/orders/*/terms").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/v1/customers/*", "/api/v1/orders/*/customer").authenticated()
+                // WF-04 A3a (#122): charge lines and the sole-approver exception.
+                .requestMatchers(HttpMethod.GET, "/api/v1/loads/*/charges", "/api/v1/charges/*", "/api/v1/billing/policy").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/v1/loads/*/charges", "/api/v1/charges/*/approve", "/api/v1/charges/*/reject",
+                        "/api/v1/charges/*/void").authenticated()
+                .requestMatchers(HttpMethod.PUT, "/api/v1/charges/*", "/api/v1/billing/policy").authenticated()
                 .anyRequest().denyAll())
             .oauth2ResourceServer(resource -> resource
                 .jwt(jwt -> jwt.decoder(jwtDecoder))

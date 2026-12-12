@@ -35,6 +35,9 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `customers.manage` | ✓ | ✓ | | | | ✓ | |
 | `orders.customer` | ✓ | ✓ | | ✓ | | ✓ | |
 | `orders.terms` | ✓ | | | | | ✓ | |
+| `charges.propose` | ✓ | ✓ | | ✓ | | ✓ | |
+| `charges.approve` | ✓ | | | | | ✓ | |
+| `billing.policy` | ✓ | | | | | | |
 
 **`billing.read`** (WF-04 A1, #103; founder decision, 12 Dec 2026). Owner, admin and accounting see the
 read-only "ready to bill" queue. Approving charges, issuing invoices and overriding readiness will be separate
@@ -49,6 +52,13 @@ taking an order, and accounting can correct that choice. Support and driver see 
 **`orders.terms`** (WF-04 A2.1, #120; founder decision, 12 Dec 2026). Only owner and accounting amend an
 order's commercial terms (a new version, with a reason) or review an older order that has no terms. Changing
 an order's billing customer after it was first set is such an amendment, so it needs this permission too.
+
+**`charges.propose`, `charges.approve`, `billing.policy`** (WF-04 A3a, #122; ADR-0023, founder decisions
+12 Dec 2026 on #121). Owner, admin, dispatcher and accounting see a load's charges and propose them. Owner and
+accounting approve, reject and void, but never a charge they proposed themselves, unless the owner has turned on
+the sole-approver exception (`billing.policy`, owner only), which applies only while one member can approve and
+is suspended automatically when that changes. Rejecting one's own proposal (taking it back) is allowed.
+`billing.override` and `invoices.issue` are not added yet: they come with A5 and WF-04 C.
 
 **`/me` and `profile.read`.** Every active FleetOps account may read its own account through
 `GET /api/v1/me`, including **before choosing an organization**: the website needs it to show the
@@ -105,6 +115,15 @@ download it. A separate document permission can come later if a carrier wants ot
 | `PUT /api/v1/orders/{id}/customer` | `orders.customer` (idempotent; active customers only; changing an existing customer also needs `orders.terms`) |
 | `GET /api/v1/orders/{id}/terms` | `customers.view` (versions and differences from the current profile) |
 | `POST /api/v1/orders/{id}/terms` | `orders.terms` (idempotent; reason and current version required) |
+| `GET /api/v1/loads/{id}/charges` | `charges.propose` (totals per currency; rejected and voided count nowhere) |
+| `POST /api/v1/loads/{id}/charges` | `charges.propose` (idempotent; exact decimals; possible duplicates need `confirmDuplicate` and a reason) |
+| `GET /api/v1/charges/{id}` | `charges.propose` (with its history) |
+| `PUT /api/v1/charges/{id}` | `charges.propose` (idempotent; proposed charges only; needs `version`) |
+| `POST /api/v1/charges/{id}/approve` | `charges.approve` (idempotent; never one's own, except the audited exception; needs order terms in the same currency) |
+| `POST /api/v1/charges/{id}/reject` | `charges.approve` (idempotent; reason required) |
+| `POST /api/v1/charges/{id}/void` | `charges.approve` (idempotent; approved charges only; reason required) |
+| `GET /api/v1/billing/policy` | `charges.approve` |
+| `PUT /api/v1/billing/policy` | `billing.policy` (idempotent; turning it on needs a reason and exactly one possible approver) |
 
 Expected answers per endpoint and caller (including other organizations, people without an account and
 anonymous callers) are written out by hand in `PermissionMatrixTest`, independently of this table and of

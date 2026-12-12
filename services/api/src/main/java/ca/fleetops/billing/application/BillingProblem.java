@@ -22,7 +22,27 @@ public class BillingProblem extends RuntimeException {
         /** The customer's profile already matches the order's terms: nothing to amend. */
         TERMS_UNCHANGED,
         /** The order has no billing customer, so it has no terms. */
-        BILLING_CUSTOMER_MISSING
+        BILLING_CUSTOMER_MISSING,
+        /** WF-04 A3a: only a proposed charge can be changed, approved or rejected. */
+        CHARGE_NOT_PROPOSED,
+        /** Only an approved charge can be voided. */
+        CHARGE_NOT_APPROVED,
+        /** Only a rejected charge of the same load can be revised. */
+        CHARGE_NOT_REVISABLE,
+        /** This rejected charge already has a revision. */
+        CHARGE_ALREADY_REVISED,
+        /** The charge's currency isn't the order's terms currency (CR-17). */
+        CURRENCY_MISMATCH,
+        /** Approval needs the order's commercial terms with a currency. */
+        ORDER_TERMS_REQUIRED,
+        /** The proposer can't approve their own charge here. */
+        SELF_APPROVAL_NOT_ALLOWED,
+        /** A self-approval under the exception needs a reason. */
+        SELF_APPROVAL_REASON_REQUIRED,
+        /** The exception can be turned on only while the owner is the only member who can approve. */
+        SOLE_APPROVER_REQUIRED,
+        /** The reason for a rejection, void or policy change is missing or not allowed. */
+        INVALID_DECISION_REASON
     }
 
     private final Kind kind;

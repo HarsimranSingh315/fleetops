@@ -74,6 +74,12 @@ class AuditApiTest extends PostgresIntegrationTest {
         CATALOGUE.put("PUT /api/v1/customers/{id}", "customer.updated");
         CATALOGUE.put("PUT /api/v1/orders/{id}/customer", "order.customer_set, and order.terms_set when terms are captured or amended");
         CATALOGUE.put("POST /api/v1/orders/{id}/terms", "order.terms_set");
+        CATALOGUE.put("POST /api/v1/loads/{id}/charges", "charge.proposed");
+        CATALOGUE.put("PUT /api/v1/charges/{id}", "charge.updated");
+        CATALOGUE.put("POST /api/v1/charges/{id}/approve", "charge.approved, or charge.self_approved under the sole-approver exception");
+        CATALOGUE.put("POST /api/v1/charges/{id}/reject", "charge.rejected");
+        CATALOGUE.put("POST /api/v1/charges/{id}/void", "charge.voided");
+        CATALOGUE.put("PUT /api/v1/billing/policy", "billing.self_approval_enabled or billing.self_approval_disabled");
     }
 
     @DynamicPropertySource

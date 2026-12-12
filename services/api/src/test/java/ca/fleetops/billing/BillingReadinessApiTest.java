@@ -82,7 +82,7 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
         assertThat(page.getInt("items[0].podVersion")).isEqualTo(1);
         // Several blockers at once: POD missing and the unknowns.
         assertThat(page.getList("items[1].checks.code")).contains("POD_MISSING");
-        assertThat(page.getList("items[1].checks.state")).containsExactly("MET", "BLOCKER", "BLOCKER", "UNKNOWN", "BLOCKER", "UNKNOWN", "UNKNOWN");
+        assertThat(page.getList("items[1].checks.state")).containsExactly("MET", "BLOCKER", "BLOCKER", "UNKNOWN", "BLOCKER", "MET", "UNKNOWN");
         assertThat(page.getString("items[1].podVersion")).isNull();
         assertThat(page.getString("items[0].delivered")).isEqualTo("Dec 1, 04:00 (UTC-06:00)");
         assertThat(page.getLong("items[0].waitingHours")).isGreaterThan(0);

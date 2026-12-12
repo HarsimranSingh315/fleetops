@@ -87,6 +87,12 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("GET /api/v1/loads/{id}/documents/{documentId}/content", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/documents/pods", Scope.ORGANIZATION);
         CATALOGUE.put("GET /api/v1/billing/readiness", Scope.ORGANIZATION);
+        CATALOGUE.put("GET /api/v1/customers", Scope.ORGANIZATION);
+        CATALOGUE.put("POST /api/v1/customers", Scope.ORGANIZATION);
+        CATALOGUE.put("GET /api/v1/customers/{id}", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("PUT /api/v1/customers/{id}", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/orders/{id}/customer", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("PUT /api/v1/orders/{id}/customer", Scope.ORGANIZATION_RECORD);
     }
 
     @Autowired
@@ -104,6 +110,8 @@ class CrossTenantTest extends PostgresIntegrationTest {
     private UUID truckA;
     private UUID stopA;
     private UUID documentA;
+    private UUID customerA;
+    private UUID orderA;
     private String ownerB;
 
     @Test
@@ -180,6 +188,15 @@ class CrossTenantTest extends PostgresIntegrationTest {
                     request.get("/api/v1/loads/" + loadA + "/documents/" + documentA + "/content").statusCode();
             case "GET /api/v1/documents/pods" -> request.get("/api/v1/documents/pods").statusCode();
             case "GET /api/v1/billing/readiness" -> request.get("/api/v1/billing/readiness").statusCode();
+            case "GET /api/v1/customers" -> request.get("/api/v1/customers").statusCode();
+            case "POST /api/v1/customers" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("legalName", "Cross Tenant " + UUID.randomUUID())).post("/api/v1/customers").statusCode();
+            case "GET /api/v1/customers/{id}" -> request.get("/api/v1/customers/" + customerA).statusCode();
+            case "PUT /api/v1/customers/{id}" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("legalName", "Taken over", "version", 0)).put("/api/v1/customers/" + customerA).statusCode();
+            case "GET /api/v1/orders/{id}/customer" -> request.get("/api/v1/orders/" + orderA + "/customer").statusCode();
+            case "PUT /api/v1/orders/{id}/customer" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("customerId", customerA.toString())).put("/api/v1/orders/" + orderA + "/customer").statusCode();
             default -> throw new AssertionError("No cross-tenant request written for " + endpoint);
         };
     }
@@ -203,6 +220,10 @@ class CrossTenantTest extends PostgresIntegrationTest {
         assertThat(text("SELECT count(*)::text FROM fleetops.load_transition WHERE organization_id = ?", orgA)).isEqualTo("0");
         // WF-03 slice B: A still has its one document and no blocked-upload events.
         assertThat(text("SELECT count(*)::text FROM fleetops.document WHERE organization_id = ?", orgA)).isEqualTo("1");
+        // WF-04 A2: A's customer is unchanged and A's order still has no customer.
+        assertThat(text("SELECT version::text || ' ' || legal_name FROM fleetops.customer WHERE organization_id = ?", orgA))
+                .isEqualTo("0 Synthetic Customer A");
+        assertThat(text("SELECT count(*)::text FROM fleetops.order_customer WHERE organization_id = ?", orgA)).isEqualTo("0");
     }
 
     private void syntheticOrganizations() throws SQLException {
@@ -226,6 +247,10 @@ class CrossTenantTest extends PostgresIntegrationTest {
         admin("INSERT INTO fleetops.document (id, organization_id, load_id, document_type, version, content_type, size_bytes, sha256, "
                 + "file_name, storage_key, uploaded_by_membership) VALUES (?, ?, ?, 'pod', 1, 'application/pdf', 18, ?, 'pod.pdf', ?, ?)",
                 documentA, orgA, loadA, "0".repeat(64), orgA + "/" + loadA + "/" + documentA, ownerMembershipA);
+        customerA = UUID.randomUUID();
+        admin("INSERT INTO fleetops.customer (id, organization_id, legal_name, created_by_membership, updated_by_membership) "
+                + "VALUES (?, ?, 'Synthetic Customer A', ?, ?)", customerA, orgA, ownerMembershipA, ownerMembershipA);
+        orderA = UUID.fromString(text("SELECT order_id::text FROM fleetops.freight_load WHERE id = ?", loadA));
         ownerB = "auth0|b-owner-" + shortId();
         member(orgB, person(ownerB), "owner");
         member(orgB, person("auth0|b-member-" + shortId()), "dispatcher");

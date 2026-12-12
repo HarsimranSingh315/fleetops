@@ -70,6 +70,9 @@ class AuditApiTest extends PostgresIntegrationTest {
         CATALOGUE.put("POST /api/v1/loads/{id}/dispatch", "load.status_changed");
         CATALOGUE.put("POST /api/v1/loads/{id}/stops/{stopId}/events", "stop_event.recorded");
         CATALOGUE.put("POST /api/v1/loads/{id}/documents", "document.uploaded, or document.blocked when the virus scan finds something");
+        CATALOGUE.put("POST /api/v1/customers", "customer.created");
+        CATALOGUE.put("PUT /api/v1/customers/{id}", "customer.updated");
+        CATALOGUE.put("PUT /api/v1/orders/{id}/customer", "order.customer_set");
     }
 
     @DynamicPropertySource

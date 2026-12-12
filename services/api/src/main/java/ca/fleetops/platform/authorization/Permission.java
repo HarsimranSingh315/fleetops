@@ -19,7 +19,13 @@ public enum Permission {
     /** WF-03 (#91): dispatch a load and record its stop events (arrived, departed) from the office. */
     LOADS_DISPATCH("loads.dispatch"),
     /** WF-04 A1 (#103): see billing readiness, read-only (founder, 12 Dec 2026). */
-    BILLING_READ("billing.read");
+    BILLING_READ("billing.read"),
+    /** WF-04 A2 (#113): see customer billing profiles. */
+    CUSTOMERS_VIEW("customers.view"),
+    /** WF-04 A2 (#113): create and change customer billing profiles. */
+    CUSTOMERS_MANAGE("customers.manage"),
+    /** WF-04 A2 (#113): set which customer pays for an order. */
+    ORDERS_CUSTOMER("orders.customer");
 
     private final String key;
 

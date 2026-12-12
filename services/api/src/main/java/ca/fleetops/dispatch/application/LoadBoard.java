@@ -102,7 +102,7 @@ public class LoadBoard {
     }
 
     /** For other modules (WF-04 billing): a delivered load and when it was delivered. */
-    public record DeliveredLoad(UUID loadId, String orderReference, Instant deliveredAt) {
+    public record DeliveredLoad(UUID loadId, UUID orderId, String orderReference, Instant deliveredAt) {
     }
 
     private static final String DELIVERED_AT = """
@@ -117,14 +117,25 @@ public class LoadBoard {
      * "Delivered at" is the last stop event (the delivery departure), else when the status changed.
      */
     public List<DeliveredLoad> delivered(int offset, int limit) {
-        return jdbc.query("SELECT l.id, o.reference, " + DELIVERED_AT + """
+        return jdbc.query("SELECT l.id, o.id, o.reference, " + DELIVERED_AT + """
                  AS delivered_at
                 FROM fleetops.freight_load l
                 JOIN fleetops.freight_order o ON o.organization_id = l.organization_id AND o.id = l.order_id
                 WHERE l.status = 'delivered'
                 ORDER BY delivered_at, l.id
                 OFFSET ? LIMIT ?""",
-                (rs, n) -> new DeliveredLoad(rs.getObject(1, UUID.class), rs.getString(2), rs.getTimestamp(3).toInstant()), offset, limit);
+                (rs, n) -> new DeliveredLoad(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+                        rs.getTimestamp(4).toInstant()), offset, limit);
+    }
+
+    /** For other modules (WF-04 customers), inside their transaction: whether this organization has the order. */
+    public boolean orderExists(UUID orderId) {
+        return !jdbc.queryForList("SELECT 1 FROM fleetops.freight_order WHERE id = ?", Integer.class, orderId).isEmpty();
+    }
+
+    /** For other modules (WF-04 billing): the order of one of this organization's loads, if any. */
+    public java.util.Optional<UUID> orderOf(UUID loadId) {
+        return jdbc.queryForList("SELECT order_id FROM fleetops.freight_load WHERE id = ?", UUID.class, loadId).stream().findFirst();
     }
 
     /** How many delivered loads the selected organization has. */

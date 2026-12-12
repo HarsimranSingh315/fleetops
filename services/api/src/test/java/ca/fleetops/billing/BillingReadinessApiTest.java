@@ -76,7 +76,8 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
         assertThat(page.getList("items.ready")).containsExactly(false, false);
         assertThat(page.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_RECEIVED", "BILLING_CUSTOMER_MISSING",
                 "CUSTOMER_REQUIREMENTS_UNKNOWN", "LINE_HAUL_MISSING", "NO_BILLING_HOLDS", "FINANCIAL_INFORMATION_INCOMPLETE");
-        assertThat(page.getList("items[0].checks.state")).containsExactly("MET", "MET", "BLOCKER", "UNKNOWN", "BLOCKER", "UNKNOWN", "UNKNOWN");
+        // Since A4 (#142) problems are known: no open problem holds billing, so that check is met.
+        assertThat(page.getList("items[0].checks.state")).containsExactly("MET", "MET", "BLOCKER", "UNKNOWN", "BLOCKER", "MET", "UNKNOWN");
         assertThat(page.getString("items[0].customerId")).isNull();
         assertThat(page.getInt("items[0].podVersion")).isEqualTo(1);
         // Several blockers at once: POD missing and the unknowns.

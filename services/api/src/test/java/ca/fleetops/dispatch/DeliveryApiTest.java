@@ -188,7 +188,9 @@ class DeliveryApiTest extends PostgresIntegrationTest {
                 }
             }
             assertThat(statuses).containsExactlyInAnyOrder(201, 409);
-            assertThat(refused.jsonPath().getString("code")).isEqualTo("event-out-of-order");
+            // The second request waits for the load's lock, then finds the load already delivered.
+            assertThat(refused.jsonPath().getString("code")).isEqualTo("invalid-transition");
+            assertThat(refused.jsonPath().getString("detail")).isEqualTo("This load is already delivered.");
         } finally {
             pool.shutdownNow();
         }

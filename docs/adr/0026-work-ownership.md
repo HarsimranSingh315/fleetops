@@ -25,6 +25,22 @@
    (`work.load_owner_changed`, `work.assignment_changed`).
 5. **Views** on the list: mine, team (my roles can resolve it), unassigned (roles only), waiting (someone else).
 
+## Review corrections (Codex, 13 Dec 2026)
+
+6. **Item-level visibility everywhere.** The list's rule (billing items need `billing.read`; problems and document
+   items need `loads.view`) also applies to assignment history and reasons, assign, unassign, claim and give-back.
+   A person who can't see an item gets 404, even after the item has left the list.
+7. **Eligibility is per item and per person.** Before assigning, the item is worked out for the recipient (their
+   roles, charge ownership, approval separation, who set a hold) by the same code as the list. They must be able to
+   take at least one action on that item now. A role alone is not enough: for example, a dispatcher who didn't
+   propose a charge can't be given it, and the person who set a hold can't be given a closed problem that only needs
+   its release. Responsibility is not authorization: actions are still checked when taken.
+8. **Stale responsibility.** A named person counts only while active and while one of their roles still resolves
+   the item (`namedPersonInactive`, `namedPersonCannotAct`); otherwise responsibility falls back. Claim treats an
+   item as free when its holder can no longer act on it.
+9. **Give-back** removes only an explicit assignment. A problem's responsible person is part of the problem
+   (`409 change-problem-responsible`); change it on the problem.
+
 ## Not yet
 
 Due dates and escalation reminders (founder: after carrier testing); a sole-manager release exception for holds;

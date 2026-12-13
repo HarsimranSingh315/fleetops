@@ -2,7 +2,6 @@ package ca.fleetops.billing.application;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,10 +21,15 @@ import ca.fleetops.platform.tenancy.application.TenantContext;
  * <ul>
  *   <li>a load's default owner: set or cleared with {@code work.load_owner} (owner, admin, manager, dispatcher);</li>
  *   <li>assign, reassign or unassign an action-required item to another person with {@code work.assign} (owner,
- *       admin, manager); the person must be an active member who can act on it (one of the item's responsible roles);</li>
- *   <li>claim an unassigned item you can act on now, or give back your own, with {@code work.claim}.</li>
+ *       admin, manager);</li>
+ *   <li>claim an item nobody available holds, if you can act on it now, or give back your own, with {@code work.claim}.</li>
  * </ul>
- * Assignment never grants permissions: the item's actions are still checked against the person's own role. Commands run
+ * <p>Visibility (#153 review): every command and the history apply the list's own rule. A person who can't see an
+ * item (billing items need {@code billing.read}) gets 404 for it, so its history and reasons never leak.
+ * <p>Eligibility (#153 review): an assignee must be able to take at least one action on <em>that item</em> now,
+ * worked out for them by the same rules as the list (their roles, charge ownership, approval separation, who set a
+ * hold), not just from their role in general. Responsibility is not authorization: being assigned grants nothing, and
+ * every action is still checked against the person's own permissions when they take it. Commands run
  * inside the idempotent command's transaction, lock the load (so concurrent changes to the same load's work queue up),
  * and check the expected version (0 when nothing was recorded yet). The database keeps every version and audits it, and
  * refuses a person who isn't an active member of the organization.
@@ -143,17 +147,18 @@ public class WorkOwnership {
         UUID person = c.assigneeMembershipId();
         String change;
         if (person == null) {
+            requireVisible(itemId);
             if (current == null || current.assignee() == null) {
                 throw new Refusal(409, "not-assigned");
             }
             change = "unassigned";
         } else {
-            ActionRequired.Item item = item(load, itemId);
-            Set<String> roles = store.rolesOf(person);
-            if (roles.isEmpty()) {
+            item(load, itemId, store.viewer()); // the assigner must see it on the list now
+            Viewer recipient = store.viewerOf(person);
+            if (recipient.member() == null) {
                 throw new Refusal(400, "invalid-person");
             }
-            if (item.responsibleRoles().stream().noneMatch(roles::contains)) {
+            if (!canAct(load, itemId, recipient)) {
                 throw new Refusal(409, "assignee-cannot-act");
             }
             change = current == null || current.assignee() == null ? "assigned" : "reassigned";
@@ -170,12 +175,19 @@ public class WorkOwnership {
         lockLoad(load);
         WorkOwnershipStore.Assignment current = store.assignmentsOfLoads(List.of(load)).get(itemId);
         checkVersion(c == null ? null : c.expectedVersion(), current == null ? 0 : current.version());
-        ActionRequired.Item item = item(load, itemId);
+        ActionRequired.Item item = item(load, itemId, store.viewer());
         if (item.permittedActions().isEmpty()) {
             throw new Refusal(409, "cannot-act");
         }
-        if (current != null && current.assignee() != null && store.activeMembers().contains(current.assignee())) {
-            throw new Refusal(409, current.assignee().equals(me) ? "already-yours" : "already-assigned");
+        // Someone holds it only while they are active and can still act on it (permissions or the blocker may have
+        // changed since they were assigned); otherwise it is free to claim.
+        if (current != null && current.assignee() != null) {
+            if (current.assignee().equals(me)) {
+                throw new Refusal(409, "already-yours");
+            }
+            if (canAct(load, itemId, store.viewerOf(current.assignee()))) {
+                throw new Refusal(409, "already-assigned");
+            }
         }
         write(current, itemId, load, me, "claimed", reason(c.reason()), me);
         return assignmentView(itemId, load);
@@ -189,8 +201,12 @@ public class WorkOwnership {
         lockLoad(load);
         WorkOwnershipStore.Assignment current = store.assignmentsOfLoads(List.of(load)).get(itemId);
         checkVersion(c == null ? null : c.expectedVersion(), current == null ? 0 : current.version());
+        requireVisible(itemId);
         if (current == null || !me.equals(current.assignee())) {
-            throw new Refusal(409, "not-yours");
+            // A problem's responsible person is part of the problem; change it on the problem, not here.
+            boolean problemOwner = itemId.startsWith("PROBLEM:") && actions.itemsOfLoad(load, store.viewer()).stream()
+                    .anyMatch(i -> i.id().equals(itemId) && me.equals(i.assignedMembershipId()) && "problem_responsible".equals(i.responsibleBasis()));
+            throw new Refusal(409, problemOwner ? "change-problem-responsible" : "not-yours");
         }
         write(current, itemId, load, null, "released", reason(c.reason()), me);
         return assignmentView(itemId, load);
@@ -199,7 +215,9 @@ public class WorkOwnership {
     public Ownership assignment(String itemId) {
         return transactions.execute(tx -> {
             require(Permission.LOADS_VIEW);
-            return assignmentView(itemId, loadOf(itemId));
+            UUID load = loadOf(itemId);
+            requireVisible(itemId);
+            return assignmentView(itemId, load);
         });
     }
 
@@ -221,9 +239,22 @@ public class WorkOwnership {
                 store.assignmentHistory(itemId));
     }
 
-    private ActionRequired.Item item(UUID load, String itemId) {
-        return actions.itemsOfLoad(load).stream().filter(i -> i.id().equals(itemId)).findFirst()
+    private ActionRequired.Item item(UUID load, String itemId, Viewer viewer) {
+        return actions.itemsOfLoad(load, viewer).stream().filter(i -> i.id().equals(itemId)).findFirst()
                 .orElseThrow(() -> new Refusal(404, "not-found"));
+    }
+
+    /** Whether this person could take at least one action on this item now (worked out for them, not for the caller). */
+    private boolean canAct(UUID load, String itemId, Viewer person) {
+        return person.member() != null && actions.itemsOfLoad(load, person).stream()
+                .anyMatch(i -> i.id().equals(itemId) && !i.permittedActions().isEmpty());
+    }
+
+    /** 404 for an item the caller may not see at all (the list's own rule), even if it is no longer on the list. */
+    private void requireVisible(String itemId) {
+        if (!ActionRequired.visible(itemId, store.viewer())) {
+            throw new Refusal(404, "not-found");
+        }
     }
 
     /** The load an item belongs to; 404 for a malformed ID or another organization's record. */

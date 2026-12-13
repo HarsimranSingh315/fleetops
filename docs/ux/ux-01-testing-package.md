@@ -25,15 +25,20 @@
 can assign but **can't see billing items** (no `billing.read`), and accounting can see billing items but **can only
 claim, not assign**. Only owner and admin can both see and reassign a financial blocker. Task B5 needs both, so
 Session B uses the owner account. Tell the participant: "Today you have the owner's access, so you can see
-everything." **Question for the founder before the sessions:** should a manager see billing items, so a real
-operations manager can do B5 with their own role? Record what the participant says about this (interview question 7).
+everything." Session B stays this way whatever the founder decides about managers.
+
+**Manager comparison (separate block, section 6.3).** To learn what a manager really needs, a person who works as an
+operations manager also does three short tasks as **Sana Malik, manager**: first with today's permissions, then with
+the **proposed** `billing.blockers.read` ([ADR-0027](../adr/0027-billing-blockers-read.md), not approved), which the
+moderator switches on in the test controls. Run it with a manager participant: ideally a different person from
+Session B; if it is the same person, run it after the Session B interview and a short break, and write that down.
 
 ## 2. Before each session (moderator checklist)
 
 1. Use a laptop with a 1280 px or wider screen and a mouse. Have a phone ready for the optional mobile check.
 2. Open the prototype. Open **Test controls (moderator)** at the top right and press **Reset scenario**.
 3. In **Saved**, choose **Delete all saved…** if it is there, so no saved filter from an earlier session is left.
-4. Make sure every test control box is **unticked**.
+4. Make sure every test control box is **unticked**, including **Proposal ADR-0027** (it is only for section 6.3).
 5. In **Viewing as**, choose the account for this session (table above). Wait for the list to load.
 6. Close the test controls. Leave the screen on the tab that opens by default. Do not show the screen yet.
 7. Get the participant's consent (section 3). Without consent, do not record audio or screen.
@@ -132,7 +137,7 @@ pending). The strip changes with the tab, because it counts only the loads in th
 Target times are **proposed** (Codex review, 13 Dec 2026). They are hypotheses to test, not requirements. A task
 that is finished correctly but slower than the target still counts as completed; the time is recorded.
 
-### Session A: dispatcher (signed in as Priya Nair)
+### 6.1 Session A: dispatcher (signed in as Priya Nair)
 
 | # | Task card (read exactly) | Correct result | Typical errors to record | Proposed target |
 | --- | --- | --- | --- | --- |
@@ -142,7 +147,7 @@ that is finished correctly but slower than the target still counts as completed;
 | A4 | "A customer calls: their grain load is running late. Who in the office is handling it?" | **Luis Ortega** (problem owner on L-2055, Peace Country Grain). | Says Priya (herself); names the role instead of the person; can't find the load without its number | 20 s |
 | A5 | "Open the Prairie Foods load. Why can't it be billed yet, and what still has to happen?" | **A billing hold from a rate dispute about the lumper fee. The problem is resolved, but an owner or manager still has to release the hold.** (A dispatcher can't see the charges, so they are not part of the answer.) | Says "nothing, it's resolved"; thinks they can release it themselves; does not open the load | 30 s |
 
-### Session B: accounting or operations manager (signed in as Owen Reid, owner)
+### 6.2 Session B: accounting or operations manager (signed in as Owen Reid, owner)
 
 | # | Task card (read exactly) | Correct result | Typical errors to record | Proposed target |
 | --- | --- | --- | --- | --- |
@@ -151,6 +156,27 @@ that is finished correctly but slower than the target still counts as completed;
 | B3 | "Find the charge that was proposed most recently and is waiting for approval. Tell me the load, the amount and who proposed it." | **L-2037, line haul USD 1,950.00, proposed by Priya Nair** (5 h ago). | Picks L-2041 lumper (30 h) or L-2030 fuel surcharge (17 h); gives the amount without currency; approves it (record; the task was only to find it) | 20 s |
 | B4 | "Okanagan Fruit was delivered five days ago. Why can't we bill it?" | **A detention charge of USD 250.00 is on an order billed in CAD (currency mismatch).** | Says "missing paperwork"; says the line haul is missing (it is approved) | 30 s |
 | B5 | "Aisha is away today. Give her pending charges on Cascade Paper to Marc Dubois." | **Reassign… on "Charges pending · L-2030" → Marc Dubois.** The row then shows "Marc Dubois (assigned)". A reason is optional. | Approves the charges instead; assigns the "Customer details incomplete" item; tries Luis, Priya or Sana (greyed out: "Can't see billing items"; record whether the reason was understood) | 20 s |
+
+### 6.3 Manager comparison (signed in as Sana Malik, manager; about 10 minutes)
+
+Do M1 with the proposal switch **off**. Then open the test controls, tick **Proposal ADR-0027: managers see billing
+blockers, no amounts**, close the controls and do M2 and M3. A yellow "Proposal ADR-0027 on" label appears next to the
+title. Tell the participant only: "Now I've changed what a manager can see." Do not explain the proposal before M3.
+
+| # | Task card (read exactly) | Switch | Expected result | What to record | Proposed target |
+| --- | --- | --- | --- | --- | --- |
+| M1 | "Aisha is away today. Give her pending charges on Cascade Paper to Marc Dubois." | Off | **Not possible today:** a manager can't see billing items, so the item is not on the list. Stop at 60 s or when they say they can't. This is a measure of the permission gap, **not** a participant failure. | What they looked for; what they would do instead in real life (ask the owner? ask accounting?) | none (capped at 60 s) |
+| M2 | Same card as M1. | On | **Reassign… on "Charges pending · L-2030" → Marc Dubois.** The row shows "Marc Dubois (assigned)". Priya, Luis and Sana are greyed out with a reason. | Time, errors, whether "Amounts hidden" was noticed | 20 s |
+| M3 | "How much money is waiting on Cascade Paper? Would you need that to decide who should take it?" | On | **The amount is hidden** ("Amounts hidden" on the row, "Charges need billing access" in Load 360). The second half is an opinion question: write their exact words. | Whether hiding the amount stopped them from deciding; their words | none |
+
+Score M2 like the other tasks (S, S1, S2, F). M1 and M3 have no pass or fail. The manager comparison does not count
+toward the UX-01 pass rule; it is evidence for the founder's ADR-0027 decision.
+
+Extra interview questions after M3:
+
+- "Is seeing that a load is stuck, without the money, enough for your job? When do you need the amount?"
+- "Who in your office should see charge amounts and rates?"
+- "Would you rather the owner turned this on for each manager, or that every manager had it?"
 
 ## 7. Observation sheet (one per task)
 
@@ -261,7 +287,9 @@ and, if they change the model, an ADR.
 - **A resolved problem still shows as a critical billing hold** until it is released (L-2041). Watch whether this
   confuses people in A1 and A5.
 - **Greyed-out people in the Assign dialog** (inactive, or can't act on the item). Watch whether the reason is read.
-- **Manager without billing access** (section 1). This is a permission question for the founder, not only a design one.
+- **Manager without billing access** (section 1). This is a permission question for the founder, not only a design
+  one. The ADR-0027 switch in the prototype shows a **proposal**; never describe it to participants as how FleetOps
+  works.
 - The prototype simulates saving, uploading and virus scanning. Nothing is sent anywhere.
 
 ## 12. What this package does not claim

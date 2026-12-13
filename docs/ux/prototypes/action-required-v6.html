@@ -48,12 +48,14 @@ header.top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:1
       <label><input type="checkbox" id="tStale"> List is 3 minutes old (stale data)</label>
       <label><input type="checkbox" id="tLoadFail"> Next refresh fails</label>
       <label><input type="checkbox" id="tApi"> Show the API call behind each action</label>
+      <label><input type="checkbox" id="tBlk"> Proposal ADR-0027: managers see billing blockers, no amounts</label>
       <button class="btn" id="tReset" type="button">Reset scenario</button>
     </div>
   </details>
 </div>
 <header class="top">
   <h1>Action required</h1>
+  <span class="tag warn" id="blkBadge" hidden title="Not approved. Shown only to compare with today's permissions.">Proposal ADR-0027 on</span>
   <label class="who">Viewing as <select id="viewAs" aria-label="Viewing as"></select></label>
   <div class="search"><label class="sr" for="q">Search</label><input id="q" type="search" placeholder="Search load, customer or blocker  ( / )"></div>
   <div class="upd"><span id="updated">Updated 09:00 MST</span><button class="btn" id="refresh" type="button">Refresh</button><button class="btn" id="helpBtn" type="button" aria-label="Keyboard shortcuts">?</button></div>
@@ -255,7 +257,10 @@ const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const member = (id) => S.members.find(m => m.id === id);
 const nameOf = (id) => member(id)?.name ?? 'Unknown';
-const viewer = (id) => { const m = member(id); return {id, roles: m && m.active ? m.roles : [], allow(p){ return this.roles.some(r => ROLE_PERMS[r].includes(p)); }}; };
+// ADR-0027 (proposed, not approved): billing.blockers.read for managers, switched on only by the moderator.
+const extraPerms = (r) => r === 'manager' && document.getElementById('tBlk')?.checked ? ['billing.blockers.read'] : [];
+const viewer = (id) => { const m = member(id); return {id, roles: m && m.active ? m.roles : [], allow(p){ return this.roles.some(r => ROLE_PERMS[r].includes(p) || extraPerms(r).includes(p)); }}; };
+const seesBlockers = (v) => v.allow('billing.read') || v.allow('billing.blockers.read');
 const rolesWith = (p) => Object.keys(ROLE_PERMS).filter(r => ROLE_PERMS[r].includes(p)).sort();
 const money = (a, c) => c + ' ' + Number(a).toLocaleString('en-CA',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fmtTime = (t) => new Date(t).toLocaleString('en-CA',{timeZone:TZ,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'});
@@ -299,9 +304,9 @@ function blockers(load){ // readiness BLOCKER checks of a delivered load
   return out;
 }
 function itemsFor(v){
-  const fin = v.allow('billing.read'), items = [];
+  const fin = v.allow('billing.read'), blk = seesBlockers(v), items = [];
   for (const load of S.loads) for (const b of blockers(load)) {
-    if (!fin && !OPERATIONAL.includes(b.code)) continue;
+    if (!blk && !OPERATIONAL.includes(b.code)) continue;
     let acts = RESOLVED_BY[b.code].filter(x => !x.endsWith('_charge') || x === 'propose_charge');
     if (b.code === 'REQUIRED_DOCUMENT_MISSING' && !RECEIPTS.includes(b.doc)) acts = ['upload_document'];
     const roles = [...new Set(RESOLVED_BY[b.code].flatMap(x => rolesWith(ACTION_PERM[x])))].sort();
@@ -313,7 +318,7 @@ function itemsFor(v){
     items.push({id: b.code + ':' + load.id + (b.doc ? ':' + b.doc : ''), kind: kindOf(b.code), code:b.code, explanation: EXPL[b.code] + (b.doc ? ' Missing: ' + DOC_NAMES[b.doc] + '.' : ''),
       priority: PRIORITY[b.code] || 'normal', deliveredAt: load.delivered, blockerSince: b.since ?? null, blockerSinceSource: b.src ?? null,
       ageBasis: b.since ? 'blocker' : 'delivery', loadId: load.id, loadReference: load.id, customer: load.customer, responsibleRoles: roles,
-      permittedActions: permitted, amounts, charges: perCharge, references:{documentType:b.doc ?? null, chargeIds:(b.charges||[]).map(c => c.id)}, problem:null});
+      permittedActions: permitted, amounts, charges: perCharge, references:{documentType:b.doc ?? null, chargeIds: fin ? (b.charges||[]).map(c => c.id) : []}, problem:null});
   }
   for (const p of S.problems) {
     if (!(p.status === 'open' || p.impact === 'hold')) continue;
@@ -432,7 +437,8 @@ function row(i, v, off){
   const acts = i.permittedActions.map((a, n) => `<button class="btn ${n ? '' : 'pri'}" type="button" data-do="${a}" data-item="${esc(i.id)}"${dis} aria-label="${esc(LABELS[a] + ' for ' + i.loadReference)}">${esc(LABELS[a])}</button>`).join('')
     + ownershipButtons(i, v).map(a => `<button class="btn" type="button" data-own="${a}" data-item="${esc(i.id)}"${dis} aria-label="${esc((a === 'assign' && i.responsibleBasis === 'assignment' ? 'Reassign' : OWN_LABEL[a]) + ' ' + CODE_NAMES[i.code] + ' on ' + i.loadReference)}">${a === 'assign' && i.responsibleBasis === 'assignment' ? 'Reassign…' : OWN_LABEL[a]}</button>`).join('')
     + `<button class="btn" type="button" data-open="${esc(i.id)}">Open</button>`;
-  const amt = i.amounts && i.amounts.length ? i.amounts.map(a => esc(money(Number(a.approved) + Number(a.pending), a.currency))).join(' · ') : '';
+  const amt = i.amounts && i.amounts.length ? i.amounts.map(a => esc(money(Number(a.approved) + Number(a.pending), a.currency))).join(' · ')
+    : i.amounts === null && i.kind === 'CHARGE' ? '<span style="color:var(--muted);font-weight:500">Amounts hidden</span>' : '';
   const dot = {critical:'●', high:'▲', normal:'■'}[i.priority];
   return `<li class="it" role="option" id="row-${esc(i.id)}" data-row="${esc(i.id)}" aria-selected="${ui.sel === i.id}">
     <div class="pri p-${i.priority}"><span class="dot" aria-hidden="true">${dot}</span>${i.priority[0].toUpperCase() + i.priority.slice(1)}</div>
@@ -563,7 +569,7 @@ function own(action, itemId){
     const people = S.members.filter(m => m.roles[0] !== 'driver').map(m => {
       let why = '';
       if (!m.active) why = 'No longer active';
-      else if (!canAct(m.id, itemId)) why = i.problem && i.problem.setter === m.id ? 'Set this hold, so can’t release it' : !viewer(m.id).allow('billing.read') && !OPERATIONAL.includes(i.id.split(':')[0]) ? 'Can’t see billing items' : 'Can’t act on this item';
+      else if (!canAct(m.id, itemId)) why = i.problem && i.problem.setter === m.id ? 'Set this hold, so can’t release it' : !seesBlockers(viewer(m.id)) && !OPERATIONAL.includes(i.id.split(':')[0]) ? 'Can’t see billing items' : 'Can’t act on this item';
       return {m, why};
     });
     dialog(`<h2>${current ? 'Reassign' : 'Assign'} · ${esc(label)}</h2><p>Only people who can act on this item can be given it. Assignment never adds permissions.</p>
@@ -604,6 +610,7 @@ $('refresh').addEventListener('click', () => load());
 $('filtToggle').addEventListener('click', (e) => { const o = $('filters').classList.toggle('open'); e.target.setAttribute('aria-expanded', o); });
 $('tReset').addEventListener('click', () => { S = scenario(); ui.sel = null; closePanel(true); load(); toast('Scenario reset'); });
 for (const id of ['tOffline','tStale']) $(id).addEventListener('change', () => { render(); if (ui.panel) renderPanel(); });
+$('tBlk').addEventListener('change', (e) => { $('blkBadge').hidden = !e.target.checked; ui.sel = null; closePanel(true); load(defaultTab); });
 $('helpBtn').addEventListener('click', showHelp);
 function showHelp(){ dialog(`<h2>Keyboard shortcuts</h2><div class="keys"><kbd>1</kbd>–<kbd>6</kbd><span>Switch tabs</span><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>j</kbd> <kbd>k</kbd><span>Move between rows</span><kbd>Enter</kbd><span>First permitted action</span><kbd>o</kbd><span>Open Load 360</span><kbd>c</kbd><span>Claim</span><kbd>g</kbd><span>Give back</span><kbd>a</kbd><span>Assign or reassign (owner, admin, manager)</span><kbd>/</kbd><span>Search</span><kbd>Esc</kbd><span>Close the panel or dialog</span><kbd>?</kbd><span>This list</span></div><div class="row"><button class="btn pri" value="cancel" type="submit">Close</button></div>`, () => true); }
 

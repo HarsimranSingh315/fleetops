@@ -389,6 +389,127 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void FIN02_actionRequiredListsEachBlockerOnceWithPriorityAgeAmountsAndActions() throws SQLException {
+        UUID cad = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "ACT-CAD", "pod", "bol");
+        UUID usd = deliveredLoadWithTermsIn(orgA, accountingA, "USD", "ACT-USD", "pod");
+        UUID moving = plannedLoad(orgA, "ACT-MOVING");
+        String haul = propose(dispatcherA, orgA, cad, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201).extract().path("id");
+        propose(dispatcherA, orgA, usd, line("line_haul", "1000.00", "USD", null)).then().statusCode(201);
+        String hold = problem(accountingA, orgA, cad, "rate_dispute", "hold").then().statusCode(201).extract().path("problemId");
+        String breakdown = problem(accountingA, orgA, moving, "breakdown", "none").then().statusCode(201).extract().path("problemId");
+
+        JsonPath page = work(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
+        List<String> ids = page.getList("items.id");
+        assertThat(ids).doesNotHaveDuplicates().contains("BILLING_HOLD:" + hold, "PROBLEM_OPEN:" + breakdown, "POD_MISSING:" + cad,
+                "REQUIRED_DOCUMENT_MISSING:" + cad + ":bol", "CHARGES_PENDING:" + cad, "LINE_HAUL_MISSING:" + cad, "POD_MISSING:" + usd);
+        // The hold is listed once, as a problem (readiness also reports it; not counted twice). Tax (unknown) isn't listed.
+        assertThat(page.getList("items.code", String.class)).containsOnlyOnce("BILLING_HOLD")
+                .doesNotContain("NO_BILLING_HOLDS", "PROBLEMS_OPEN", "FINANCIAL_INFORMATION_INCOMPLETE");
+        assertThat(page.getString("items[0].id")).isEqualTo("BILLING_HOLD:" + hold);
+        assertThat(page.getString("items[0].priority")).isEqualTo("critical");
+        assertThat(page.getList("items.priority", String.class)).isSortedAccordingTo(
+                java.util.Comparator.comparingInt(p -> List.of("critical", "high", "normal").indexOf(p)));
+        assertThat(page.getString("items[0].assignedMembershipId")).isEqualTo(membershipA.toString());
+        assertThat(page.getString("items[0].references.problemId")).isEqualTo(hold);
+        // A problem on a load that isn't delivered yet is listed too, with its load reference.
+        Map<String, Object> moved = item(page, "PROBLEM_OPEN:" + breakdown);
+        assertThat(moved.get("loadReference")).isEqualTo("ACT-MOVING");
+        assertThat(moved.get("permittedActions")).isEqualTo(List.of("resolve_problem", "cancel_problem"));
+        // Charges: the affected amounts per currency; actions for this caller; references to the charges.
+        Map<String, Object> pending = item(page, "CHARGES_PENDING:" + cad);
+        assertThat(pending.get("amounts")).isEqualTo(List.of(Map.of("currency", "CAD", "approved", "0.00", "pending", "2600.00")));
+        assertThat(pending.get("permittedActions")).isEqualTo(List.of("approve_charge", "reject_charge"));
+        assertThat(((Map<?, ?>) pending.get("references")).get("chargeIds")).isEqualTo(List.of(haul));
+        assertThat(((Number) pending.get("ageHours")).longValue()).isGreaterThan(0);
+        // Blocked totals: each load once, CAD and USD kept apart.
+        assertThat(page.getList("blocked")).containsExactly(Map.of("currency", "CAD", "approved", "0.00", "pending", "2600.00"),
+                Map.of("currency", "USD", "approved", "0.00", "pending", "1000.00"));
+        assertThat(page.getInt("total")).isEqualTo(ids.size());
+        assertThat(page.getInt("counts.POD_MISSING")).isEqualTo(2);
+        assertThat(page.getBoolean("financialDetails")).isTrue();
+
+        // Server-side filters, sorting and paging.
+        assertThat(work(accountingA, orgA, "?kind=document").then().statusCode(200).extract().jsonPath().getList("items.code", String.class))
+                .containsOnly("POD_MISSING", "REQUIRED_DOCUMENT_MISSING");
+        assertThat(work(accountingA, orgA, "?code=CHARGES_PENDING,LINE_HAUL_MISSING&loadId=" + usd).then().statusCode(200).extract()
+                .jsonPath().getList("items.id", String.class)).containsExactlyInAnyOrder("CHARGES_PENDING:" + usd, "LINE_HAUL_MISSING:" + usd);
+        // Items whose affected charges are in USD: the pending line haul, which the missing-line-haul check also points to.
+        assertThat(work(accountingA, orgA, "?currency=USD").then().statusCode(200).extract().jsonPath().getList("items.id", String.class))
+                .containsExactlyInAnyOrder("CHARGES_PENDING:" + usd, "LINE_HAUL_MISSING:" + usd);
+        // Both problems were opened as critical; the older one comes first.
+        assertThat(work(accountingA, orgA, "?priority=critical").then().statusCode(200).extract().jsonPath().getList("items.id", String.class))
+                .containsExactly("BILLING_HOLD:" + hold, "PROBLEM_OPEN:" + breakdown);
+        JsonPath first = work(accountingA, orgA, "?sort=load&size=2").then().statusCode(200).extract().jsonPath();
+        JsonPath second = work(accountingA, orgA, "?sort=load&size=2&page=1").then().statusCode(200).extract().jsonPath();
+        assertThat(first.getList("items.loadReference", String.class)).containsExactly("ACT-CAD", "ACT-CAD");
+        assertThat(first.getInt("total")).isEqualTo(ids.size());
+        assertThat(second.getList("items.id", String.class)).doesNotContainAnyElementsOf(first.getList("items.id", String.class));
+        assertThat(work(accountingA, orgA, "").then().extract().jsonPath().getList("items.id")).isEqualTo(ids); // deterministic
+        assertThat(work(accountingA, orgA, "?kind=urgent").then().statusCode(400).extract().<String>path("code")).isEqualTo("invalid-filter");
+        assertThat(work(accountingA, orgA, "?size=201").then().statusCode(400).extract().<String>path("code")).isEqualTo("invalid-page");
+    }
+
+    @Test
+    void FIN02_withoutBillingAccessOnlyOperationalItemsAndNoAmounts() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "OPS-1", "pod", "bol");
+        propose(dispatcherA, orgA, load, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201);
+        String hold = problem(accountingA, orgA, load, "damaged_freight", "hold").then().statusCode(201).extract().path("problemId");
+        JsonPath page = work(dispatcherA, orgA, "").then().statusCode(200).extract().jsonPath();
+        assertThat(page.getList("items.code", String.class)).containsExactlyInAnyOrder("BILLING_HOLD", "POD_MISSING",
+                "REQUIRED_DOCUMENT_MISSING");
+        assertThat(page.getList("items.amounts")).containsOnlyNulls();
+        assertThat(page.getList("blocked")).isNull();
+        assertThat(page.getBoolean("financialDetails")).isFalse();
+        // The dispatcher may upload the documents; they can't release the hold.
+        assertThat(item(page, "POD_MISSING:" + load).get("permittedActions")).isEqualTo(List.of("upload_pod"));
+        assertThat(item(page, "BILLING_HOLD:" + hold).get("permittedActions")).isEqualTo(List.of("resolve_problem", "cancel_problem"));
+        // A driver can't see the list.
+        String driver = "auth0|act-drv-" + shortId();
+        member(orgA, person(driver), "driver");
+        work(driver, orgA, "").then().statusCode(403);
+    }
+
+    @Test
+    void SEC06_actionRequiredShowsOnlyTheCallersOrganization() throws SQLException {
+        UUID theirs = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "ISO-A");
+        problem(accountingA, orgA, theirs, "delay", "hold").then().statusCode(201);
+        JsonPath b = work(accountingB, orgB, "").then().statusCode(200).extract().jsonPath();
+        assertThat(b.getList("items.loadId", String.class)).doesNotContain(theirs.toString());
+        assertThat(b.getInt("total")).isZero();
+        work(accountingB, orgB, "?loadId=" + theirs).then().statusCode(200).body("total", org.hamcrest.Matchers.equalTo(0));
+    }
+
+    @Test
+    void FIN02_actionRequiredReadsManyLoadsInBatchesNotOneQueryPerLoad() throws SQLException {
+        // 230 delivered loads, more than one batch of 200; each has no POD, no customer and no line haul.
+        UUID maker = member(orgA, person("auth0|perf-" + shortId()), "dispatcher");
+        admin("""
+                WITH o AS (INSERT INTO fleetops.freight_order (organization_id, reference, created_by_membership)
+                           SELECT ?, 'PERF-' || lpad(g::text, 3, '0'), ? FROM generate_series(1, 230) g RETURNING organization_id, id),
+                     l AS (INSERT INTO fleetops.freight_load (organization_id, order_id) SELECT organization_id, id FROM o RETURNING organization_id, id)
+                INSERT INTO fleetops.load_stop (organization_id, load_id, sequence, stop_type, location_label)
+                SELECT l.organization_id, l.id, s.seq, s.kind, 'Synthetic place' FROM l, (VALUES (1, 'pickup'), (2, 'delivery')) AS s (seq, kind)
+                """, orgA, maker);
+        for (String step : new String[] {"dispatched", "in_transit", "delivered"}) {
+            admin("UPDATE fleetops.freight_load SET status = ? WHERE organization_id = ?", step, orgA);
+        }
+        admin("""
+                INSERT INTO fleetops.stop_event (organization_id, load_id, stop_id, event_type, occurred_at, recorded_by_membership)
+                SELECT organization_id, load_id, id, 'departed', '2026-12-01 10:00+00'::timestamptz, ? FROM fleetops.load_stop
+                WHERE organization_id = ? AND sequence = 2""", maker, orgA);
+        long started = System.nanoTime();
+        JsonPath page = work(accountingA, orgA, "?size=200").then().statusCode(200).extract().jsonPath();
+        long millis = (System.nanoTime() - started) / 1_000_000;
+        assertThat(page.getInt("counts.POD_MISSING")).isEqualTo(230);
+        assertThat(page.getInt("counts.BILLING_CUSTOMER_MISSING")).isEqualTo(230);
+        assertThat(page.getInt("counts.LINE_HAUL_MISSING")).isEqualTo(230);
+        assertThat(page.getInt("total")).isEqualTo(690);
+        assertThat(page.getList("items")).hasSize(200);
+        // A smoke bound for CI, not a benchmark: queries are batched (a fixed number per 200 loads).
+        assertThat(millis).isLessThan(15_000);
+    }
+
+    @Test
     void FIN02_anApprovalRacingATermsAmendmentNeverLeavesAWrongCurrencyUnflagged() throws Exception {
         UUID load = deliveredLoadWithTerms(orgA, "CAD", "RDY-7");
         String haul = propose(dispatcherA, orgA, load, line("line_haul", "2800.00", "CAD", null)).then().statusCode(201).extract().path("id");
@@ -467,6 +588,39 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
                 .body(Map.of("type", type, "priority", "critical", "billingImpact", impact,
                         "responsibleMembershipId", membershipA.toString(), "summary", "Synthetic " + type))
                 .post("/api/v1/loads/" + load + "/problems");
+    }
+
+    private static Response work(String subject, UUID org, String query) {
+        return given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, org.toString()).get("/api/v1/work/action-required" + query);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> item(JsonPath page, String id) {
+        List<Map<String, Object>> items = page.getList("items");
+        return items.stream().filter(i -> id.equals(i.get("id"))).findFirst()
+                .orElseThrow(() -> new AssertionError("no item " + id + " in " + page.getList("items.id")));
+    }
+
+    /** A synthetic planned (not delivered) load with a pickup and a delivery. */
+    private static UUID plannedLoad(UUID org, String reference) throws SQLException {
+        UUID maker = member(org, person("auth0|rdy-plan-" + shortId()), "dispatcher");
+        try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement("""
+                WITH o AS (INSERT INTO fleetops.freight_order (organization_id, reference, created_by_membership)
+                           VALUES (?, ?, ?) RETURNING organization_id, id),
+                     l AS (INSERT INTO fleetops.freight_load (organization_id, order_id)
+                           SELECT organization_id, id FROM o RETURNING organization_id, id)
+                INSERT INTO fleetops.load_stop (organization_id, load_id, sequence, stop_type, location_label)
+                SELECT l.organization_id, l.id, s.seq, s.kind, 'Synthetic place' FROM l,
+                       (VALUES (1, 'pickup'), (2, 'delivery')) AS s (seq, kind)
+                RETURNING load_id""")) {
+            s.setObject(1, org);
+            s.setString(2, reference);
+            s.setObject(3, maker);
+            try (ResultSet rs = s.executeQuery()) {
+                rs.next();
+                return rs.getObject(1, UUID.class);
+            }
+        }
     }
 
     @SuppressWarnings("unchecked")

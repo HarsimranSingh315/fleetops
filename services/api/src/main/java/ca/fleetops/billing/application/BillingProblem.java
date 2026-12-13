@@ -5,6 +5,8 @@ public class BillingProblem extends RuntimeException {
 
     public enum Kind {
         ORGANIZATION_REQUIRED, NOT_ALLOWED, INVALID_PAGE,
+        /** G-1 (#155): an action-required filter or sort value isn't one of the allowed values. */
+        INVALID_FILTER,
         /** WF-04 A2: the customer or the order isn't in this organization. */
         NOT_FOUND,
         /** The customer chosen for an order isn't in this organization. */

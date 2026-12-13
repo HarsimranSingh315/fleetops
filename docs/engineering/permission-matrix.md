@@ -104,6 +104,7 @@ download it. A separate document permission can come later if a carrier wants ot
 | `GET /api/v1/loads/{id}/documents/{documentId}/content` | `loads.view` (always a download; another organization's document: 404) |
 | `GET /api/v1/documents/pods` | `loads.view` |
 | `GET /api/v1/billing/readiness` | `billing.read` (read-only; paged; the selected organization's delivered loads only) |
+| `GET /api/v1/work/action-required` | `loads.view` (G-1, #155; amounts and financial blockers only with `billing.read`; paged, filtered and sorted on the server) |
 | `GET /api/v1/customers` | `customers.view` (paged, searchable) |
 | `GET /api/v1/customers/{id}` | `customers.view` (another organization's customer: 404) |
 | `POST /api/v1/customers` | `customers.manage` (idempotent; a possible duplicate needs `confirmDuplicate`) |

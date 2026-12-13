@@ -14,7 +14,8 @@ import ca.fleetops.platform.audit.Refusals;
 import jakarta.servlet.http.HttpServletRequest;
 
 /** RFC 9457 answers for the billing module. Fixed text only. */
-@RestControllerAdvice(assignableTypes = {BillingController.class, CustomerController.class, OrderTermsController.class, ChargeController.class})
+@RestControllerAdvice(assignableTypes = {BillingController.class, CustomerController.class, OrderTermsController.class, ChargeController.class,
+        WorkController.class})
 class BillingProblemAdvice {
 
     @ExceptionHandler(BillingProblem.class)
@@ -23,6 +24,9 @@ class BillingProblemAdvice {
             case ORGANIZATION_REQUIRED -> problem(HttpStatus.BAD_REQUEST, "organization-required", "Select an organization first.");
             case NOT_ALLOWED -> problem(HttpStatus.FORBIDDEN, "not-allowed", "You can't see billing in this organization.");
             case INVALID_PAGE -> problem(HttpStatus.BAD_REQUEST, "invalid-page", "Page must be 0 or more, and size 1 to 200.");
+            case INVALID_FILTER -> problem(HttpStatus.BAD_REQUEST, "invalid-filter",
+                    "Use kind problem, document, charge or customer; priority critical, high or normal; sort priority, age or load; "
+                    + "currency as three capital letters; actionable true or false; loadId as an ID.");
             case NOT_FOUND -> problem(HttpStatus.NOT_FOUND, "not-found", "Not found.");
             case CUSTOMER_NOT_FOUND -> problem(HttpStatus.NOT_FOUND, "customer-not-found", "Choose a customer of this organization.");
             case REFERENCE_TAKEN -> problem(HttpStatus.CONFLICT, "reference-taken", "Another customer already uses this reference.");

@@ -69,7 +69,7 @@ public class ProblemService {
      * (A4.1, #145).
      */
     public record OpenProblem(UUID problemId, UUID loadId, String type, String priority, String billingImpact,
-            UUID responsibleMembershipId, String status, UUID holdSetBy) {
+            UUID responsibleMembershipId, String status, UUID holdSetBy, String summary, Instant openedAt) {
     }
 
     /**
@@ -263,13 +263,36 @@ public class ProblemService {
         }
         String ids = "{" + String.join(",", loadIds.stream().map(UUID::toString).toList()) + "}";
         jdbc.query("""
-                SELECT id, load_id, problem_type, priority, billing_impact, responsible_membership, status, hold_set_by
+                SELECT id, load_id, problem_type, priority, billing_impact, responsible_membership, status, hold_set_by, summary, opened_at
                 FROM fleetops.load_problem
                 WHERE (status = 'open' OR billing_impact = 'hold') AND load_id = ANY (?::uuid[]) ORDER BY load_id, opened_at, id
                 """, (RowCallbackHandler) rs -> found.computeIfAbsent(rs.getObject(2, UUID.class), k -> new java.util.ArrayList<>())
                         .add(new OpenProblem(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4),
-                                rs.getString(5), rs.getObject(6, UUID.class), rs.getString(7), rs.getObject(8, UUID.class))), ids);
+                                rs.getString(5), rs.getObject(6, UUID.class), rs.getString(7), rs.getObject(8, UUID.class), rs.getString(9),
+                                rs.getTimestamp(10).toInstant())), ids);
         return found;
+    }
+
+    /**
+     * For the action-required list (G-1, #155), inside the caller's transaction (it checks its own permission): every
+     * open problem of the selected organization, on any load, and every closed one that still holds billing.
+     */
+    public List<OpenProblem> allOpenProblems() {
+        return jdbc.query("""
+                SELECT id, load_id, problem_type, priority, billing_impact, responsible_membership, status, hold_set_by, summary, opened_at
+                FROM fleetops.load_problem WHERE status = 'open' OR billing_impact = 'hold' ORDER BY opened_at, id
+                """, (rs, n) -> new OpenProblem(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4),
+                        rs.getString(5), rs.getObject(6, UUID.class), rs.getString(7), rs.getObject(8, UUID.class), rs.getString(9),
+                        rs.getTimestamp(10).toInstant()));
+    }
+
+    /** The signed-in member of the selected organization, or null (for read models that show per-person actions). */
+    public UUID currentMemberOrNull() {
+        try {
+            return actor();
+        } catch (Refusal e) {
+            return null;
+        }
     }
 
     // ---- helpers ----------------------------------------------------------------------------------------

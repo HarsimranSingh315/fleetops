@@ -64,7 +64,8 @@ public class BillingReadiness {
      * ({@link ChargeEligibility}). Send {@code version} as the expected version. {@code selfApproval}: approving would
      * be approving one's own charge, so it needs a self-approval reason under the sole-approver exception.
      */
-    public record ChargeActions(UUID chargeId, int version, String status, List<String> permittedActions, boolean selfApproval) {
+    public record ChargeActions(UUID chargeId, int version, String status, List<String> permittedActions, boolean selfApproval,
+            String amount, String currency) {
     }
 
     /** Charge totals in one currency, exact to the cent, as text. Currencies are never added together (CR-17). */
@@ -113,54 +114,83 @@ public class BillingReadiness {
             if (!permissions.allow(Permission.BILLING_READ)) {
                 throw new BillingProblem(BillingProblem.Kind.NOT_ALLOWED);
             }
-            ZoneId zone = ZoneId.of(jdbc.queryForObject(
-                    "SELECT time_zone FROM fleetops.organization WHERE id = fleetops.current_org_id()", String.class));
+            ZoneId zone = zone();
             int total = loads.deliveredCount();
             List<LoadBoard.DeliveredLoad> delivered = loads.delivered((int) Math.min((long) page * size, Integer.MAX_VALUE), size);
-            Map<UUID, Integer> pods = documents.latestPodVersions(delivered.stream().map(LoadBoard.DeliveredLoad::loadId).toList());
-            List<UUID> orders = delivered.stream().map(LoadBoard.DeliveredLoad::orderId).distinct().toList();
-            Map<UUID, CustomerService.CustomerView> payers = customers.customersOfOrders(orders);
-            Map<UUID, OrderTermsService.Facts> orderTerms = terms.factsOfOrders(orders);
-            List<UUID> loadIds = delivered.stream().map(LoadBoard.DeliveredLoad::loadId).toList();
-            Map<UUID, List<DocumentService.Stored>> stored = documents.storedDocuments(loadIds);
-            Map<UUID, List<OpenCharge>> openCharges = openCharges(loadIds, stored);
-            Map<UUID, List<ProblemService.OpenProblem>> openProblems = problems.openProblems(loadIds);
-            Caller caller = openCharges.isEmpty() && openProblems.isEmpty() ? null : new Caller(new ChargeEligibility.Actor(charges.currentMember(),
-                    permissions.allow(Permission.CHARGES_PROPOSE), permissions.allow(Permission.CHARGES_APPROVE)),
-                    charges.eligibilityPolicy(false));
             java.util.Map<String, BigDecimal[]> pageTotals = new java.util.TreeMap<>();
-            Instant now = Instant.now();
-            List<Item> items = delivered.stream().map(d -> {
-                Integer pod = pods.get(d.loadId());
-                CustomerService.CustomerView c = payers.get(d.orderId());
-                OrderTermsService.Facts f = orderTerms.get(d.orderId());
-                OrderTermsService.TermsVersion t = f == null ? null : f.current();
-                // Contact details come from the live profile; commercial terms only from the order's own terms (ADR-0024).
-                List<OpenCharge> loadCharges = openCharges.getOrDefault(d.loadId(), List.of());
-                String currency = t == null ? null : t.billingCurrency();
-                Readiness.Result result = Readiness.of(pod, c == null ? null : new Readiness.CustomerFacts(
-                        CustomerProfile.missingForBilling(c.billingEmail(), c.addressLine1(), c.city(), c.region(), c.postalCode(), c.country()),
-                        t == null ? null : t.paymentTermsDays(), currency,
-                        t == null ? List.of() : t.requiredDocuments(), t == null, f == null ? List.of() : f.differingFields()),
-                        chargeFacts(loadCharges, currency), problemFacts(openProblems.getOrDefault(d.loadId(), List.of())),
-                        documentFacts(stored.getOrDefault(d.loadId(), List.of())));
-                List<ProblemService.OpenProblem> loadProblems = openProblems.getOrDefault(d.loadId(), List.of());
-                List<Amount> amounts = totals(loadCharges);
-                for (OpenCharge oc : loadCharges) {
-                    BigDecimal[] sum = pageTotals.computeIfAbsent(oc.currency(), k -> zeros());
-                    sum[oc.status().equals("approved") ? 0 : 1] = sum[oc.status().equals("approved") ? 0 : 1].add(oc.amount());
-                }
-                long waiting = Math.max(0, Duration.between(d.deliveredAt(), now).toHours());
-                return new Item(d.loadId(), d.orderReference(), d.deliveredAt(), ShownTime.at(d.deliveredAt(), zone), waiting, pod,
-                        c == null ? null : c.customerId(), c == null ? null : c.legalName(), t == null ? null : t.billingCurrency(),
-                        t == null ? null : t.version(), result.ready(), result.checks().stream()
-                        .map(check -> actionable(check, loadCharges, loadProblems, caller, t == null ? null
-                                : new ChargeEligibility.Terms(t.version(), t.billingCurrency()))).toList(), amounts);
-            }).toList();
+            List<Item> items = evaluate(delivered, zone, pageTotals);
             List<Amount> amounts = pageTotals.entrySet().stream()
                     .map(e -> new Amount(e.getKey(), e.getValue()[0].toPlainString(), e.getValue()[1].toPlainString())).toList();
             return new Page(page, size, total, items, amounts);
         });
+    }
+
+    /** The organization's time zone, for times shown as text. */
+    ZoneId zone() {
+        return ZoneId.of(jdbc.queryForObject("SELECT time_zone FROM fleetops.organization WHERE id = fleetops.current_org_id()",
+                String.class));
+    }
+
+    /**
+     * Readiness for every delivered load of the selected organization (G-1, #155), for other services inside their own
+     * transaction; they check their own permission. Loads are read in batches of {@link #MAX_SIZE}, each with a fixed
+     * number of queries (never one query per load).
+     */
+    public List<Item> allDelivered() {
+        ZoneId zone = zone();
+        List<Item> all = new java.util.ArrayList<>();
+        for (int offset = 0;; offset += MAX_SIZE) {
+            List<LoadBoard.DeliveredLoad> batch = loads.delivered(offset, MAX_SIZE);
+            if (!batch.isEmpty()) {
+                all.addAll(evaluate(batch, zone, new java.util.TreeMap<>()));
+            }
+            if (batch.size() < MAX_SIZE) {
+                return all;
+            }
+        }
+    }
+
+    /** Readiness for one batch of delivered loads; adds their open charges to {@code totals} per currency. */
+    private List<Item> evaluate(List<LoadBoard.DeliveredLoad> delivered, ZoneId zone, java.util.Map<String, BigDecimal[]> pageTotals) {
+        Map<UUID, Integer> pods = documents.latestPodVersions(delivered.stream().map(LoadBoard.DeliveredLoad::loadId).toList());
+        List<UUID> orders = delivered.stream().map(LoadBoard.DeliveredLoad::orderId).distinct().toList();
+        Map<UUID, CustomerService.CustomerView> payers = customers.customersOfOrders(orders);
+        Map<UUID, OrderTermsService.Facts> orderTerms = terms.factsOfOrders(orders);
+        List<UUID> loadIds = delivered.stream().map(LoadBoard.DeliveredLoad::loadId).toList();
+        Map<UUID, List<DocumentService.Stored>> stored = documents.storedDocuments(loadIds);
+        Map<UUID, List<OpenCharge>> openCharges = openCharges(loadIds, stored);
+        Map<UUID, List<ProblemService.OpenProblem>> openProblems = problems.openProblems(loadIds);
+        Caller caller = openCharges.isEmpty() && openProblems.isEmpty() ? null : new Caller(new ChargeEligibility.Actor(charges.currentMember(),
+                permissions.allow(Permission.CHARGES_PROPOSE), permissions.allow(Permission.CHARGES_APPROVE)),
+                charges.eligibilityPolicy(false));
+        Instant now = Instant.now();
+        return delivered.stream().map(d -> {
+            Integer pod = pods.get(d.loadId());
+            CustomerService.CustomerView c = payers.get(d.orderId());
+            OrderTermsService.Facts f = orderTerms.get(d.orderId());
+            OrderTermsService.TermsVersion t = f == null ? null : f.current();
+            // Contact details come from the live profile; commercial terms only from the order's own terms (ADR-0024).
+            List<OpenCharge> loadCharges = openCharges.getOrDefault(d.loadId(), List.of());
+            String currency = t == null ? null : t.billingCurrency();
+            Readiness.Result result = Readiness.of(pod, c == null ? null : new Readiness.CustomerFacts(
+                    CustomerProfile.missingForBilling(c.billingEmail(), c.addressLine1(), c.city(), c.region(), c.postalCode(), c.country()),
+                    t == null ? null : t.paymentTermsDays(), currency,
+                    t == null ? List.of() : t.requiredDocuments(), t == null, f == null ? List.of() : f.differingFields()),
+                    chargeFacts(loadCharges, currency), problemFacts(openProblems.getOrDefault(d.loadId(), List.of())),
+                    documentFacts(stored.getOrDefault(d.loadId(), List.of())));
+            List<ProblemService.OpenProblem> loadProblems = openProblems.getOrDefault(d.loadId(), List.of());
+            List<Amount> amounts = totals(loadCharges);
+            for (OpenCharge oc : loadCharges) {
+                BigDecimal[] sum = pageTotals.computeIfAbsent(oc.currency(), k -> zeros());
+                sum[oc.status().equals("approved") ? 0 : 1] = sum[oc.status().equals("approved") ? 0 : 1].add(oc.amount());
+            }
+            long waiting = Math.max(0, Duration.between(d.deliveredAt(), now).toHours());
+            return new Item(d.loadId(), d.orderReference(), d.deliveredAt(), ShownTime.at(d.deliveredAt(), zone), waiting, pod,
+                    c == null ? null : c.customerId(), c == null ? null : c.legalName(), t == null ? null : t.billingCurrency(),
+                    t == null ? null : t.version(), result.ready(), result.checks().stream()
+                    .map(check -> actionable(check, loadCharges, loadProblems, caller, t == null ? null
+                            : new ChargeEligibility.Terms(t.version(), t.billingCurrency()))).toList(), amounts);
+        }).toList();
     }
 
     // ---- A3b: charges (#135) -------------------------------------------------------------------------
@@ -349,7 +379,8 @@ public class BillingReadiness {
                     .toList();
             onSomeCharge.addAll(allowed);
             perCharge.add(new ChargeActions(id, c.version(), c.status(), allowed,
-                    allowed.contains("approve_charge") && ChargeEligibility.needsSelfApproval(c.facts(), caller.actor())));
+                    allowed.contains("approve_charge") && ChargeEligibility.needsSelfApproval(c.facts(), caller.actor()),
+                    c.amount().toPlainString(), c.currency()));
         }
         // Load-level actions by role; charge actions only when allowed on at least one affected charge.
         // Charge and problem actions only when allowed on at least one affected record; others by role.

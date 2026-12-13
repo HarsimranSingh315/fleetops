@@ -121,19 +121,20 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
-4. **Operations → billing (tracker #94).** On main (checked 12 Dec 2026, evening): A1, A2, A2.1, A3a, A3b, supporting
-   documents (#138), A3b.1 (#140), A4 problems and billing holds (#142), the production workspace plan (#149).
+4. **Operations → billing (tracker #94).** On main (checked 12 Dec 2026, late evening, main 1a7dd79, CI 876 tests
+   passed): A1, A2, A2.1, A3a, A3b, supporting documents (#138), A3b.1 (#140), A4 problems and billing holds (#142),
+   A4.1 hold controls (#145), A4.2 document readiness (#147), the A4.1 migration fix (#150), the production workspace
+   plan (#149).
    **Lesson, twice:** #139/#141/#143 and then #146/#148 were merged into intermediate branches, not main. A merged PR
    does not mean its code reached main. Every independent PR targets `main`; a PR is based on another branch only
    when it needs code that isn't on main yet, and says so at the top. After each merge, check the files on main.
-   Open, in merge order:
-   - #151 (targets main): A4.1 hold controls (#146) and A4.2 document readiness (#148), plus the #150 fix to the A4.1
-     migration (hold setter from history; the back-fill now works under forced row-level security and stops for
-     manual review rather than guessing). The migration file was corrected in place because it never reached main;
-     founder to confirm that exception. CI passed, 876 tests. When it merges, this file is on main too.
-   - #154 (#152): accounting uploads rate confirmations through the receipts upload. Based on #151's branch.
-   - #156 (G-1, #155): `GET /api/v1/work/action-required`, one prioritized list across loads. Based on #151's branch.
-   - #157 (targets main, docs only): Action Required screen specification for UX-01.
+   The A4.1 migration (V202612122000) was corrected in place in #151 before it reached main (it had run only in empty
+   CI databases and would have failed on real data); founder confirmation of that exception is still open.
+   Open, all targeting main, independent of each other:
+   - #154 (#152): accounting uploads rate confirmations through the receipts upload.
+   - #156 (G-1, #155): `GET /api/v1/work/action-required`, one prioritized list across loads.
+   - #157 (docs only): Action Required screen specification for UX-01.
+   - this status update.
    **Repository is temporarily public** (founder, 12 Dec 2026) because private Actions minutes ran out. A private CI
    arrangement is needed before any real carrier information enters the repository or the pilot.
    **Founder decisions made 12 Dec 2026:** closing a held problem keeps the hold until an owner or manager releases it;
@@ -145,7 +146,7 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms,
    which charges need which documents (#117, #121, #135, #140), problem types (#142), UX-01 sessions on the workspace
    (plan #149, Action Required spec #157).
-   **Next task:** after #151, #154 and #156 merge, check the files are on main; then #153 (named load owner and
+   **Next task:** after #154 and #156 merge, check the files are on main; then #153 (named load owner and
    blocker assignment). No invoice issuance before A-14 (tax) is confirmed.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,

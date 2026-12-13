@@ -37,7 +37,13 @@ public enum Permission {
     /** WF-04 A4 (#142, FIN-02): release a problem's billing hold while it is still open, with a reason. */
     BILLING_HOLD_RELEASE("billing.hold_release"),
     /** A4.2 (#147): upload receipts (lumper, scale, other) for billing evidence, without dispatch permissions. */
-    DOCUMENTS_UPLOAD_RECEIPTS("documents.upload_receipts");
+    DOCUMENTS_UPLOAD_RECEIPTS("documents.upload_receipts"),
+    /** #153: set or clear a load's default owner (owner, admin, manager, dispatcher; founder 12 Dec 2026). */
+    WORK_LOAD_OWNER("work.load_owner"),
+    /** #153: assign, reassign or unassign work to other people (owner, admin, manager). */
+    WORK_ASSIGN("work.assign"),
+    /** #153: claim unassigned work you can act on, or give back your own (every office role). Grants nothing else. */
+    WORK_CLAIM("work.claim");
 
     private final String key;
 

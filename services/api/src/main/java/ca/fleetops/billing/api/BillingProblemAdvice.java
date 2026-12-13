@@ -26,7 +26,7 @@ class BillingProblemAdvice {
             case INVALID_PAGE -> problem(HttpStatus.BAD_REQUEST, "invalid-page", "Page must be 0 or more, and size 1 to 200.");
             case INVALID_FILTER -> problem(HttpStatus.BAD_REQUEST, "invalid-filter",
                     "Use kind problem, document, charge or customer; priority critical, high or normal; sort priority, age or load; "
-                    + "currency as three capital letters; actionable true or false; loadId as an ID.");
+                    + "currency as three capital letters; actionable true or false; loadId as an ID; view all, mine, team, unassigned or waiting.");
             case NOT_FOUND -> problem(HttpStatus.NOT_FOUND, "not-found", "Not found.");
             case CUSTOMER_NOT_FOUND -> problem(HttpStatus.NOT_FOUND, "customer-not-found", "Choose a customer of this organization.");
             case REFERENCE_TAKEN -> problem(HttpStatus.CONFLICT, "reference-taken", "Another customer already uses this reference.");

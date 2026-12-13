@@ -41,6 +41,9 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `problems.manage` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | `billing.hold_release` | ✓ | | ✓ | | | | |
 | `documents.upload_receipts` | ✓ | | | | | ✓ | |
+| `work.load_owner` | ✓ | ✓ | ✓ | ✓ | | | |
+| `work.assign` | ✓ | ✓ | ✓ | | | | |
+| `work.claim` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 
 **`billing.read`** (WF-04 A1, #103; founder decision, 12 Dec 2026). Owner, admin and accounting see the
 read-only "ready to bill" queue. Approving charges, issuing invoices and overriding readiness will be separate
@@ -104,6 +107,12 @@ download it. A separate document permission can come later if a carrier wants ot
 | `GET /api/v1/loads/{id}/documents/{documentId}/content` | `loads.view` (always a download; another organization's document: 404) |
 | `GET /api/v1/documents/pods` | `loads.view` |
 | `GET /api/v1/billing/readiness` | `billing.read` (read-only; paged; the selected organization's delivered loads only) |
+| `PUT /api/v1/loads/{id}/owner` | `work.load_owner` (#153; idempotent; expected version, 0 when never set; an active member of this organization or none) |
+| `GET /api/v1/loads/{id}/owner` | `loads.view` (current owner and history) |
+| `POST /api/v1/work/items/{itemId}/assign` | `work.assign` (#153; idempotent; the person must be an active member whose role can resolve the item; no person = unassign) |
+| `POST /api/v1/work/items/{itemId}/claim` | `work.claim` (#153; idempotent; only items the caller can act on now and nobody active holds) |
+| `POST /api/v1/work/items/{itemId}/release` | `work.claim` (#153; idempotent; only your own) |
+| `GET /api/v1/work/items/{itemId}/assignment` | `loads.view` (current assignment and history) |
 | `GET /api/v1/work/action-required` | `loads.view` (G-1, #155; amounts and financial blockers only with `billing.read`; paged, filtered and sorted on the server) |
 | `GET /api/v1/customers` | `customers.view` (paged, searchable) |
 | `GET /api/v1/customers/{id}` | `customers.view` (another organization's customer: 404) |

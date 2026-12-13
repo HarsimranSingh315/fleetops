@@ -400,19 +400,19 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
 
         JsonPath page = work(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
         List<String> ids = page.getList("items.id");
-        assertThat(ids).doesNotHaveDuplicates().contains("BILLING_HOLD:" + hold, "PROBLEM_OPEN:" + breakdown, "POD_MISSING:" + cad,
+        assertThat(ids).doesNotHaveDuplicates().contains("PROBLEM:" + hold, "PROBLEM:" + breakdown, "POD_MISSING:" + cad,
                 "REQUIRED_DOCUMENT_MISSING:" + cad + ":bol", "CHARGES_PENDING:" + cad, "LINE_HAUL_MISSING:" + cad, "POD_MISSING:" + usd);
         // The hold is listed once, as a problem (readiness also reports it; not counted twice). Tax (unknown) isn't listed.
         assertThat(page.getList("items.code", String.class)).containsOnlyOnce("BILLING_HOLD")
                 .doesNotContain("NO_BILLING_HOLDS", "PROBLEMS_OPEN", "FINANCIAL_INFORMATION_INCOMPLETE");
-        assertThat(page.getString("items[0].id")).isEqualTo("BILLING_HOLD:" + hold);
+        assertThat(page.getString("items[0].id")).isEqualTo("PROBLEM:" + hold);
         assertThat(page.getString("items[0].priority")).isEqualTo("critical");
         assertThat(page.getList("items.priority", String.class)).isSortedAccordingTo(
                 java.util.Comparator.comparingInt(p -> List.of("critical", "high", "normal").indexOf(p)));
         assertThat(page.getString("items[0].assignedMembershipId")).isEqualTo(membershipA.toString());
         assertThat(page.getString("items[0].references.problemId")).isEqualTo(hold);
         // A problem on a load that isn't delivered yet is listed too, with its load reference.
-        Map<String, Object> moved = item(page, "PROBLEM_OPEN:" + breakdown);
+        Map<String, Object> moved = item(page, "PROBLEM:" + breakdown);
         assertThat(moved.get("loadReference")).isEqualTo("ACT-MOVING");
         assertThat(moved.get("permittedActions")).isEqualTo(List.of("resolve_problem", "cancel_problem"));
         // Charges: the affected amounts per currency; actions for this caller; references to the charges.
@@ -448,7 +448,7 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(inUsd.getList("blocked")).containsExactly(Map.of("currency", "USD", "approved", "0.00", "pending", "1000.00"));
         // Both problems were opened as critical; the older one comes first.
         assertThat(work(accountingA, orgA, "?priority=critical").then().statusCode(200).extract().jsonPath().getList("items.id", String.class))
-                .containsExactly("BILLING_HOLD:" + hold, "PROBLEM_OPEN:" + breakdown);
+                .containsExactly("PROBLEM:" + hold, "PROBLEM:" + breakdown);
         JsonPath first = work(accountingA, orgA, "?sort=load&size=2").then().statusCode(200).extract().jsonPath();
         JsonPath second = work(accountingA, orgA, "?sort=load&size=2&page=1").then().statusCode(200).extract().jsonPath();
         assertThat(first.getList("items.loadReference", String.class)).containsExactly("ACT-CAD", "ACT-CAD");
@@ -472,7 +472,7 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(page.getBoolean("financialDetails")).isFalse();
         // The dispatcher may upload the documents; they can't release the hold.
         assertThat(item(page, "POD_MISSING:" + load).get("permittedActions")).isEqualTo(List.of("upload_pod"));
-        assertThat(item(page, "BILLING_HOLD:" + hold).get("permittedActions")).isEqualTo(List.of("resolve_problem", "cancel_problem"));
+        assertThat(item(page, "PROBLEM:" + hold).get("permittedActions")).isEqualTo(List.of("resolve_problem", "cancel_problem"));
         // A driver can't see the list.
         String driver = "auth0|act-drv-" + shortId();
         member(orgA, person(driver), "driver");
@@ -502,7 +502,7 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         // An open problem with no billing impact is work to do, but it doesn't block revenue.
         String delay = problem(accountingA, orgA, clean, "delay", "none").then().statusCode(201).extract().path("problemId");
         JsonPath onlyProblem = work(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
-        assertThat(onlyProblem.getList("items.id", String.class)).containsExactly("PROBLEM_OPEN:" + delay);
+        assertThat(onlyProblem.getList("items.id", String.class)).containsExactly("PROBLEM:" + delay);
         assertThat(onlyProblem.getList("blocked")).isEmpty();
 
         // A USD load with a pending charge and a missing POD: blocked, once, in USD.
@@ -514,7 +514,7 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(work(accountingA, orgA, "?code=PROBLEM_OPEN").then().extract().jsonPath().getList("blocked")).isEmpty();
         // Filtered to CAD: only the CAD load's items; its open problem has no hold, so still nothing blocked.
         JsonPath cad = work(accountingA, orgA, "?currency=CAD").then().statusCode(200).extract().jsonPath();
-        assertThat(cad.getList("items.id", String.class)).containsExactly("PROBLEM_OPEN:" + delay);
+        assertThat(cad.getList("items.id", String.class)).containsExactly("PROBLEM:" + delay);
         assertThat(cad.getList("blocked")).isEmpty();
 
         // A billing hold is a financial blocker: the CAD load counts once, although it now has two items.
@@ -531,7 +531,7 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "AGE-1");
         String id = problem(accountingA, orgA, load, "customer_dispute", "none").then().statusCode(201).extract().path("problemId");
         JsonPath before = work(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
-        Map<String, Object> opened = item(before, "PROBLEM_OPEN:" + id);
+        Map<String, Object> opened = item(before, "PROBLEM:" + id);
         assertThat(opened.get("blockerSinceSource")).isEqualTo("problem_opened");
         assertThat(opened.get("deliveredAt")).isNotNull();
         // The hold is added later: its age starts when the hold was set, not when the problem was opened.
@@ -540,7 +540,7 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
                 .body(Map.of("expectedVersion", 1, "priority", "critical", "billingImpact", "hold",
                         "responsibleMembershipId", membershipA.toString(), "summary", "Customer disputes the rate"))
                 .put("/api/v1/loads/" + load + "/problems/" + id).then().statusCode(200);
-        Map<String, Object> held = item(work(accountingA, orgA, "").then().statusCode(200).extract().jsonPath(), "BILLING_HOLD:" + id);
+        Map<String, Object> held = item(work(accountingA, orgA, "").then().statusCode(200).extract().jsonPath(), "PROBLEM:" + id);
         assertThat(held.get("blockerSinceSource")).isEqualTo("hold_set");
         assertThat(java.time.Instant.parse((String) held.get("blockerSince")))
                 .isAfter(java.time.Instant.parse((String) opened.get("blockerSince")));
@@ -554,6 +554,187 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(profile.get("blockerSince")).isNull();
         assertThat(profile.get("blockerSinceSource")).isNull();
         assertThat(profile.get("ageBasis")).isEqualTo("delivery");
+    }
+
+    @Test
+    void FIN02_responsibilityIsTheAssignmentThenTheLoadOwnerThenTheRoles() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "OWN-1");
+        String manager = "auth0|own-mgr-" + shortId();
+        String dispatcher = "auth0|own-dsp-" + shortId();
+        String dispatcher2 = "auth0|own-dsp2-" + shortId();
+        member(orgA, person(manager), "manager");
+        UUID dispatcherMember = member(orgA, person(dispatcher), "dispatcher");
+        UUID dispatcher2Member = member(orgA, person(dispatcher2), "dispatcher");
+        String pod = "POD_MISSING:" + load;
+        String profile = "BILLING_PROFILE_INCOMPLETE:" + load;
+
+        Map<String, Object> before = item(work(accountingA, orgA, "").then().extract().jsonPath(), pod);
+        assertThat(before.get("responsibleBasis")).isEqualTo("roles");
+        assertThat(before.get("responsibleMembershipId")).isNull();
+        assertThat(before.get("assignmentVersion")).isEqualTo(0);
+
+        // The dispatcher names themself as the load's default owner: it covers every item of the load.
+        ownership(dispatcher, orgA, "PUT", "/api/v1/loads/" + load + "/owner", Map.of("expectedVersion", 0, "ownerMembershipId",
+                dispatcherMember.toString())).then().statusCode(200).body("version", org.hamcrest.Matchers.equalTo(1));
+        JsonPath owned = work(accountingA, orgA, "").then().extract().jsonPath();
+        for (String id : List.of(pod, profile)) {
+            assertThat(item(owned, id).get("responsibleBasis")).isEqualTo("load_owner");
+            assertThat(item(owned, id).get("responsibleMembershipId")).isEqualTo(dispatcherMember.toString());
+        }
+
+        // An explicit assignment wins over the load owner. Accounting can't upload a POD, so it can't be given one.
+        assertThat(ownership(manager, orgA, "POST", "/api/v1/work/items/" + pod + "/assign", Map.of("expectedVersion", 0,
+                "assigneeMembershipId", membershipA.toString())).then().statusCode(409).extract().<String>path("code"))
+                .isEqualTo("assignee-cannot-act");
+        ownership(manager, orgA, "POST", "/api/v1/work/items/" + pod + "/assign", Map.of("expectedVersion", 0,
+                "assigneeMembershipId", dispatcher2Member.toString(), "reason", "Dispatcher 2 has the driver's phone")).then().statusCode(200);
+        JsonPath assigned = work(accountingA, orgA, "").then().extract().jsonPath();
+        assertThat(item(assigned, pod).get("responsibleBasis")).isEqualTo("assignment");
+        assertThat(item(assigned, pod).get("responsibleMembershipId")).isEqualTo(dispatcher2Member.toString());
+        assertThat(item(assigned, pod).get("assignmentVersion")).isEqualTo(1);
+        assertThat(item(assigned, profile).get("responsibleBasis")).isEqualTo("load_owner");
+
+        // Views: mine, waiting on others, team, unassigned.
+        JsonPath second = work(dispatcher2, orgA, "?view=mine").then().statusCode(200).extract().jsonPath();
+        assertThat(second.getList("items.id", String.class)).containsExactly(pod);
+        assertThat(work(dispatcher, orgA, "?view=waiting").then().extract().jsonPath().getList("items.id", String.class)).contains(pod);
+        assertThat(work(dispatcher, orgA, "?view=team").then().extract().jsonPath().getList("items.id", String.class)).contains(pod);
+        assertThat(work(accountingA, orgA, "?view=unassigned").then().extract().jsonPath().getList("items.loadId", String.class))
+                .doesNotContain(load.toString());
+        assertThat(second.getInt("views.mine")).isEqualTo(1);
+
+        // A person who is no longer active is skipped safely: the load owner applies again, and it says so.
+        admin("UPDATE fleetops.membership SET status = 'suspended' WHERE id = ?", dispatcher2Member);
+        Map<String, Object> fallback = item(work(accountingA, orgA, "").then().extract().jsonPath(), pod);
+        assertThat(fallback.get("responsibleBasis")).isEqualTo("load_owner");
+        assertThat(fallback.get("assignedMembershipId")).isNull();
+        assertThat(fallback.get("namedPersonInactive")).isEqualTo(true);
+        // An inactive person can't be named.
+        assertThat(ownership(manager, orgA, "PUT", "/api/v1/loads/" + load + "/owner", Map.of("expectedVersion", 1, "ownerMembershipId",
+                dispatcher2Member.toString())).then().statusCode(400).extract().<String>path("code")).isEqualTo("invalid-person");
+
+        // Unassign; the full history stays.
+        ownership(manager, orgA, "POST", "/api/v1/work/items/" + pod + "/assign", Map.of("expectedVersion", 1)).then().statusCode(200);
+        JsonPath history = given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString())
+                .get("/api/v1/work/items/" + pod + "/assignment").then().statusCode(200).extract().jsonPath();
+        assertThat(history.getList("history.change", String.class)).containsExactly("assigned", "unassigned");
+        assertThat(history.getList("history.reason", String.class)).containsExactly("Dispatcher 2 has the driver's phone", null);
+        assertThat(texts("SELECT details->>'code' FROM fleetops.audit_event WHERE action LIKE 'work.%' AND organization_id = ?::uuid "
+                + "ORDER BY occurred_at, id", orgA.toString())).containsExactly("set", "assigned", "unassigned");
+    }
+
+    @Test
+    void FIN02_claimingAndGivingBackNeverGrantPermissions() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "CLM-1");
+        String haul = propose(dispatcherA, orgA, load, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201).extract().path("id");
+        String d1 = "auth0|clm-d1-" + shortId();
+        String d2 = "auth0|clm-d2-" + shortId();
+        member(orgA, person(d1), "dispatcher");
+        member(orgA, person(d2), "dispatcher");
+        String pod = "POD_MISSING:" + load;
+        String pending = "CHARGES_PENDING:" + load;
+        String profile = "BILLING_PROFILE_INCOMPLETE:" + load;
+
+        ownership(accountingA, orgA, "POST", "/api/v1/work/items/" + pending + "/claim", Map.of("expectedVersion", 0)).then().statusCode(200);
+        // Accounting can't upload a POD, so it can't claim one; a dispatcher can't see billing items, so they aren't found.
+        assertThat(ownership(accountingA, orgA, "POST", "/api/v1/work/items/" + pod + "/claim", Map.of("expectedVersion", 0)).then()
+                .statusCode(409).extract().<String>path("code")).isEqualTo("cannot-act");
+        ownership(d1, orgA, "POST", "/api/v1/work/items/" + profile + "/claim", Map.of("expectedVersion", 0)).then().statusCode(404);
+        ownership(d1, orgA, "POST", "/api/v1/work/items/" + pod + "/claim", Map.of("expectedVersion", 0)).then().statusCode(200);
+        assertThat(ownership(d2, orgA, "POST", "/api/v1/work/items/" + pod + "/claim", Map.of("expectedVersion", 1)).then()
+                .statusCode(409).extract().<String>path("code")).isEqualTo("already-assigned");
+        assertThat(ownership(d2, orgA, "POST", "/api/v1/work/items/" + pod + "/release", Map.of("expectedVersion", 1)).then()
+                .statusCode(409).extract().<String>path("code")).isEqualTo("not-yours");
+        ownership(d1, orgA, "POST", "/api/v1/work/items/" + pod + "/release", Map.of("expectedVersion", 1)).then().statusCode(200);
+        ownership(d2, orgA, "POST", "/api/v1/work/items/" + pod + "/claim", Map.of("expectedVersion", 2)).then().statusCode(200);
+        // Only owner, admin and manager assign others; a driver can't claim.
+        ownership(accountingA, orgA, "POST", "/api/v1/work/items/" + pod + "/assign", Map.of("expectedVersion", 3)).then().statusCode(403);
+        String driver = "auth0|clm-drv-" + shortId();
+        member(orgA, person(driver), "driver");
+        ownership(driver, orgA, "POST", "/api/v1/work/items/" + pod + "/claim", Map.of("expectedVersion", 3)).then().statusCode(403);
+        // Being responsible for the pending charge doesn't let anyone approve it: a dispatcher can't be given it,
+        // and the dispatcher who proposed it still can't approve.
+        // (An owner does it: a manager has no billing access, so billing items aren't visible to them at all.)
+        String owner = "auth0|clm-own-" + shortId();
+        member(orgA, person(owner), "owner");
+        UUID d1Member = UUID.fromString(texts("SELECT m.id::text FROM fleetops.membership m JOIN fleetops.external_identity x ON x.user_id = m.user_id "
+                + "WHERE x.subject = ?", d1).getFirst());
+        assertThat(ownership(owner, orgA, "POST", "/api/v1/work/items/" + pending + "/assign", Map.of("expectedVersion", 1,
+                "assigneeMembershipId", d1Member.toString())).then().statusCode(409).extract().<String>path("code")).isEqualTo("assignee-cannot-act");
+        decide(d1, orgA, load, haul, "approve", Map.of("expectedVersion", 1)).then().statusCode(403);
+    }
+
+    @Test
+    void FIN02_twoPeopleClaimingAtOnceGiveTheItemToOne() throws Exception {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "RACE-1");
+        String d1 = "auth0|race-d1-" + shortId();
+        String d2 = "auth0|race-d2-" + shortId();
+        member(orgA, person(d1), "dispatcher");
+        member(orgA, person(d2), "dispatcher");
+        String pod = "POD_MISSING:" + load;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
+            for (String who : List.of(d1, d2)) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return ownership(who, orgA, "POST", "/api/v1/work/items/" + pod + "/claim", Map.of("expectedVersion", 0)).statusCode();
+                }));
+            }
+            start.countDown();
+            List<Integer> codes = new java.util.ArrayList<>();
+            for (var f : results) {
+                codes.add(f.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            assertThat(codes).containsExactlyInAnyOrder(200, 409);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(texts("SELECT change FROM fleetops.work_assignment_event WHERE item_key = ? ORDER BY version", pod))
+                .containsExactly("claimed");
+    }
+
+    @Test
+    void SEC06_ownershipNeverCrossesCompanies() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "XCO-1");
+        String managerA = "auth0|xco-ma-" + shortId();
+        String managerB = "auth0|xco-mb-" + shortId();
+        member(orgA, person(managerA), "manager");
+        member(orgB, person(managerB), "manager");
+        String pod = "POD_MISSING:" + load;
+        ownership(managerB, orgB, "POST", "/api/v1/work/items/" + pod + "/assign", Map.of("expectedVersion", 0, "assigneeMembershipId",
+                membershipB.toString())).then().statusCode(404);
+        ownership(managerB, orgB, "PUT", "/api/v1/loads/" + load + "/owner", Map.of("expectedVersion", 0)).then().statusCode(404);
+        given().auth().oauth2(ISSUER.accessToken(managerB)).header(HEADER, orgB.toString()).get("/api/v1/work/items/" + pod + "/assignment")
+                .then().statusCode(404);
+        // Someone from another company can't be named here.
+        assertThat(ownership(managerA, orgA, "PUT", "/api/v1/loads/" + load + "/owner", Map.of("expectedVersion", 0, "ownerMembershipId",
+                membershipB.toString())).then().statusCode(400).extract().<String>path("code")).isEqualTo("invalid-person");
+        assertThat(ownership(managerA, orgA, "POST", "/api/v1/work/items/" + pod + "/assign", Map.of("expectedVersion", 0,
+                "assigneeMembershipId", membershipB.toString())).then().statusCode(400).extract().<String>path("code")).isEqualTo("invalid-person");
+        assertThat(texts("SELECT item_key FROM fleetops.work_assignment WHERE item_key = ?", pod)).isEmpty();
+    }
+
+    @Test
+    void FIN02_aReturningBlockerKeepsItsAssigneeWhileTheyAreActive() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "RET-1");
+        String pending = "CHARGES_PENDING:" + load;
+        String first = propose(dispatcherA, orgA, load, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201).extract().path("id");
+        ownership(accountingA, orgA, "POST", "/api/v1/work/items/" + pending + "/claim", Map.of("expectedVersion", 0)).then().statusCode(200);
+        decide(accounting2A, orgA, load, first, "approve", Map.of("expectedVersion", 1)).then().statusCode(200);
+        assertThat(work(accountingA, orgA, "").then().extract().jsonPath().getList("items.id", String.class)).doesNotContain(pending);
+        // A new charge brings the same blocker back, with the same ID: it is still accounting's.
+        Map<String, Object> fuel = line("fuel_surcharge", "180.00", "CAD", null);
+        propose(dispatcherA, orgA, load, fuel).then().statusCode(201);
+        Map<String, Object> back = item(work(accountingA, orgA, "").then().extract().jsonPath(), pending);
+        assertThat(back.get("responsibleBasis")).isEqualTo("assignment");
+        assertThat(back.get("responsibleMembershipId")).isEqualTo(membershipA.toString());
+        // If that person is no longer active, it falls back (here to the roles: the load has no owner).
+        admin("UPDATE fleetops.membership SET status = 'suspended' WHERE id = ?", membershipA);
+        Map<String, Object> fell = item(work(accounting2A, orgA, "").then().extract().jsonPath(), pending);
+        assertThat(fell.get("responsibleBasis")).isEqualTo("roles");
+        assertThat(fell.get("namedPersonInactive")).isEqualTo(true);
     }
 
     @Test
@@ -674,6 +855,12 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
                        region = 'AB', postal_code = 'T2P 0A1', country = 'CA', version = c.version + 1
                 FROM fleetops.order_customer oc JOIN fleetops.freight_load l ON l.organization_id = oc.organization_id AND l.order_id = oc.order_id
                 WHERE c.organization_id = oc.organization_id AND c.id = oc.customer_id AND l.id = ?""", load);
+    }
+
+    private static Response ownership(String subject, UUID org, String method, String path, Map<String, Object> body) {
+        var request = given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, org.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON).body(body);
+        return method.equals("PUT") ? request.put(path) : request.post(path);
     }
 
     private static Response work(String subject, UUID org, String query) {

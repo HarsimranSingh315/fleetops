@@ -150,6 +150,11 @@ public class BillingReadiness {
         }
     }
 
+    /** Readiness for one load, if it is delivered (inside the caller's transaction; #153). */
+    public java.util.Optional<Item> forLoad(UUID loadId) {
+        return loads.deliveredLoad(loadId).map(d -> evaluate(List.of(d), zone(), new java.util.TreeMap<>()).getFirst());
+    }
+
     /** Readiness for one batch of delivered loads; adds their open charges to {@code totals} per currency. */
     private List<Item> evaluate(List<LoadBoard.DeliveredLoad> delivered, ZoneId zone, java.util.Map<String, BigDecimal[]> pageTotals) {
         Map<UUID, Integer> pods = documents.latestPodVersions(delivered.stream().map(LoadBoard.DeliveredLoad::loadId).toList());

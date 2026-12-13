@@ -118,7 +118,8 @@ class AuditLogDatabaseTest extends PostgresIntegrationTest {
                                     'check_charge_version', 'record_charge_event',
                                     'audit_billing_policy', 'suspend_self_approval_on_approver_change',
                                     'check_load_problem', 'record_load_problem_event',
-                                    'hold_setter_from_history')
+                                    'hold_setter_from_history', 'check_work_ownership',
+                                    'refuse_work_ownership_delete', 'record_work_ownership_event')
                   AND r.rolname IN ('fleetops_app', 'fleetops_readonly', 'fleetops_web', 'fleetops_operator')
                   AND has_function_privilege(r.oid, p.oid, 'EXECUTE')
                 ORDER BY 1, 2""")) {

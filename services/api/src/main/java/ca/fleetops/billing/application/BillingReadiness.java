@@ -41,7 +41,7 @@ public class BillingReadiness {
      */
     public record Item(UUID loadId, String orderReference, Instant deliveredAt, String delivered, long waitingHours,
             Integer podVersion, UUID customerId, String customerName, String billingCurrency, Integer termsVersion, boolean ready,
-            List<CheckView> checks, List<Amount> amounts) {
+            List<CheckView> checks, List<Amount> amounts, Instant termsCreatedAt) {
     }
 
     /**
@@ -65,7 +65,7 @@ public class BillingReadiness {
      * be approving one's own charge, so it needs a self-approval reason under the sole-approver exception.
      */
     public record ChargeActions(UUID chargeId, int version, String status, List<String> permittedActions, boolean selfApproval,
-            String amount, String currency) {
+            String amount, String currency, Instant proposedAt, Instant changedAt) {
     }
 
     /** Charge totals in one currency, exact to the cent, as text. Currencies are never added together (CR-17). */
@@ -189,11 +189,16 @@ public class BillingReadiness {
                     c == null ? null : c.customerId(), c == null ? null : c.legalName(), t == null ? null : t.billingCurrency(),
                     t == null ? null : t.version(), result.ready(), result.checks().stream()
                     .map(check -> actionable(check, loadCharges, loadProblems, caller, t == null ? null
-                            : new ChargeEligibility.Terms(t.version(), t.billingCurrency()))).toList(), amounts);
+                            : new ChargeEligibility.Terms(t.version(), t.billingCurrency()))).toList(), amounts,
+                    t == null ? null : t.createdAt());
         }).toList();
     }
 
     // ---- A3b: charges (#135) -------------------------------------------------------------------------
+
+    private static Instant instant(java.sql.Timestamp t) {
+        return t == null ? null : t.toInstant();
+    }
 
     /** A4.2: the latest stored version of each document type of one load. */
     static Readiness.DocumentFacts documentFacts(List<DocumentService.Stored> stored) {
@@ -211,7 +216,7 @@ public class BillingReadiness {
      * {@code hasEvidence}: the charge points to a stored document of the same load whose type fits the charge (A3b.1).
      */
     record OpenCharge(UUID loadId, UUID chargeId, String type, BigDecimal amount, String currency, String status, boolean hasEvidence,
-            int version, UUID proposer, UUID editor, int termsVersion) {
+            int version, UUID proposer, UUID editor, int termsVersion, Instant proposedAt, Instant changedAt) {
 
         ChargeEligibility.Charge facts() {
             return new ChargeEligibility.Charge(status, proposer, editor, termsVersion, currency);
@@ -238,14 +243,18 @@ public class BillingReadiness {
         }
         String ids = "{" + String.join(",", loadIds.stream().map(UUID::toString).toList()) + "}";
         jdbc.query("""
-                SELECT load_id, id, charge_type, amount, currency, status, evidence_id, version, proposed_by, changed_by, terms_version
-                FROM fleetops.charge WHERE load_id = ANY (?::uuid[]) AND status IN ('proposed', 'approved') ORDER BY load_id, id
+                SELECT load_id, id, charge_type, amount, currency, status, evidence_id, version, proposed_by, changed_by, terms_version,
+                       (SELECT e.changed_at FROM fleetops.charge_event e
+                         WHERE e.organization_id = c.organization_id AND e.charge_id = c.id AND e.version = 1) AS proposed_at,
+                       changed_at
+                FROM fleetops.charge c WHERE c.load_id = ANY (?::uuid[]) AND c.status IN ('proposed', 'approved') ORDER BY c.load_id, c.id
                 """, (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
                     UUID load = rs.getObject(1, UUID.class);
                     found.computeIfAbsent(load, k -> new java.util.ArrayList<>()).add(new OpenCharge(load, rs.getObject(2, UUID.class),
                             rs.getString(3), rs.getBigDecimal(4), rs.getString(5), rs.getString(6),
                             evidenceVerified(rs.getString(3), rs.getObject(7, UUID.class), stored.getOrDefault(load, List.of())),
-                            rs.getInt(8), rs.getObject(9, UUID.class), rs.getObject(10, UUID.class), rs.getInt(11)));
+                            rs.getInt(8), rs.getObject(9, UUID.class), rs.getObject(10, UUID.class), rs.getInt(11),
+                            instant(rs.getTimestamp(12)), instant(rs.getTimestamp(13))));
                 }, ids);
         return found;
     }
@@ -380,7 +389,7 @@ public class BillingReadiness {
             onSomeCharge.addAll(allowed);
             perCharge.add(new ChargeActions(id, c.version(), c.status(), allowed,
                     allowed.contains("approve_charge") && ChargeEligibility.needsSelfApproval(c.facts(), caller.actor()),
-                    c.amount().toPlainString(), c.currency()));
+                    c.amount().toPlainString(), c.currency(), c.proposedAt(), c.changedAt()));
         }
         // Load-level actions by role; charge actions only when allowed on at least one affected charge.
         // Charge and problem actions only when allowed on at least one affected record; others by role.

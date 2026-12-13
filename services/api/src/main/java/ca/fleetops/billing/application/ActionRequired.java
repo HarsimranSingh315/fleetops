@@ -34,8 +34,18 @@ import ca.fleetops.platform.tenancy.application.TenantContext;
  *       are not listed.</li>
  * </ul>
  * Callers need {@code loads.view}. Without {@code billing.read} they see only problems and document blockers, and no
- * amounts. Amounts are never added across currencies (CR-17), and the page's blocked totals count each load once.
- * Priorities are defaults pending carrier validation (UX-01); nothing about tax is assumed.
+ * amounts. Amounts are never added across currencies (CR-17).
+ * <p>Blocked revenue (#159): the open charges of the delivered loads that have at least one <em>financial</em> blocker
+ * in the filtered list (a readiness blocker or a billing hold; an open problem without a hold never counts), each load
+ * once per currency, approved and pending apart.
+ * <p>Age (#159): {@code deliveredAt} and {@code blockerSince} are kept apart. {@code blockerSince} is taken only from a
+ * source record ({@code blockerSinceSource}: problem_opened, hold_set, charge_proposed, charge_saved,
+ * charge_or_terms_saved); when no record says when a blocker began it is null, and {@code ageHours} is measured from
+ * delivery ({@code ageBasis = delivery}). Nothing is invented.
+ * <p>Currency filter (#159): it selects <em>loads</em> whose order currency or open charges are in that currency, and
+ * keeps all their items (documents and problems too); amounts and totals then show only that currency. Problems on
+ * loads that aren't delivered yet have no currency facts here, so a currency filter leaves them out.
+ * <p>Priorities are defaults pending carrier validation (UX-01); nothing about tax is assumed.
  */
 @Service
 public class ActionRequired {
@@ -63,9 +73,18 @@ public class ActionRequired {
      * responsible person). {@code amounts} are the affected charges only, per currency, and only for callers with
      * billing access (otherwise null); never add them up across items, use the page's {@code blocked} totals.
      */
-    public record Item(String id, Kind kind, String code, String explanation, String priority, Instant since, long ageHours,
-            UUID loadId, String loadReference, List<String> responsibleRoles, UUID assignedMembershipId, List<String> permittedActions,
-            List<BillingReadiness.Amount> amounts, References references) {
+    public record Item(String id, Kind kind, String code, String explanation, String priority, Instant deliveredAt, Instant blockerSince,
+            String blockerSinceSource, String ageBasis, long ageHours, UUID loadId, String loadReference, List<String> responsibleRoles,
+            UUID assignedMembershipId, List<String> permittedActions, List<BillingReadiness.Amount> amounts, References references) {
+
+        /** The instant the age is measured from: when the blocker began if known, else delivery. */
+        Instant ageFrom() {
+            return blockerSince != null ? blockerSince : deliveredAt;
+        }
+
+        boolean financial() {
+            return kind != Kind.PROBLEM || "BILLING_HOLD".equals(code);
+        }
     }
 
     /** The records behind an item. */
@@ -152,6 +171,35 @@ public class ActionRequired {
             Instant now = Instant.now();
             List<Item> all = new ArrayList<>();
             Map<UUID, List<BillingReadiness.Amount>> loadAmounts = new HashMap<>();
+            Map<UUID, Set<String>> loadCurrencies = new HashMap<>();
+            Map<UUID, Instant> deliveredAt = new HashMap<>();
+
+            // Readiness blockers of delivered loads (problem checks excluded: listed as problems below).
+            for (BillingReadiness.Item load : readiness.allDelivered()) {
+                loadAmounts.put(load.loadId(), load.amounts());
+                deliveredAt.put(load.loadId(), load.deliveredAt());
+                Set<String> currencies = new HashSet<>();
+                if (load.billingCurrency() != null) {
+                    currencies.add(load.billingCurrency());
+                }
+                load.amounts().forEach(a -> currencies.add(a.currency()));
+                loadCurrencies.put(load.loadId(), currencies);
+                for (BillingReadiness.CheckView check : load.checks()) {
+                    if (check.state() != Readiness.State.BLOCKER || SHOWN_AS_PROBLEMS.contains(check.code())) {
+                        continue;
+                    }
+                    if (!financial && !OPERATIONAL.contains(check.code())) {
+                        continue;
+                    }
+                    String document = check.code() == Readiness.Code.REQUIRED_DOCUMENT_MISSING ? check.details().getFirst() : null;
+                    String id = check.code() + ":" + load.loadId() + (document == null ? "" : ":" + document);
+                    Since since = since(check, load);
+                    all.add(item(id, kind(check.code()), check.code().name(), explanation(check.code(), document),
+                            PRIORITY.getOrDefault(check.code(), "normal"), load.deliveredAt(), since, now, load.loadId(), load.orderReference(),
+                            check.responsibleRoles(), null, check.permittedActions(), financial ? chargeAmounts(check) : null,
+                            new References(null, null, document, check.chargeIds(), load.customerId())));
+                }
+            }
 
             // Problems, on any load (one item each).
             List<ProblemService.OpenProblem> open = problems.allOpenProblems();
@@ -163,40 +211,23 @@ public class ActionRequired {
                 boolean hold = p.billingImpact().equals("hold");
                 String code = hold ? "BILLING_HOLD" : "PROBLEM_OPEN";
                 List<String> roles = hold && !p.status().equals("open") ? RELEASE_ROLES : hold ? union(PROBLEM_ROLES, RELEASE_ROLES) : PROBLEM_ROLES;
-                all.add(new Item(code + ":" + p.problemId(), Kind.PROBLEM, code, EXPLANATION.get(code) + " " + p.summary(),
-                        hold ? "critical" : p.priority(), p.openedAt(), hours(p.openedAt(), now), p.loadId(), references.get(p.loadId()),
+                Since since = hold ? new Since(p.holdSetAt(), p.holdSetAt() == null ? null : "hold_set") : new Since(p.openedAt(), "problem_opened");
+                all.add(item(code + ":" + p.problemId(), Kind.PROBLEM, code, EXPLANATION.get(code) + " " + p.summary(),
+                        hold ? "critical" : p.priority(), deliveredAt.get(p.loadId()), since, now, p.loadId(), references.get(p.loadId()),
                         roles, p.responsibleMembershipId(),
                         member == null ? List.of() : ProblemService.permittedActions(p, member, mayManage, mayRelease), null,
                         new References(p.problemId(), p.status(), null, List.of(), null)));
             }
 
-            // Readiness blockers of delivered loads (problem checks excluded: listed above).
-            for (BillingReadiness.Item load : readiness.allDelivered()) {
-                loadAmounts.put(load.loadId(), load.amounts());
-                for (BillingReadiness.CheckView check : load.checks()) {
-                    if (check.state() != Readiness.State.BLOCKER || SHOWN_AS_PROBLEMS.contains(check.code())) {
-                        continue;
-                    }
-                    if (!financial && !OPERATIONAL.contains(check.code())) {
-                        continue;
-                    }
-                    String document = check.code() == Readiness.Code.REQUIRED_DOCUMENT_MISSING ? check.details().getFirst() : null;
-                    String id = check.code() + ":" + load.loadId() + (document == null ? "" : ":" + document);
-                    all.add(new Item(id, kind(check.code()), check.code().name(), explanation(check.code(), document),
-                            PRIORITY.getOrDefault(check.code(), "normal"), load.deliveredAt(), hours(load.deliveredAt(), now), load.loadId(),
-                            load.orderReference(), check.responsibleRoles(), null, check.permittedActions(),
-                            financial ? chargeAmounts(check) : null,
-                            new References(null, null, document, check.chargeIds(), load.customerId())));
-                }
-            }
-
-            List<Item> filtered = all.stream().filter(i -> matches(i, filter)).sorted(order(sort)).toList();
+            String currency = filter == null ? null : filter.currency();
+            List<Item> filtered = all.stream().filter(i -> matches(i, filter, loadCurrencies)).map(i -> onlyCurrency(i, currency))
+                    .sorted(order(sort)).toList();
             int from = (int) Math.min((long) page * size, filtered.size());
             int to = Math.min(from + size, filtered.size());
             Map<String, Integer> counts = new TreeMap<>();
             filtered.forEach(i -> counts.merge(i.code(), 1, Integer::sum));
-            return new Page(page, size, filtered.size(), filtered.subList(from, to), financial ? blocked(filtered, loadAmounts) : null,
-                    counts, financial);
+            return new Page(page, size, filtered.size(), filtered.subList(from, to),
+                    financial ? blocked(filtered, loadAmounts, currency) : null, counts, financial);
         });
     }
 
@@ -234,15 +265,22 @@ public class ActionRequired {
                 .map(e -> new BillingReadiness.Amount(e.getKey(), e.getValue()[0].toPlainString(), e.getValue()[1].toPlainString())).toList();
     }
 
-    /** Open charges of the distinct loads in the list, per currency; each load once. */
-    private static List<BillingReadiness.Amount> blocked(List<Item> items, Map<UUID, List<BillingReadiness.Amount>> loadAmounts) {
+    /**
+     * Blocked revenue: open charges of the distinct loads that have at least one financial blocker in the list, per
+     * currency (only {@code currency} when filtered), each load once, approved and pending apart.
+     */
+    private static List<BillingReadiness.Amount> blocked(List<Item> items, Map<UUID, List<BillingReadiness.Amount>> loadAmounts,
+            String currency) {
         Map<String, BigDecimal[]> sums = new TreeMap<>();
         Set<UUID> seen = new HashSet<>();
         for (Item i : items) {
-            if (!seen.add(i.loadId())) {
+            if (!i.financial() || !seen.add(i.loadId())) {
                 continue;
             }
             for (BillingReadiness.Amount a : loadAmounts.getOrDefault(i.loadId(), List.of())) {
+                if (currency != null && !currency.equals(a.currency())) {
+                    continue;
+                }
                 BigDecimal[] sum = sums.computeIfAbsent(a.currency(), k -> new BigDecimal[] {BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2)});
                 sum[0] = sum[0].add(new BigDecimal(a.approved()));
                 sum[1] = sum[1].add(new BigDecimal(a.pending()));
@@ -252,7 +290,7 @@ public class ActionRequired {
                 .map(e -> new BillingReadiness.Amount(e.getKey(), e.getValue()[0].toPlainString(), e.getValue()[1].toPlainString())).toList();
     }
 
-    private static boolean matches(Item i, Filter f) {
+    private static boolean matches(Item i, Filter f, Map<UUID, Set<String>> loadCurrencies) {
         if (f == null) {
             return true;
         }
@@ -261,13 +299,71 @@ public class ActionRequired {
                 && (f.priority() == null || f.priority().equals(i.priority()))
                 && (f.loadId() == null || f.loadId().equals(i.loadId()))
                 && (f.actionable() == null || f.actionable() == !i.permittedActions().isEmpty())
-                && (f.currency() == null || (i.amounts() != null && i.amounts().stream().anyMatch(a -> a.currency().equals(f.currency()))));
+                && (f.currency() == null || loadCurrencies.getOrDefault(i.loadId(), Set.of()).contains(f.currency()));
+    }
+
+    /** Under a currency filter, an item's amounts show only that currency. */
+    private static Item onlyCurrency(Item i, String currency) {
+        if (currency == null || i.amounts() == null) {
+            return i;
+        }
+        return new Item(i.id(), i.kind(), i.code(), i.explanation(), i.priority(), i.deliveredAt(), i.blockerSince(), i.blockerSinceSource(),
+                i.ageBasis(), i.ageHours(), i.loadId(), i.loadReference(), i.responsibleRoles(), i.assignedMembershipId(),
+                i.permittedActions(), i.amounts().stream().filter(a -> a.currency().equals(currency)).toList(), i.references());
+    }
+
+    /** When a blocker began, and which record says so; both null when no record does. */
+    private record Since(Instant at, String source) {
+    }
+
+    /**
+     * From source records only: pending charges since their first proposal; missing evidence since the charge was
+     * last saved; a currency mismatch since the later of the charge's last save and the order's current terms. Other
+     * blockers have no record of their own start, so they fall back to delivery.
+     */
+    private static Since since(BillingReadiness.CheckView check, BillingReadiness.Item load) {
+        List<BillingReadiness.ChargeActions> charges = check.charges();
+        switch (check.code()) {
+            case CHARGES_PENDING -> {
+                return earliest(charges.stream().map(BillingReadiness.ChargeActions::proposedAt).toList(), "charge_proposed");
+            }
+            case CHARGE_EVIDENCE_MISSING -> {
+                return earliest(charges.stream().map(BillingReadiness.ChargeActions::changedAt).toList(), "charge_saved");
+            }
+            case CURRENCY_MISMATCH -> {
+                Since saved = earliest(charges.stream().map(BillingReadiness.ChargeActions::changedAt).toList(), "charge_or_terms_saved");
+                if (saved.at() == null || load.termsCreatedAt() == null) {
+                    return new Since(null, null);
+                }
+                return new Since(saved.at().isAfter(load.termsCreatedAt()) ? saved.at() : load.termsCreatedAt(), saved.source());
+            }
+            default -> {
+                return new Since(null, null);
+            }
+        }
+    }
+
+    private static Since earliest(List<Instant> times, String source) {
+        if (times.isEmpty() || times.stream().anyMatch(java.util.Objects::isNull)) {
+            return new Since(null, null);
+        }
+        return new Since(times.stream().min(Comparator.naturalOrder()).orElseThrow(), source);
+    }
+
+    private static Item item(String id, Kind kind, String code, String explanation, String priority, Instant deliveredAt, Since since,
+            Instant now, UUID loadId, String loadReference, List<String> roles, UUID assigned, List<String> actions,
+            List<BillingReadiness.Amount> amounts, References references) {
+        boolean known = since.at() != null;
+        Instant from = known ? since.at() : deliveredAt;
+        return new Item(id, kind, code, explanation, priority, deliveredAt, since.at(), since.source(),
+                known ? "blocker" : deliveredAt != null ? "delivery" : null, hours(from, now), loadId, loadReference, roles, assigned,
+                actions, amounts, references);
     }
 
     /** Deterministic: every order ends with the item ID, which is unique. */
     private static Comparator<Item> order(Sort sort) {
         Comparator<Item> byId = Comparator.comparing(Item::id);
-        Comparator<Item> oldest = Comparator.comparing(Item::since, Comparator.nullsLast(Comparator.naturalOrder()));
+        Comparator<Item> oldest = Comparator.comparing(Item::ageFrom, Comparator.nullsLast(Comparator.naturalOrder()));
         Comparator<Item> byLoad = Comparator.comparing(Item::loadReference, Comparator.nullsLast(Comparator.naturalOrder()));
         return switch (sort == null ? Sort.PRIORITY : sort) {
             case PRIORITY -> Comparator.<Item>comparingInt(i -> RANK.getOrDefault(i.priority(), 3)).thenComparing(oldest).thenComparing(byLoad)

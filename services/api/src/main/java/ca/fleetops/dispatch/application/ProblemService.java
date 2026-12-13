@@ -69,7 +69,7 @@ public class ProblemService {
      * (A4.1, #145).
      */
     public record OpenProblem(UUID problemId, UUID loadId, String type, String priority, String billingImpact,
-            UUID responsibleMembershipId, String status, UUID holdSetBy, String summary, Instant openedAt) {
+            UUID responsibleMembershipId, String status, UUID holdSetBy, String summary, Instant openedAt, Instant holdSetAt) {
     }
 
     /**
@@ -263,13 +263,18 @@ public class ProblemService {
         }
         String ids = "{" + String.join(",", loadIds.stream().map(UUID::toString).toList()) + "}";
         jdbc.query("""
-                SELECT id, load_id, problem_type, priority, billing_impact, responsible_membership, status, hold_set_by, summary, opened_at
-                FROM fleetops.load_problem
-                WHERE (status = 'open' OR billing_impact = 'hold') AND load_id = ANY (?::uuid[]) ORDER BY load_id, opened_at, id
+                SELECT p.id, p.load_id, p.problem_type, p.priority, p.billing_impact, p.responsible_membership, p.status, p.hold_set_by,
+                       p.summary, p.opened_at, (SELECT h.changed_at FROM (SELECT e.version, e.changed_at, e.snapshot->>'billing_impact' AS impact,
+                         lag(e.snapshot->>'billing_impact') OVER (ORDER BY e.version) AS before
+                         FROM fleetops.load_problem_event e WHERE e.organization_id = p.organization_id AND e.problem_id = p.id) h
+                       WHERE p.billing_impact = 'hold' AND h.impact = 'hold' AND h.before IS DISTINCT FROM 'hold'
+                       ORDER BY h.version DESC LIMIT 1) AS hold_set_at
+                FROM fleetops.load_problem p
+                WHERE (p.status = 'open' OR p.billing_impact = 'hold') AND p.load_id = ANY (?::uuid[]) ORDER BY p.load_id, p.opened_at, p.id
                 """, (RowCallbackHandler) rs -> found.computeIfAbsent(rs.getObject(2, UUID.class), k -> new java.util.ArrayList<>())
                         .add(new OpenProblem(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4),
                                 rs.getString(5), rs.getObject(6, UUID.class), rs.getString(7), rs.getObject(8, UUID.class), rs.getString(9),
-                                rs.getTimestamp(10).toInstant())), ids);
+                                rs.getTimestamp(10).toInstant(), rs.getTimestamp(11) == null ? null : rs.getTimestamp(11).toInstant())), ids);
         return found;
     }
 
@@ -279,11 +284,16 @@ public class ProblemService {
      */
     public List<OpenProblem> allOpenProblems() {
         return jdbc.query("""
-                SELECT id, load_id, problem_type, priority, billing_impact, responsible_membership, status, hold_set_by, summary, opened_at
-                FROM fleetops.load_problem WHERE status = 'open' OR billing_impact = 'hold' ORDER BY opened_at, id
+                SELECT p.id, p.load_id, p.problem_type, p.priority, p.billing_impact, p.responsible_membership, p.status, p.hold_set_by,
+                       p.summary, p.opened_at, (SELECT h.changed_at FROM (SELECT e.version, e.changed_at, e.snapshot->>'billing_impact' AS impact,
+                         lag(e.snapshot->>'billing_impact') OVER (ORDER BY e.version) AS before
+                         FROM fleetops.load_problem_event e WHERE e.organization_id = p.organization_id AND e.problem_id = p.id) h
+                       WHERE p.billing_impact = 'hold' AND h.impact = 'hold' AND h.before IS DISTINCT FROM 'hold'
+                       ORDER BY h.version DESC LIMIT 1) AS hold_set_at
+                FROM fleetops.load_problem p WHERE p.status = 'open' OR p.billing_impact = 'hold' ORDER BY p.opened_at, p.id
                 """, (rs, n) -> new OpenProblem(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4),
                         rs.getString(5), rs.getObject(6, UUID.class), rs.getString(7), rs.getObject(8, UUID.class), rs.getString(9),
-                        rs.getTimestamp(10).toInstant()));
+                        rs.getTimestamp(10).toInstant(), rs.getTimestamp(11) == null ? null : rs.getTimestamp(11).toInstant()));
     }
 
     /** The signed-in member of the selected organization, or null (for read models that show per-person actions). */

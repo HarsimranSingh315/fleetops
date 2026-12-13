@@ -352,7 +352,7 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
 
     @Test
     void DOC05_requiredDocumentsAreCheckedAgainstStoredDocumentsOfTheLoad() throws SQLException {
-        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "DOCS-1", "pod", "bol", "lumper_receipt");
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "DOCS-1", "pod", "bol", "rate_confirmation", "lumper_receipt");
         UUID elsewhere = deliveredLoadWithTerms(orgA, "CAD", "DOCS-2");
         // A BOL on another load, and another company's lumper receipt, don't count for this load.
         storedDocument(orgA, elsewhere, "bol", membershipA);
@@ -361,22 +361,30 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         JsonPath item = item(accountingA, orgA, load);
         assertThat(codes(item)).doesNotContain("REQUIRED_DOCUMENT_NOT_VERIFIABLE", "REQUIRED_DOCUMENT_RECEIVED");
         List<Map<String, Object>> missing = checks(item, "REQUIRED_DOCUMENT_MISSING");
-        assertThat(missing).extracting(m -> m.get("details")).containsExactly(List.of("bol"), List.of("lumper_receipt"));
+        assertThat(missing).extracting(m -> m.get("details")).containsExactly(List.of("bol"), List.of("rate_confirmation"),
+                List.of("lumper_receipt"));
         assertThat(missing).allSatisfy(m -> assertThat(m.get("state")).isEqualTo("BLOCKER"));
         // Document-specific next steps: a BOL comes from dispatch; a lumper receipt can also come from accounting.
         assertThat(missing.get(0).get("nextActions")).isEqualTo(List.of("upload_document"));
         assertThat(missing.get(0).get("permittedActions")).isEqualTo(List.of());
-        assertThat(missing.get(1).get("nextActions")).isEqualTo(List.of("upload_document", "upload_receipt"));
-        assertThat(missing.get(1).get("permittedActions")).isEqualTo(List.of("upload_receipt"));
-        assertThat(missing.get(1).get("responsibleRoles")).isEqualTo(List.of("accounting", "admin", "dispatcher", "owner"));
+        // Rate confirmations and receipts can come from accounting too (#152).
+        for (Map<String, Object> financial : List.of(missing.get(1), missing.get(2))) {
+            assertThat(financial.get("nextActions")).isEqualTo(List.of("upload_document", "upload_receipt"));
+            assertThat(financial.get("permittedActions")).isEqualTo(List.of("upload_receipt"));
+            assertThat(financial.get("responsibleRoles")).isEqualTo(List.of("accounting", "admin", "dispatcher", "owner"));
+        }
 
         storedDocument(orgA, load, "bol", membershipA);
+        storedDocument(orgA, load, "rate_confirmation", membershipA);
         storedDocument(orgA, load, "lumper_receipt", membershipA);
         storedDocument(orgA, load, "lumper_receipt", membershipA);
         JsonPath after = item(accountingA, orgA, load);
         assertThat(codes(after)).doesNotContain("REQUIRED_DOCUMENT_MISSING");
         assertThat(checks(after, "REQUIRED_DOCUMENT_RECEIVED")).extracting(m -> m.get("details"))
-                .containsExactly(List.of("bol", "1"), List.of("lumper_receipt", "2"));
+                .containsExactly(List.of("bol", "1"), List.of("rate_confirmation", "1"),
+                List.of("lumper_receipt", "2"));
+        // Storing a rate confirmation never changes the order's agreed terms.
+        assertThat(after.getInt("termsVersion")).isEqualTo(1);
         assertThat(checks(after, "REQUIRED_DOCUMENT_RECEIVED")).allSatisfy(m -> assertThat(m.get("state")).isEqualTo("MET"));
     }
 

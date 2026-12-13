@@ -61,7 +61,7 @@ public class DocumentController {
     }
 
     /**
-     * A4.2 (#147): accounting uploads receipts (lumper_receipt, scale_ticket, other_receipt) as billing evidence with
+     * A4.2 (#147, #152): accounting uploads rate confirmations and receipts (lumper_receipt, scale_ticket, other_receipt) with
      * {@code documents.upload_receipts}, without dispatch permissions. Same pipeline, limits, versions and audit.
      */
     @PostMapping(path = "/api/v1/loads/{id}/receipts", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

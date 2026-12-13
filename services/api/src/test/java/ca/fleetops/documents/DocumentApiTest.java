@@ -264,7 +264,13 @@ class DocumentApiTest extends PostgresIntegrationTest {
         assertThat(receipt.getInt("version")).isEqualTo(1);
         receipt(accounting, orgA, load, "scale.png", PNG, UUID.randomUUID(), "scale_ticket").then().statusCode(201);
         // Dispatch documents stay with dispatch: not through the receipts upload, and accounting can't use the dispatch upload.
-        for (String type : List.of("pod", "bol", "rate_confirmation")) {
+        // Rate confirmations too (founder, #152), each upload a new version.
+        JsonPath rate = receipt(accounting, orgA, load, "rate.pdf", PDF, UUID.randomUUID(), "rate_confirmation").then().statusCode(201)
+                .extract().jsonPath();
+        assertThat(rate.getInt("version")).isEqualTo(1);
+        assertThat(receipt(accounting, orgA, load, "rate2.pdf", PDF, UUID.randomUUID(), "rate_confirmation").then().statusCode(201)
+                .extract().<Integer>path("version")).isEqualTo(2);
+        for (String type : List.of("pod", "bol")) {
             assertThat(receipt(accounting, orgA, load, type + ".pdf", PDF, UUID.randomUUID(), type).then().statusCode(400)
                     .extract().<String>path("code")).as(type).isEqualTo("invalid-document-type");
         }
@@ -275,7 +281,7 @@ class DocumentApiTest extends PostgresIntegrationTest {
         byte[] flagged = ("%PDF-1.4\n" + FakeClamd.TEST_SIGNATURE + "\n").getBytes(StandardCharsets.US_ASCII);
         receipt(accounting, orgA, load, "bad.pdf", flagged, UUID.randomUUID(), "other_receipt").then().statusCode(422);
         receipt(accountingB, orgB, load, "x.pdf", PDF, UUID.randomUUID(), "lumper_receipt").then().statusCode(404);
-        assertThat(count("SELECT count(*) FROM fleetops.document WHERE load_id = ? AND document_type <> 'pod'", load)).isEqualTo(2);
+        assertThat(count("SELECT count(*) FROM fleetops.document WHERE load_id = ? AND document_type <> 'pod'", load)).isEqualTo(4);
         assertThat(count("SELECT count(*) FROM fleetops.audit_event WHERE action = 'document.uploaded' AND organization_id = ?", orgA))
                 .isGreaterThanOrEqualTo(2);
         assertThat(quarantined()).isEmpty();

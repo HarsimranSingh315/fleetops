@@ -52,8 +52,12 @@ public class DocumentService {
     public static final java.util.Set<String> TYPES = java.util.Set.of("pod", "bol", "rate_confirmation", "lumper_receipt",
             "scale_ticket", "other_receipt");
 
-    /** Receipts accounting may upload with {@code documents.upload_receipts} (A4.2, #147). */
-    public static final java.util.Set<String> RECEIPT_TYPES = java.util.Set.of("lumper_receipt", "scale_ticket", "other_receipt");
+    /**
+     * Financial documents accounting may upload with {@code documents.upload_receipts} (A4.2, #147): receipts, and rate
+     * confirmations (founder, 12 Dec 2026, #152). Uploading a rate confirmation never changes the order's terms.
+     */
+    public static final java.util.Set<String> RECEIPT_TYPES = java.util.Set.of("rate_confirmation", "lumper_receipt", "scale_ticket",
+            "other_receipt");
 
     /** DOC-01: at most 20 MB per file. */
     public static final long MAX_BYTES = 20L * 1024 * 1024;

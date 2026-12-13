@@ -339,7 +339,7 @@ function withOwnership(i){
   if (!assigned && i.problem) { assigned = i.problemResponsible; basis = 'problem_responsible'; }
   if (assigned) { if (!member(assigned)?.active) { inactive = true; assigned = null; } else if (!canResolve(assigned, i)) { cannot = true; assigned = null; } }
   let owner = load.owner;
-  if (owner) { if (!member(owner)?.active) { inactive = true; owner = null; } else if (!canResolve(owner, i)) { cannot = true; owner = null; } }
+  if (owner) { if (!member(owner)?.active) { inactive ||= !assigned; owner = null; } else if (!canResolve(owner, i)) { cannot ||= !assigned; owner = null; } }
   return {...i, assignedMembershipId: assigned, loadOwnerMembershipId: owner, responsibleMembershipId: assigned ?? owner,
     responsibleBasis: assigned ? basis : owner ? 'load_owner' : 'roles', namedPersonInactive: inactive, namedPersonCannotAct: cannot, assignmentVersion: a?.v ?? 0};
 }

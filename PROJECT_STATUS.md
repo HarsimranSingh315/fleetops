@@ -7,7 +7,7 @@ work, pending founder decisions, child issues, PRs, CI evidence and the next tas
 
 **Last updated:** 2026-12-12 by Claude (cloud workspace)
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
-WF-04 (prepare an invoice) in progress, in slices (#94): A1 and A2 merged; charge and commercial-terms designs in review. Platform foundation (B1–B5) items still open are listed below.
+WF-04 (prepare an invoice) in progress, in slices (#94): A1, A2, A2.1, A3a and A3b on main; supporting documents, A3b.1 and A4 waiting in #144; A4.1 and A4.2 in review. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -121,21 +121,36 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
-4. **Operations → billing (tracker #94).** On main: A1 readiness (#106), A2 customers and readiness (#114), A2.1
-   order commercial terms (#127), ADRs 0021–0024. **A3a charge lines are reviewed but not on main yet:** #128, #129,
-   #131 and #132 were merged into stacked branches. #133 brings them to main.
+4. **Operations → billing (tracker #94).** On main (checked 12 Dec 2026): A1 readiness (#106), A2 customers (#114),
+   A2.1 order terms (#127), A3a charge lines (#133), #134 serialization fix and #136 A3b readiness (via #137),
+   ADRs 0021–0024.
+   **Lesson:** #139, #141 and #143 were merged into intermediate branches, not main. A merged PR does not mean its
+   code reached main. From now on every independent PR targets `main`; a PR is based on another branch only when it
+   truly needs code that isn't on main yet, and says so at the top.
    Open, in merge order:
-   - #133: A3a integration into main (no new code).
-   - #134: policy/membership serialization fix and withdraw-vs-reject test (Codex review), stacked on #133.
-   - #136: WF-04 A3b readiness from charges (#135), stacked on #134. `LINE_HAUL_MISSING`, `CHARGES_PENDING`,
-     `CURRENCY_MISMATCH`, `CHARGE_EVIDENCE_MISSING`; affected charge IDs, responsible roles and permitted actions
-     per blocker; totals per currency. Problems and tax stay unknown, so no load is ready yet.
-   **Repository is temporarily public** (founder, 12 Dec 2026) so CI can run; Actions minutes on the private plan ran
-   out. Return to private once a CI arrangement is decided.
-   **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms and
-   which charges need evidence (#117, #121, #135). **UX:** prototypes v1–v4 on #104 (synthetic, not production);
-   UX-01 carrier sessions still come before any production workspace.
-   **Next task:** revenue recovery workspace prototype (P1), then A4 problems and disputes.
+   - #144 (targets main): brings #139 (supporting documents), #141 (A3b.1 verified evidence and per-charge
+     eligibility) and #143 (A4 problems and billing holds) into main. CI passed, 856 tests. When it merges, this
+     file is on main too.
+   - #146 (A4.1, #145): resolving or cancelling a held problem doesn't end the hold; only an owner or manager
+     releases it, with a reason, never the person who set it; enforced in the database too. CI passed, 860 tests.
+     Based on #144's branch; retarget to main after #144.
+   - #148 (A4.2, #147): readiness checks customer-required documents (from the order's terms) against stored
+     documents; `documents.upload_receipts` for accounting (lumper, scale, other receipts). Based on #144's branch;
+     retarget to main after #144. Merges with #146 without conflict.
+   - #149 (targets main, docs only): production workspace implementation plan, gated by UX-01.
+   **Repository is temporarily public** (founder, 12 Dec 2026) because private Actions minutes ran out. A private CI
+   arrangement is needed before any real carrier information enters the repository or the pilot.
+   **Founder decisions made 12 Dec 2026 (#142):** closing a held problem keeps the hold until an owner or manager
+   releases it; the person who set a hold can't release it; accounting can't release holds.
+   **Decisions open:** whether accounting should also upload rate confirmations (#148); problem types and priorities
+   (ADR-0025, carrier validation); a sole-manager release exception (only if a carrier needs it); whether a load has a
+   named owner for non-problem blockers (G-3 in #149).
+   **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms,
+   which charges need which documents (#117, #121, #135, #140), problem types (#142). UX-01 sessions come before any
+   production workspace (plan in #149).
+   **Next task:** after #144, #146 and #148 merge, check the files are on main, then G-1 (one "action required" read
+   across loads, from the workspace plan) or A5 invoice preparation once A-14 (tax) is confirmed. No invoice
+   issuance before A-14.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

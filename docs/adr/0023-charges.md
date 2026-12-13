@@ -80,6 +80,17 @@ load and for the page. "Needs evidence" means lumper and other (§3); which type
 validation, and receipts can't be uploaded yet (documents hold PODs only), so a lumper charge stays blocked until
 receipt documents exist. Problems and tax stay unknown, so no load is ready yet.
 
+**As built (A3b.1, #140, after the Codex review):** evidence is verified, not just present. It must be a document
+the documents module stored for the same load (so the same organization; only files that passed the virus scan get a
+row, and rows are never changed) and of a type that fits the charge: a lumper charge needs a `lumper_receipt`, an
+"other" charge an `other_receipt` or `scale_ticket` (#138). A POD never counts. A wrong type is refused when the
+charge is saved (`400 evidence-wrong-type`) and readiness checks again, so an older charge that points to a POD still
+shows the blocker. Actions are worked out per affected charge by one rule class (`ChargeEligibility`) that the
+commands also use: role, status, the proposer-only withdrawal, independent approval and the sole-approver exception,
+and the order's current terms. Each affected charge comes back with its version (to send as the expected version),
+its permitted actions, and whether approving would be a self-approval. A check offers a charge action only when it is
+allowed on at least one affected charge.
+
 ### 5. Concurrency and idempotency
 
 - Every command is idempotent (CR-14) and carries the charge's `version` (`stale-version` otherwise).

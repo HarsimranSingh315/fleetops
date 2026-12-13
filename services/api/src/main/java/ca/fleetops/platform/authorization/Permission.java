@@ -31,7 +31,11 @@ public enum Permission {
     CHARGES_PROPOSE("charges.propose"),
     CHARGES_APPROVE("charges.approve"),
     /** WF-04 A3a (#122, #121): turn the sole-approver exception on or off (owner only, founder 12 Dec 2026). */
-    BILLING_POLICY("billing.policy");
+    BILLING_POLICY("billing.policy"),
+    /** WF-04 A4 (#142, DSP-11): open, update, resolve and cancel problems and disputes on a load. */
+    PROBLEMS_MANAGE("problems.manage"),
+    /** WF-04 A4 (#142, FIN-02): release a problem's billing hold while it is still open, with a reason. */
+    BILLING_HOLD_RELEASE("billing.hold_release");
 
     private final String key;
 

@@ -44,7 +44,11 @@ Decided on #142 after the Codex review, which found that closing a held problem 
 5. The database enforces the same rules (reason, independent releaser, releaser's role from
    `billing_hold_release_roles()`, which a test keeps equal to the role matrix), so a bug in the API can't bypass
    them. Every version stays in the history; the audit code is `hold_released` or `hold_set`.
-6. Readiness returns each held problem's permitted actions for the caller (resolve and cancel while open; release
+6. **Existing holds (#150):** the migration sets `hold_set_by` from the problem's history
+   (`hold_setter_from_history`: whoever saved the latest change from no hold to hold), not from the opener, because
+   another person may have added or re-applied the hold. If any hold's history is incomplete, the migration stops
+   for a manual review instead of guessing.
+7. Readiness returns each held problem's permitted actions for the caller (resolve and cancel while open; release
    only for someone allowed who didn't set the hold).
 
 ## Open questions (for the founder and the design partner)

@@ -4,15 +4,62 @@
 --   * only an owner or a manager releases a hold, with a reason, also after the problem is closed;
 --   * the person who set the hold cannot release it.
 -- Enforced here as well as in the API. Synthetic data only (CR-26).
+-- Corrected before reaching main (#150): the back-fill now reconstructs the setter from history and works under
+-- forced row-level security; it had run only in empty CI databases.
 
 -- Who set the current hold. Written only by the trigger below (the API has no grant on it).
 ALTER TABLE fleetops.load_problem ADD COLUMN hold_set_by uuid;
 ALTER TABLE fleetops.load_problem ADD CONSTRAINT load_problem_hold_set_by_fkey
     FOREIGN KEY (organization_id, hold_set_by) REFERENCES fleetops.membership (organization_id, id);
--- Rows written before this migration (synthetic only): the hold was set when the problem was opened.
+-- #150: who set a problem's current hold, from its history (one snapshot per version since V202612121900). It is the
+-- person who saved the latest version that went from no hold to hold (version 1 when the problem was opened with a
+-- hold). Someone else may have added or re-applied the hold after the problem was opened, so opened_by is not used.
+-- Returns NULL when it can't be established: the history isn't complete (versions 1..current with no gap, the last
+-- one matching the row) or the problem doesn't hold billing now.
+CREATE FUNCTION fleetops.hold_setter_from_history(p_org uuid, p_problem uuid) RETURNS uuid
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+    WITH current_row AS (
+        SELECT version, billing_impact FROM fleetops.load_problem WHERE organization_id = p_org AND id = p_problem
+    ), history AS (
+        SELECT e.version, e.changed_by, e.snapshot->>'billing_impact' AS impact,
+               lag(e.snapshot->>'billing_impact') OVER (ORDER BY e.version) AS impact_before,
+               row_number() OVER (ORDER BY e.version) AS position
+        FROM fleetops.load_problem_event e WHERE e.organization_id = p_org AND e.problem_id = p_problem
+    ), complete AS (
+        SELECT count(*) > 0 AND bool_and(h.version = h.position) AND max(h.version) = (SELECT version FROM current_row)
+               AND (SELECT billing_impact FROM current_row) = 'hold'
+               AND (SELECT impact FROM history ORDER BY version DESC LIMIT 1) = 'hold' AS ok
+        FROM history h
+    )
+    SELECT h.changed_by FROM history h, complete c
+    WHERE c.ok AND h.impact = 'hold' AND h.impact_before IS DISTINCT FROM 'hold'
+    ORDER BY h.version DESC LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION fleetops.hold_setter_from_history(uuid, uuid) FROM PUBLIC, fleetops_app, fleetops_readonly;
+
+-- Back-fill existing holds. The migration role is subject to forced row-level security (no organization is selected
+-- here), so it is lifted for these two tables only while the back-fill runs, then forced again. Triggers are off:
+-- this records who set an existing hold; it is not a new business change, so no history version or audit event.
+ALTER TABLE fleetops.load_problem NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE fleetops.load_problem_event NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE fleetops.load_problem DISABLE TRIGGER USER;
-UPDATE fleetops.load_problem SET hold_set_by = opened_by WHERE billing_impact = 'hold';
+UPDATE fleetops.load_problem p SET hold_set_by = fleetops.hold_setter_from_history(p.organization_id, p.id)
+WHERE p.billing_impact = 'hold';
+-- Never guess: if any hold's setter can't be established, stop here for a manual review (nothing is changed).
+DO $$
+DECLARE
+    v_unknown integer;
+BEGIN
+    SELECT count(*) INTO v_unknown FROM fleetops.load_problem WHERE billing_impact = 'hold' AND hold_set_by IS NULL;
+    IF v_unknown > 0 THEN
+        RAISE EXCEPTION 'manual review needed: % held problem(s) whose hold setter cannot be established from history', v_unknown
+            USING HINT = 'Check fleetops.load_problem_event for these problems; see #150.';
+    END IF;
+END
+$$;
 ALTER TABLE fleetops.load_problem ENABLE TRIGGER USER;
+ALTER TABLE fleetops.load_problem FORCE ROW LEVEL SECURITY;
+ALTER TABLE fleetops.load_problem_event FORCE ROW LEVEL SECURITY;
 ALTER TABLE fleetops.load_problem ADD CONSTRAINT load_problem_hold_set_by_check
     CHECK ((billing_impact = 'hold') = (hold_set_by IS NOT NULL));
 

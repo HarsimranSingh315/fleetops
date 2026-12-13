@@ -249,6 +249,47 @@ class ProblemApiTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void FIN02_theHoldSetterIsReconstructedFromHistoryNotFromTheOpener() throws SQLException {
+        UUID load = load(orgA, dispatcherMemberA, "PRB-10");
+        // Opened without a hold by the dispatcher; the manager adds the hold; the responsible person changes afterwards.
+        String added = open(dispatcherA, orgA, load, opening("rate_dispute", "high", "none", dispatcherMemberA, "Rate query")).then()
+                .statusCode(201).extract().path("problemId");
+        String base = "/api/v1/loads/" + load + "/problems/" + added;
+        write(managerA, orgA, "PUT", base, change(1, "high", "hold", dispatcherMemberA, "Rate query")).then().statusCode(200);
+        write(dispatcherA, orgA, "PUT", base, change(2, "high", "hold", accountingMemberA, "Rate query; accounting follows up"))
+                .then().statusCode(200);
+        assertThat(setterFromHistory(added)).isEqualTo(managerMemberA);
+        assertThat(texts("SELECT hold_set_by::text FROM fleetops.load_problem WHERE id = ?::uuid", added))
+                .containsExactly(managerMemberA.toString());
+        // The manager who added it can't release it, even though the dispatcher opened the problem; the owner can.
+        assertThat(write(managerA, orgA, "POST", base + "/release-hold", Map.of("expectedVersion", 3, "text", "Mine")).then()
+                .statusCode(409).extract().<String>path("code")).isEqualTo("independent-release-required");
+        write(ownerA, orgA, "POST", base + "/release-hold", Map.of("expectedVersion", 3, "text", "Rate confirmed")).then().statusCode(200);
+        assertThat(setterFromHistory(added)).isNull();
+
+        // Released, then re-applied by the manager: the setter is whoever re-applied it.
+        write(managerA, orgA, "PUT", base, change(4, "critical", "hold", accountingMemberA, "Customer disputes again")).then().statusCode(200);
+        assertThat(setterFromHistory(added)).isEqualTo(managerMemberA);
+        assertThat(write(managerA, orgA, "POST", base + "/release-hold", Map.of("expectedVersion", 5, "text", "Mine")).then()
+                .statusCode(409).extract().<String>path("code")).isEqualTo("independent-release-required");
+
+        // Hold set at opening: the opener.
+        String atOpening = open(dispatcherA, orgA, load, opening("delay", "high", "hold", dispatcherMemberA, "Late")).then()
+                .statusCode(201).extract().path("problemId");
+        assertThat(setterFromHistory(atOpening)).isEqualTo(dispatcherMemberA);
+
+        // A gap in the history: the setter can't be established, so nothing is guessed (the migration stops for review).
+        admin("DELETE FROM fleetops.load_problem_event WHERE problem_id = ? AND version = 4", UUID.fromString(added));
+        assertThat(setterFromHistory(added)).isNull();
+    }
+
+    private UUID setterFromHistory(String problem) throws SQLException {
+        List<String> found = texts("SELECT fleetops.hold_setter_from_history(organization_id, id)::text FROM fleetops.load_problem "
+                + "WHERE id = ?::uuid", problem);
+        return found.getFirst() == null ? null : UUID.fromString(found.getFirst());
+    }
+
+    @Test
     void FIN02_twoReleasesAtTheSameTimeReleaseOnce() throws Exception {
         UUID load = load(orgA, dispatcherMemberA, "PRB-9");
         String id = open(dispatcherA, orgA, load, opening("shortage", "high", "hold", dispatcherMemberA, "One pallet short"))

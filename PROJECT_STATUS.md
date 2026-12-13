@@ -121,33 +121,35 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
-4. **Operations → billing (tracker #94).** On main (checked 12 Dec 2026, late evening, main 1a7dd79, CI 876 tests
-   passed): A1, A2, A2.1, A3a, A3b, supporting documents (#138), A3b.1 (#140), A4 problems and billing holds (#142),
-   A4.1 hold controls (#145), A4.2 document readiness (#147), the A4.1 migration fix (#150), the production workspace
-   plan (#149).
-   **Lesson, twice:** #139/#141/#143 and then #146/#148 were merged into intermediate branches, not main. A merged PR
-   does not mean its code reached main. Every independent PR targets `main`; a PR is based on another branch only
-   when it needs code that isn't on main yet, and says so at the top. After each merge, check the files on main.
-   The A4.1 migration (V202612122000) was corrected in place in #151 before it reached main (it had run only in empty
-   CI databases and would have failed on real data); founder confirmation of that exception is still open.
-   Open, all targeting main, independent of each other:
-   - #154 (#152): accounting uploads rate confirmations through the receipts upload.
-   - #156 (G-1, #155): `GET /api/v1/work/action-required`, one prioritized list across loads.
-   - #157 (docs only): Action Required screen specification for UX-01.
-   - this status update.
+4. **Operations → billing (tracker #94).** On main (checked 12 Dec 2026, night; main e1d00a9): A1 to A4.2, the A4.1
+   migration fix (#150), rate confirmations for accounting (#152), the action-required list (G-1, #155), the
+   workspace plan (#149) and the first Action Required screen spec (#157).
+   **Migration exception:** the in-place correction of V202612122000 is a one-time pre-main exception, accepted by
+   the founder (no persistent database applied the old version). Never edit a migration that reached main or any
+   persistent database (recorded in ADR-0025).
+   **Rule:** every independent PR targets `main`; a PR is based on another branch only when it needs code that isn't
+   on main yet, and says so at the top. After each merge, check the files on main.
+   Open:
+   - #160 (targets main): action-required correctness. Blocked revenue counts only loads with a financial blocker;
+     `deliveredAt` and `blockerSince` are separate, with source records only; the currency filter selects loads.
+   - #161 (#153, based on #160's branch because both change `ActionRequired.java`): named load owner and per-item
+     assignment with claim, give-back, history, audit and the views mine, team, unassigned and waiting (ADR-0026).
+   - this documents PR: Action Required spec v2 (tabs, revenue at risk, Load 360 panel, ownership buttons, keyboard,
+     mobile), the migration exception record, this status.
    **Repository is temporarily public** (founder, 12 Dec 2026) because private Actions minutes ran out. A private CI
    arrangement is needed before any real carrier information enters the repository or the pilot.
-   **Founder decisions made 12 Dec 2026:** closing a held problem keeps the hold until an owner or manager releases it;
-   the person who set a hold can't release it; accounting can't release holds (#142). Accounting uploads rate
-   confirmations through the receipts upload; uploads never change agreed terms (#152). Loads get a named default
-   owner plus per-blocker assignment with role fallback (#153); due dates and reminders later, after carrier testing.
-   **Decisions open:** the in-place migration correction (#151); problem types and priorities and the default
-   action-required priorities (carrier validation); a sole-manager release exception (only if a carrier needs it).
+   **Founder decisions, 12 Dec 2026:** billing holds (#142); rate confirmations by accounting (#152); named load owner
+   and per-item assignment with role fallback (#153); assigners are owner, admin and manager, and other office roles
+   claim; load owner set by owner, admin, manager and dispatcher; a returning blocker keeps its person while they are
+   active; due dates and reminders later, after carrier testing.
+   **Decisions open:** default action-required priorities and problem types (carrier validation); a sole-manager
+   release exception (only if a carrier needs it).
    **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms,
-   which charges need which documents (#117, #121, #135, #140), problem types (#142), UX-01 sessions on the workspace
-   (plan #149, Action Required spec #157).
-   **Next task:** after #154 and #156 merge, check the files are on main; then #153 (named load owner and
-   blocker assignment). No invoice issuance before A-14 (tax) is confirmed.
+   which charges need which documents (#117, #121, #135, #140), problem types (#142), the workspace and Action
+   Required screen (UX-01).
+   **Next task:** after #160 and #161 merge, check the files on main. Then, with the founder, schedule UX-01 sessions
+   with two carrier employees on synthetic data. The first build step after validation is the Action Required screen
+   in `apps/web` on the real API. No invoicing before A-14 (tax) is confirmed.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

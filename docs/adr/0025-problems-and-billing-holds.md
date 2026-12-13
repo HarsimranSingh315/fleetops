@@ -51,6 +51,14 @@ Decided on #142 after the Codex review, which found that closing a held problem 
 7. Readiness returns each held problem's permitted actions for the caller (resolve and cancel while open; release
    only for someone allowed who didn't set the hold).
 
+## Migration exception record (#150; founder, 12 Dec 2026)
+
+`V202612122000__billing_hold_controls.sql` was corrected in place in #151, before it reached main. This is a
+**one-time pre-main exception**, accepted by the founder on the condition that no persistent database had applied the
+old version. The founder confirmed that only CI and test databases had (no local Mac database, demo or staging).
+The rule stays: a migration that has reached main or any persistent database is never edited; a correction goes in
+a new migration.
+
 ## Open questions (for the founder and the design partner)
 
 - Are these problem types and priorities the right list? (Configurable defaults, pending carrier validation.)

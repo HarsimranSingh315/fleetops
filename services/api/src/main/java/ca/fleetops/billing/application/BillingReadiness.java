@@ -88,10 +88,12 @@ public class BillingReadiness {
     private final OrderTermsService terms;
     private final ChargeService charges;
     private final ProblemService problems;
+    private final WorkOwnershipStore ownership;
 
     public BillingReadiness(JdbcTemplate jdbc, TransactionTemplate transactions, CurrentPermissions permissions, LoadBoard loads,
             DocumentService documents, CustomerService customers, OrderTermsService terms, ChargeService charges,
-            ProblemService problems) {
+            ProblemService problems, WorkOwnershipStore ownership) {
+        this.ownership = ownership;
         this.charges = charges;
         this.problems = problems;
         this.customers = customers;
@@ -118,7 +120,7 @@ public class BillingReadiness {
             int total = loads.deliveredCount();
             List<LoadBoard.DeliveredLoad> delivered = loads.delivered((int) Math.min((long) page * size, Integer.MAX_VALUE), size);
             java.util.Map<String, BigDecimal[]> pageTotals = new java.util.TreeMap<>();
-            List<Item> items = evaluate(delivered, zone, pageTotals);
+            List<Item> items = evaluate(delivered, zone, pageTotals, ownership.viewer());
             List<Amount> amounts = pageTotals.entrySet().stream()
                     .map(e -> new Amount(e.getKey(), e.getValue()[0].toPlainString(), e.getValue()[1].toPlainString())).toList();
             return new Page(page, size, total, items, amounts);
@@ -136,13 +138,13 @@ public class BillingReadiness {
      * transaction; they check their own permission. Loads are read in batches of {@link #MAX_SIZE}, each with a fixed
      * number of queries (never one query per load).
      */
-    public List<Item> allDelivered() {
+    public List<Item> allDelivered(Viewer viewer) {
         ZoneId zone = zone();
         List<Item> all = new java.util.ArrayList<>();
         for (int offset = 0;; offset += MAX_SIZE) {
             List<LoadBoard.DeliveredLoad> batch = loads.delivered(offset, MAX_SIZE);
             if (!batch.isEmpty()) {
-                all.addAll(evaluate(batch, zone, new java.util.TreeMap<>()));
+                all.addAll(evaluate(batch, zone, new java.util.TreeMap<>(), viewer));
             }
             if (batch.size() < MAX_SIZE) {
                 return all;
@@ -151,12 +153,13 @@ public class BillingReadiness {
     }
 
     /** Readiness for one load, if it is delivered (inside the caller's transaction; #153). */
-    public java.util.Optional<Item> forLoad(UUID loadId) {
-        return loads.deliveredLoad(loadId).map(d -> evaluate(List.of(d), zone(), new java.util.TreeMap<>()).getFirst());
+    public java.util.Optional<Item> forLoad(UUID loadId, Viewer viewer) {
+        return loads.deliveredLoad(loadId).map(d -> evaluate(List.of(d), zone(), new java.util.TreeMap<>(), viewer).getFirst());
     }
 
     /** Readiness for one batch of delivered loads; adds their open charges to {@code totals} per currency. */
-    private List<Item> evaluate(List<LoadBoard.DeliveredLoad> delivered, ZoneId zone, java.util.Map<String, BigDecimal[]> pageTotals) {
+    private List<Item> evaluate(List<LoadBoard.DeliveredLoad> delivered, ZoneId zone, java.util.Map<String, BigDecimal[]> pageTotals,
+            Viewer viewer) {
         Map<UUID, Integer> pods = documents.latestPodVersions(delivered.stream().map(LoadBoard.DeliveredLoad::loadId).toList());
         List<UUID> orders = delivered.stream().map(LoadBoard.DeliveredLoad::orderId).distinct().toList();
         Map<UUID, CustomerService.CustomerView> payers = customers.customersOfOrders(orders);
@@ -165,9 +168,10 @@ public class BillingReadiness {
         Map<UUID, List<DocumentService.Stored>> stored = documents.storedDocuments(loadIds);
         Map<UUID, List<OpenCharge>> openCharges = openCharges(loadIds, stored);
         Map<UUID, List<ProblemService.OpenProblem>> openProblems = problems.openProblems(loadIds);
-        Caller caller = openCharges.isEmpty() && openProblems.isEmpty() ? null : new Caller(new ChargeEligibility.Actor(charges.currentMember(),
-                permissions.allow(Permission.CHARGES_PROPOSE), permissions.allow(Permission.CHARGES_APPROVE)),
-                charges.eligibilityPolicy(false));
+        // Actions are worked out for the viewer (the signed-in member, or a person someone wants to assign work to).
+        Caller caller = new Caller(new ChargeEligibility.Actor(viewer.member(), viewer.allow(Permission.CHARGES_PROPOSE),
+                viewer.allow(Permission.CHARGES_APPROVE)),
+                openCharges.isEmpty() ? new ChargeEligibility.Policy(false, null, 0) : charges.eligibilityPolicy(false), viewer);
         Instant now = Instant.now();
         return delivered.stream().map(d -> {
             Integer pod = pods.get(d.loadId());
@@ -213,7 +217,7 @@ public class BillingReadiness {
     }
 
     /** The signed-in member and the sole-approver policy, read once per page. */
-    private record Caller(ChargeEligibility.Actor actor, ChargeEligibility.Policy policy) {
+    private record Caller(ChargeEligibility.Actor actor, ChargeEligibility.Policy policy, Viewer viewer) {
     }
 
     /**
@@ -364,7 +368,7 @@ public class BillingReadiness {
                 .filter(p -> check.details().contains(p.problemId().toString()))
                 .map(p -> new ProblemSummary(p.problemId(), p.type(), p.priority(), p.billingImpact(), p.responsibleMembershipId(),
                         p.status(), member == null ? List.of() : ProblemService.permittedActions(p, member,
-                                permissions.allow(Permission.PROBLEMS_MANAGE), permissions.allow(Permission.BILLING_HOLD_RELEASE))))
+                                caller.viewer().allow(Permission.PROBLEMS_MANAGE), caller.viewer().allow(Permission.BILLING_HOLD_RELEASE))))
                         .toList()
                 : List.of();
         java.util.Set<String> onSomeProblem = new java.util.HashSet<>();
@@ -400,7 +404,7 @@ public class BillingReadiness {
         // Charge and problem actions only when allowed on at least one affected record; others by role.
         List<String> permitted = actions.stream().filter(a -> ON_A_CHARGE.containsKey(a) ? onSomeCharge.contains(a)
                 : ON_A_PROBLEM.contains(a) && !problemsHere.isEmpty() ? onSomeProblem.contains(a)
-                : permissions.allow(ACTIONS.get(a))).toList();
+                : caller.viewer().allow(ACTIONS.get(a))).toList();
         return new CheckView(check.code(), check.state(), check.details(), chargeIds, roles, actions, permitted, List.copyOf(perCharge),
                 problemsHere);
     }

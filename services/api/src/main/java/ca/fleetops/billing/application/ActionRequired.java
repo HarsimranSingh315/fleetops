@@ -89,26 +89,27 @@ public class ActionRequired {
      * <p>Responsibility (#153), in this order: the item's assignment ({@code assignedMembershipId}; for a problem
      * without one, the problem's responsible person), else the load's default owner ({@code loadOwnerMembershipId}),
      * else the roles. {@code responsibleMembershipId} and {@code responsibleBasis} (assignment, problem_responsible,
-     * load_owner, roles) say which applied. Only active members count: a named person who is no longer active is
-     * skipped and {@code namedPersonInactive} is true. {@code assignmentVersion} (0 when never assigned) is the
-     * expected version for assign, claim and give-back.
+     * load_owner, roles) say which applied. Only active members whose current role can still resolve the item count:
+     * a named person who is no longer active is skipped with {@code namedPersonInactive}; one whose role no longer
+     * resolves it (permissions changed) is skipped with {@code namedPersonCannotAct}. {@code assignmentVersion} (0 when
+     * never assigned) is the expected version for assign, claim and give-back.
      */
     public record Item(String id, Kind kind, String code, String explanation, String priority, Instant deliveredAt, Instant blockerSince,
             String blockerSinceSource, String ageBasis, long ageHours, UUID loadId, String loadReference, List<String> responsibleRoles,
             UUID assignedMembershipId, List<String> permittedActions, List<BillingReadiness.Amount> amounts, References references,
             UUID loadOwnerMembershipId, UUID responsibleMembershipId, String responsibleBasis, boolean namedPersonInactive,
-            int assignmentVersion) {
+            boolean namedPersonCannotAct, int assignmentVersion) {
 
-        Item withOwnership(UUID assigned, UUID loadOwner, UUID responsible, String basis, boolean inactive, int version) {
+        Item withOwnership(UUID assigned, UUID loadOwner, UUID responsible, String basis, boolean inactive, boolean cannotAct, int version) {
             return new Item(id, kind, code, explanation, priority, deliveredAt, blockerSince, blockerSinceSource, ageBasis, ageHours, loadId,
                     loadReference, responsibleRoles, assigned, permittedActions, amounts, references, loadOwner, responsible, basis, inactive,
-                    version);
+                    cannotAct, version);
         }
 
         Item withAmounts(List<BillingReadiness.Amount> only) {
             return new Item(id, kind, code, explanation, priority, deliveredAt, blockerSince, blockerSinceSource, ageBasis, ageHours, loadId,
                     loadReference, responsibleRoles, assignedMembershipId, permittedActions, only, references, loadOwnerMembershipId,
-                    responsibleMembershipId, responsibleBasis, namedPersonInactive, assignmentVersion);
+                    responsibleMembershipId, responsibleBasis, namedPersonInactive, namedPersonCannotAct, assignmentVersion);
         }
 
         /** The instant the age is measured from: when the blocker began if known, else delivery. */
@@ -203,9 +204,10 @@ public class ActionRequired {
             if (!permissions.allow(Permission.LOADS_VIEW)) {
                 throw new BillingProblem(BillingProblem.Kind.NOT_ALLOWED);
             }
-            boolean financial = permissions.allow(Permission.BILLING_READ);
-            Built built = build(readiness.allDelivered(), problems.allOpenProblems(), financial);
-            WorkOwnershipStore.Me me = ownership.me();
+            Viewer viewer = ownership.viewer();
+            boolean financial = viewer.allow(Permission.BILLING_READ);
+            Built built = build(readiness.allDelivered(viewer), problems.allOpenProblems(), viewer);
+            WorkOwnershipStore.Me me = new WorkOwnershipStore.Me(viewer.member(), viewer.roles());
             String currency = filter == null ? null : filter.currency();
             List<Item> others = built.items().stream().filter(i -> matches(i, filter, built.loadCurrencies()))
                     .map(i -> currency == null || i.amounts() == null ? i
@@ -235,13 +237,29 @@ public class ActionRequired {
      * caller checks its own permission). Uses the same rules as the list, so an item can be claimed or assigned only if
      * the list would show it.
      */
-    public List<Item> itemsOfLoad(UUID load) {
-        boolean financial = permissions.allow(Permission.BILLING_READ);
-        List<BillingReadiness.Item> delivered = readiness.forLoad(load).map(List::of).orElse(List.of());
-        return build(delivered, problems.openProblems(List.of(load)).getOrDefault(load, List.of()), financial).items();
+    public List<Item> itemsOfLoad(UUID load, Viewer viewer) {
+        List<BillingReadiness.Item> delivered = readiness.forLoad(load, viewer).map(List::of).orElse(List.of());
+        return build(delivered, problems.openProblems(List.of(load)).getOrDefault(load, List.of()), viewer).items();
     }
 
-    private Built build(List<BillingReadiness.Item> delivered, List<ProblemService.OpenProblem> open, boolean financial) {
+    /** Item codes anyone with {@code loads.view} may see; every other code needs {@code billing.read}. */
+    private static final Set<String> OPERATIONAL_CODES = Set.of("PROBLEM", "BILLING_HOLD", "PROBLEM_OPEN", "POD_MISSING",
+            "REQUIRED_DOCUMENT_MISSING");
+
+    /**
+     * Whether this person may see an item at all, from its ID alone (#153 review): the same rule the list uses, so
+     * assignment history and give-back of an item that is no longer on the list follow it too.
+     */
+    public static boolean visible(String itemId, Viewer viewer) {
+        int colon = itemId == null ? -1 : itemId.indexOf(':');
+        if (colon < 0 || !viewer.allow(Permission.LOADS_VIEW)) {
+            return false;
+        }
+        return OPERATIONAL_CODES.contains(itemId.substring(0, colon)) || viewer.allow(Permission.BILLING_READ);
+    }
+
+    private Built build(List<BillingReadiness.Item> delivered, List<ProblemService.OpenProblem> open, Viewer viewer) {
+        boolean financial = viewer.allow(Permission.BILLING_READ);
         Instant now = Instant.now();
         List<Item> all = new ArrayList<>();
         Map<UUID, List<BillingReadiness.Amount>> loadAmounts = new HashMap<>();
@@ -277,9 +295,9 @@ public class ActionRequired {
 
         // Problems, on any load (one item each).
         Map<UUID, String> references = loads.orderReferences(open.stream().map(ProblemService.OpenProblem::loadId).distinct().toList());
-        UUID member = open.isEmpty() ? null : problems.currentMemberOrNull();
-        boolean mayManage = permissions.allow(Permission.PROBLEMS_MANAGE);
-        boolean mayRelease = permissions.allow(Permission.BILLING_HOLD_RELEASE);
+        UUID member = viewer.member();
+        boolean mayManage = viewer.allow(Permission.PROBLEMS_MANAGE);
+        boolean mayRelease = viewer.allow(Permission.BILLING_HOLD_RELEASE);
         for (ProblemService.OpenProblem p : open) {
             boolean hold = p.billingImpact().equals("hold");
             String code = hold ? "BILLING_HOLD" : "PROBLEM_OPEN";
@@ -294,12 +312,15 @@ public class ActionRequired {
         return new Built(withOwnership(all), loadAmounts, loadCurrencies);
     }
 
-    /** Applies the responsibility order: assignment (or the problem's responsible person), load owner, roles. */
+    /**
+     * Applies the responsibility order: assignment (or the problem's responsible person), load owner, roles. A named
+     * person counts only while active and while one of their roles can still resolve the item.
+     */
     private List<Item> withOwnership(List<Item> items) {
         List<UUID> loadIds = items.stream().map(Item::loadId).distinct().toList();
         Map<String, WorkOwnershipStore.Assignment> assignments = ownership.assignmentsOfLoads(loadIds);
         Map<UUID, WorkOwnershipStore.LoadOwner> owners = ownership.ownersOfLoads(loadIds);
-        Set<UUID> active = items.isEmpty() ? Set.of() : ownership.activeMembers();
+        Map<UUID, Set<String>> roles = items.isEmpty() ? Map.of() : ownership.rolesOfActiveMembers();
         List<Item> out = new ArrayList<>();
         for (Item i : items) {
             WorkOwnershipStore.Assignment a = assignments.get(i.id());
@@ -311,18 +332,31 @@ public class ActionRequired {
                 basis = "problem_responsible";
             }
             boolean inactive = false;
-            if (assigned != null && !active.contains(assigned)) {
-                inactive = true;
-                assigned = null;
+            boolean cannotAct = false;
+            if (assigned != null) {
+                Set<String> r = roles.get(assigned);
+                if (r == null) {
+                    inactive = true;
+                    assigned = null;
+                } else if (i.responsibleRoles().stream().noneMatch(r::contains)) {
+                    cannotAct = true;
+                    assigned = null;
+                }
             }
             UUID owner = o == null ? null : o.owner();
-            if (owner != null && !active.contains(owner)) {
-                inactive = true;
-                owner = null;
+            if (owner != null) {
+                Set<String> r = roles.get(owner);
+                if (r == null) {
+                    inactive = true;
+                    owner = null;
+                } else if (i.responsibleRoles().stream().noneMatch(r::contains)) {
+                    cannotAct = true;
+                    owner = null;
+                }
             }
             UUID responsible = assigned != null ? assigned : owner;
             String used = assigned != null ? basis : owner != null ? "load_owner" : "roles";
-            out.add(i.withOwnership(assigned, owner, responsible, used, inactive, a == null ? 0 : a.version()));
+            out.add(i.withOwnership(assigned, owner, responsible, used, inactive, cannotAct, a == null ? 0 : a.version()));
         }
         return out;
     }
@@ -453,7 +487,7 @@ public class ActionRequired {
         Instant from = known ? since.at() : deliveredAt;
         return new Item(id, kind, code, explanation, priority, deliveredAt, since.at(), since.source(),
                 known ? "blocker" : deliveredAt != null ? "delivery" : null, hours(from, now), loadId, loadReference, roles, assigned,
-                actions, amounts, references, null, null, "roles", false, 0);
+                actions, amounts, references, null, null, "roles", false, false, 0);
     }
 
     /** Deterministic: every order ends with the item ID, which is unique. */

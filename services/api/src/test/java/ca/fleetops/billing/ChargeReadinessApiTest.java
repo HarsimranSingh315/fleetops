@@ -652,8 +652,8 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         String driver = "auth0|clm-drv-" + shortId();
         member(orgA, person(driver), "driver");
         ownership(driver, orgA, "POST", "/api/v1/work/items/" + pod + "/claim", Map.of("expectedVersion", 3)).then().statusCode(403);
-        // Assignment never grants permissions. A dispatcher can be given the pending charge (a proposer may withdraw
-        // it), but still can't approve it; support has no charge permission at all, so it can't be given it.
+        // Assignment never grants permissions: neither support nor a dispatcher who didn't propose the charge can be
+        // given it.
         // (An owner assigns here: a manager has no billing access, so billing items aren't visible to them.)
         String owner = "auth0|clm-own-" + shortId();
         member(orgA, person(owner), "owner");
@@ -663,8 +663,11 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(ownership(owner, orgA, "POST", "/api/v1/work/items/" + pending + "/assign", Map.of("expectedVersion", 1,
                 "assigneeMembershipId", supportMember.toString())).then().statusCode(409).extract().<String>path("code"))
                 .isEqualTo("assignee-cannot-act");
-        ownership(owner, orgA, "POST", "/api/v1/work/items/" + pending + "/assign", Map.of("expectedVersion", 1,
-                "assigneeMembershipId", d1Member.toString())).then().statusCode(200);
+        // A dispatcher can't act on another person's pending charge (nor see billing items), so they can't be given it
+        // either (#153 review: the recipient's actual actions, not their role); and they still can't approve it.
+        assertThat(ownership(owner, orgA, "POST", "/api/v1/work/items/" + pending + "/assign", Map.of("expectedVersion", 1,
+                "assigneeMembershipId", d1Member.toString())).then().statusCode(409).extract().<String>path("code"))
+                .isEqualTo("assignee-cannot-act");
         decide(d1, orgA, load, haul, "approve", Map.of("expectedVersion", 1)).then().statusCode(403);
     }
 
@@ -739,6 +742,112 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         Map<String, Object> fell = item(work(accounting2A, orgA, "").then().extract().jsonPath(), pending);
         assertThat(fell.get("responsibleBasis")).isEqualTo("roles");
         assertThat(fell.get("namedPersonInactive")).isEqualTo(true);
+    }
+
+    @Test
+    void SEC06_assignmentHistoryAndCommandsFollowWhoMaySeeTheItem() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "VIS-1");
+        propose(dispatcherA, orgA, load, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201);
+        String pending = "CHARGES_PENDING:" + load;
+        String pod = "POD_MISSING:" + load;
+        ownership(accountingA, orgA, "POST", "/api/v1/work/items/" + pending + "/claim",
+                Map.of("expectedVersion", 0, "reason", "Customer says the rate is wrong")).then().statusCode(200);
+        String manager = "auth0|vis-mgr-" + shortId();
+        String owner = "auth0|vis-own-" + shortId();
+        member(orgA, person(manager), "manager");
+        member(orgA, person(owner), "owner");
+        // No billing access: a billing item's history, reasons and commands are all "not found".
+        for (String who : List.of(dispatcherA, manager)) {
+            given().auth().oauth2(ISSUER.accessToken(who)).header(HEADER, orgA.toString())
+                    .get("/api/v1/work/items/" + pending + "/assignment").then().statusCode(404);
+            ownership(who, orgA, "POST", "/api/v1/work/items/" + pending + "/claim", Map.of("expectedVersion", 1)).then().statusCode(404);
+            ownership(who, orgA, "POST", "/api/v1/work/items/" + pending + "/release", Map.of("expectedVersion", 1)).then().statusCode(404);
+        }
+        ownership(manager, orgA, "POST", "/api/v1/work/items/" + pending + "/assign", Map.of("expectedVersion", 1)).then().statusCode(404);
+        // Operational items stay visible to them.
+        given().auth().oauth2(ISSUER.accessToken(dispatcherA)).header(HEADER, orgA.toString())
+                .get("/api/v1/work/items/" + pod + "/assignment").then().statusCode(200);
+        // Another company: not found either.
+        given().auth().oauth2(ISSUER.accessToken(accountingB)).header(HEADER, orgB.toString())
+                .get("/api/v1/work/items/" + pending + "/assignment").then().statusCode(404);
+        // Someone with billing access sees it, and the owner can unassign it.
+        JsonPath seen = given().auth().oauth2(ISSUER.accessToken(accounting2A)).header(HEADER, orgA.toString())
+                .get("/api/v1/work/items/" + pending + "/assignment").then().statusCode(200).extract().jsonPath();
+        assertThat(seen.getList("history.reason", String.class)).containsExactly("Customer says the rate is wrong");
+        ownership(owner, orgA, "POST", "/api/v1/work/items/" + pending + "/assign", Map.of("expectedVersion", 1)).then().statusCode(200);
+    }
+
+    @Test
+    void FIN02_anAssigneeMustBeAbleToActOnThatItemNotJustHoldTheRole() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "ELG-1");
+        String owner = "auth0|elg-own-" + shortId();
+        member(orgA, person(owner), "owner");
+        // A pending charge proposed by dispatcherA. The dispatcher role is among its responsible roles (a proposer may
+        // withdraw), but another dispatcher can neither withdraw nor approve it, and can't see billing items at all:
+        // the role alone isn't enough.
+        propose(dispatcherA, orgA, load, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201);
+        String pending = "CHARGES_PENDING:" + load;
+        UUID otherDispatcher = member(orgA, person("auth0|elg-d2-" + shortId()), "dispatcher");
+        assertThat(ownership(owner, orgA, "POST", "/api/v1/work/items/" + pending + "/assign", Map.of("expectedVersion", 0,
+                "assigneeMembershipId", otherDispatcher.toString())).then().statusCode(409).extract().<String>path("code"))
+                .isEqualTo("assignee-cannot-act");
+        // An accountant who didn't propose it can approve it, so they can be given it.
+        UUID approver = UUID.fromString(texts("SELECT m.id::text FROM fleetops.membership m JOIN fleetops.external_identity x ON x.user_id = m.user_id "
+                + "WHERE x.subject = ?", accounting2A).getFirst());
+        ownership(owner, orgA, "POST", "/api/v1/work/items/" + pending + "/assign", Map.of("expectedVersion", 0,
+                "assigneeMembershipId", approver.toString())).then().statusCode(200);
+
+        // Separation of duties: a closed problem still holding billing can only be released, and never by whoever set
+        // the hold, so that person can't be given it; another manager can.
+        String m1 = "auth0|elg-m1-" + shortId();
+        UUID m1Member = member(orgA, person(m1), "manager");
+        UUID m2Member = member(orgA, person("auth0|elg-m2-" + shortId()), "manager");
+        String hold = given().auth().oauth2(ISSUER.accessToken(m1)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("type", "rate_dispute", "priority", "high", "billingImpact", "hold", "responsibleMembershipId", m1Member.toString(),
+                        "summary", "Rate dispute")).post("/api/v1/loads/" + load + "/problems").then().statusCode(201).extract().path("problemId");
+        given().auth().oauth2(ISSUER.accessToken(m1)).header(HEADER, orgA.toString()).header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(ContentType.JSON).body(Map.of("expectedVersion", 1, "text", "Customer agreed"))
+                .post("/api/v1/loads/" + load + "/problems/" + hold + "/resolve").then().statusCode(200);
+        String held = "PROBLEM:" + hold;
+        assertThat(ownership(owner, orgA, "POST", "/api/v1/work/items/" + held + "/assign", Map.of("expectedVersion", 0,
+                "assigneeMembershipId", m1Member.toString())).then().statusCode(409).extract().<String>path("code"))
+                .isEqualTo("assignee-cannot-act");
+        ownership(owner, orgA, "POST", "/api/v1/work/items/" + held + "/assign", Map.of("expectedVersion", 0,
+                "assigneeMembershipId", m2Member.toString())).then().statusCode(200);
+
+        // Changed permissions: the POD holder becomes support, so they can't act; the list falls back and says so,
+        // and someone who can act may claim it.
+        String pod = "POD_MISSING:" + load;
+        String d3 = "auth0|elg-d3-" + shortId();
+        UUID d3Member = member(orgA, person(d3), "dispatcher");
+        ownership(owner, orgA, "POST", "/api/v1/work/items/" + pod + "/assign", Map.of("expectedVersion", 0,
+                "assigneeMembershipId", d3Member.toString())).then().statusCode(200);
+        admin("UPDATE fleetops.membership_role SET role = 'support' WHERE membership_id = ?", d3Member);
+        Map<String, Object> stale = item(work(accountingA, orgA, "").then().extract().jsonPath(), pod);
+        assertThat(stale.get("namedPersonCannotAct")).isEqualTo(true);
+        assertThat(stale.get("responsibleBasis")).isEqualTo("roles");
+        String d4 = "auth0|elg-d4-" + shortId();
+        member(orgA, person(d4), "dispatcher");
+        ownership(d4, orgA, "POST", "/api/v1/work/items/" + pod + "/claim", Map.of("expectedVersion", 1)).then().statusCode(200);
+    }
+
+    @Test
+    void DSP11_giveBackRemovesOnlyAnExplicitAssignmentNotTheProblemsResponsiblePerson() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "GB-1");
+        String id = problem(accountingA, orgA, load, "delay", "none").then().statusCode(201).extract().path("problemId");
+        String item = "PROBLEM:" + id;
+        assertThat(item(work(accountingA, orgA, "").then().extract().jsonPath(), item).get("responsibleBasis")).isEqualTo("problem_responsible");
+        // The responsible person comes from the problem: giving it back here isn't the way to change it.
+        assertThat(ownership(accountingA, orgA, "POST", "/api/v1/work/items/" + item + "/release", Map.of("expectedVersion", 0)).then()
+                .statusCode(409).extract().<String>path("code")).isEqualTo("change-problem-responsible");
+        // Another person claims it explicitly, then gives it back: responsibility returns to the problem's person.
+        ownership(accounting2A, orgA, "POST", "/api/v1/work/items/" + item + "/claim", Map.of("expectedVersion", 0)).then().statusCode(200);
+        assertThat(item(work(accountingA, orgA, "").then().extract().jsonPath(), item).get("responsibleBasis")).isEqualTo("assignment");
+        ownership(accounting2A, orgA, "POST", "/api/v1/work/items/" + item + "/release", Map.of("expectedVersion", 1)).then().statusCode(200);
+        Map<String, Object> back = item(work(accountingA, orgA, "").then().extract().jsonPath(), item);
+        assertThat(back.get("responsibleBasis")).isEqualTo("problem_responsible");
+        assertThat(back.get("responsibleMembershipId")).isEqualTo(membershipA.toString());
     }
 
     @Test

@@ -87,6 +87,7 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("GET /api/v1/loads/{id}/documents", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/loads/{id}/documents/{documentId}/content", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/documents/pods", Scope.ORGANIZATION);
+        CATALOGUE.put("GET /api/v1/work/action-required", Scope.ORGANIZATION);
         CATALOGUE.put("GET /api/v1/billing/readiness", Scope.ORGANIZATION);
         CATALOGUE.put("GET /api/v1/customers", Scope.ORGANIZATION);
         CATALOGUE.put("POST /api/v1/customers", Scope.ORGANIZATION);
@@ -211,6 +212,7 @@ class CrossTenantTest extends PostgresIntegrationTest {
             case "GET /api/v1/loads/{id}/documents/{documentId}/content" ->
                     request.get("/api/v1/loads/" + loadA + "/documents/" + documentA + "/content").statusCode();
             case "GET /api/v1/documents/pods" -> request.get("/api/v1/documents/pods").statusCode();
+            case "GET /api/v1/work/action-required" -> request.get("/api/v1/work/action-required").statusCode();
             case "GET /api/v1/billing/readiness" -> request.get("/api/v1/billing/readiness").statusCode();
             case "GET /api/v1/customers" -> request.get("/api/v1/customers").statusCode();
             case "POST /api/v1/customers" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)

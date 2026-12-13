@@ -98,6 +98,7 @@ download it. A separate document permission can come later if a carrier wants ot
 | `GET /api/v1/resources/availability` | `loads.view` |
 | `POST /api/v1/loads/{id}/dispatch` | `loads.dispatch` (idempotent; another organization's load: 404) |
 | `POST /api/v1/loads/{id}/stops/{stopId}/events` | `loads.dispatch` (idempotent; another organization's load: 404) |
+| `GET /api/v1/work/action-required` | `loads.view` (G-1, #155; amounts and financial blockers only with `billing.read`; paged, filtered and sorted on the server) |
 | `POST /api/v1/loads/{id}/receipts` | `documents.upload_receipts` (A4.2, #147; idempotent; a delivered load only; documentType lumper_receipt, scale_ticket or other_receipt; same scan and storage as other documents; another organization's load: 404) |
 | `POST /api/v1/loads/{id}/documents` | `loads.dispatch` (idempotent; a delivered load only; documentType pod, bol, rate_confirmation, lumper_receipt, scale_ticket or other_receipt (#138); virus-scanned before it is stored; another organization's load: 404) |
 | `GET /api/v1/loads/{id}/documents` | `loads.view` (another organization's load: 404) |

@@ -139,6 +139,21 @@ public class LoadBoard {
     }
 
     /** How many delivered loads the selected organization has. */
+    /** For read models (G-1, #155), inside the caller's transaction: each load's order reference, in one query. */
+    public java.util.Map<UUID, String> orderReferences(java.util.Collection<UUID> loadIds) {
+        java.util.Map<UUID, String> found = new java.util.HashMap<>();
+        if (loadIds.isEmpty()) {
+            return found;
+        }
+        String ids = "{" + String.join(",", loadIds.stream().map(UUID::toString).toList()) + "}";
+        jdbc.query("""
+                SELECT l.id, o.reference FROM fleetops.freight_load l
+                JOIN fleetops.freight_order o ON o.organization_id = l.organization_id AND o.id = l.order_id
+                WHERE l.id = ANY (?::uuid[])
+                """, (org.springframework.jdbc.core.RowCallbackHandler) rs -> found.put(rs.getObject(1, UUID.class), rs.getString(2)), ids);
+        return found;
+    }
+
     public int deliveredCount() {
         Integer count = jdbc.queryForObject("SELECT count(*) FROM fleetops.freight_load WHERE status = 'delivered'", Integer.class);
         return count == null ? 0 : count;

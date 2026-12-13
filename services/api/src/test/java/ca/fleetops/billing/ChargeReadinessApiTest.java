@@ -425,8 +425,9 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
                 .containsOnly("POD_MISSING", "REQUIRED_DOCUMENT_MISSING");
         assertThat(work(accountingA, orgA, "?code=CHARGES_PENDING,LINE_HAUL_MISSING&loadId=" + usd).then().statusCode(200).extract()
                 .jsonPath().getList("items.id", String.class)).containsExactlyInAnyOrder("CHARGES_PENDING:" + usd, "LINE_HAUL_MISSING:" + usd);
+        // Items whose affected charges are in USD: the pending line haul, which the missing-line-haul check also points to.
         assertThat(work(accountingA, orgA, "?currency=USD").then().statusCode(200).extract().jsonPath().getList("items.id", String.class))
-                .containsExactly("CHARGES_PENDING:" + usd);
+                .containsExactlyInAnyOrder("CHARGES_PENDING:" + usd, "LINE_HAUL_MISSING:" + usd);
         // Both problems were opened as critical; the older one comes first.
         assertThat(work(accountingA, orgA, "?priority=critical").then().statusCode(200).extract().jsonPath().getList("items.id", String.class))
                 .containsExactly("BILLING_HOLD:" + hold, "PROBLEM_OPEN:" + breakdown);

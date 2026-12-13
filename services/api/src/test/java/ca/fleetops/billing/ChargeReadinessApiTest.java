@@ -573,14 +573,18 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(before.get("responsibleMembershipId")).isNull();
         assertThat(before.get("assignmentVersion")).isEqualTo(0);
 
-        // The dispatcher names themself as the load's default owner: it covers every item of the load.
+        // The dispatcher names themself as the load's default owner: it covers every item of the load they can act on.
         ownership(dispatcher, orgA, "PUT", "/api/v1/loads/" + load + "/owner", Map.of("expectedVersion", 0, "ownerMembershipId",
                 dispatcherMember.toString())).then().statusCode(200).body("version", org.hamcrest.Matchers.equalTo(1));
         JsonPath owned = work(accountingA, orgA, "").then().extract().jsonPath();
-        for (String id : List.of(pod, profile)) {
-            assertThat(item(owned, id).get("responsibleBasis")).isEqualTo("load_owner");
-            assertThat(item(owned, id).get("responsibleMembershipId")).isEqualTo(dispatcherMember.toString());
-        }
+        assertThat(item(owned, pod).get("responsibleBasis")).isEqualTo("load_owner");
+        assertThat(item(owned, pod).get("responsibleMembershipId")).isEqualTo(dispatcherMember.toString());
+        assertThat(item(owned, pod).get("namedPersonCannotAct")).isEqualTo(false);
+        // A dispatcher can't fix the customer's billing details: that item stays with the roles and says why.
+        assertThat(item(owned, profile).get("responsibleBasis")).isEqualTo("roles");
+        assertThat(item(owned, profile).get("responsibleMembershipId")).isNull();
+        assertThat(item(owned, profile).get("loadOwnerMembershipId")).isNull();
+        assertThat(item(owned, profile).get("namedPersonCannotAct")).isEqualTo(true);
 
         // An explicit assignment wins over the load owner. Accounting can't upload a POD, so it can't be given one.
         assertThat(ownership(manager, orgA, "POST", "/api/v1/work/items/" + pod + "/assign", Map.of("expectedVersion", 0,
@@ -592,15 +596,16 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(item(assigned, pod).get("responsibleBasis")).isEqualTo("assignment");
         assertThat(item(assigned, pod).get("responsibleMembershipId")).isEqualTo(dispatcher2Member.toString());
         assertThat(item(assigned, pod).get("assignmentVersion")).isEqualTo(1);
-        assertThat(item(assigned, profile).get("responsibleBasis")).isEqualTo("load_owner");
+        assertThat(item(assigned, pod).get("namedPersonCannotAct")).isEqualTo(false);
+        assertThat(item(assigned, profile).get("responsibleBasis")).isEqualTo("roles");
 
         // Views: mine, waiting on others, team, unassigned.
         JsonPath second = work(dispatcher2, orgA, "?view=mine").then().statusCode(200).extract().jsonPath();
         assertThat(second.getList("items.id", String.class)).containsExactly(pod);
         assertThat(work(dispatcher, orgA, "?view=waiting").then().extract().jsonPath().getList("items.id", String.class)).contains(pod);
         assertThat(work(dispatcher, orgA, "?view=team").then().extract().jsonPath().getList("items.id", String.class)).contains(pod);
-        assertThat(work(accountingA, orgA, "?view=unassigned").then().extract().jsonPath().getList("items.loadId", String.class))
-                .doesNotContain(load.toString());
+        assertThat(work(accountingA, orgA, "?view=unassigned").then().extract().jsonPath().getList("items.id", String.class))
+                .doesNotContain(pod).contains(profile);
         assertThat(second.getInt("views.mine")).isEqualTo(1);
 
         // A person who is no longer active is skipped safely: the load owner applies again, and it says so.

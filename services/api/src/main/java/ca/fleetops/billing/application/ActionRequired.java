@@ -346,11 +346,13 @@ public class ActionRequired {
             UUID owner = o == null ? null : o.owner();
             if (owner != null) {
                 Set<String> r = roles.get(owner);
+                // The flags describe a fallback that happened: when an assignment covers the item, the load owner
+                // is not used, so a load owner who can't act on it is not reported.
                 if (r == null) {
-                    inactive = true;
+                    inactive |= assigned == null;
                     owner = null;
                 } else if (i.responsibleRoles().stream().noneMatch(r::contains)) {
-                    cannotAct = true;
+                    cannotAct |= assigned == null;
                     owner = null;
                 }
             }

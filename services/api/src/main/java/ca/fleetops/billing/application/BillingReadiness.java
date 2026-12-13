@@ -164,6 +164,13 @@ public class BillingReadiness {
 
     // ---- A3b: charges (#135) -------------------------------------------------------------------------
 
+    /** A4.2: the latest stored version of each document type of one load. */
+    static Readiness.DocumentFacts documentFacts(List<DocumentService.Stored> stored) {
+        Map<String, Integer> latest = new java.util.HashMap<>();
+        stored.forEach(d -> latest.merge(d.documentType(), d.version(), Math::max));
+        return new Readiness.DocumentFacts(latest);
+    }
+
     /** The signed-in member and the sole-approver policy, read once per page. */
     private record Caller(ChargeEligibility.Actor actor, ChargeEligibility.Policy policy) {
     }
@@ -277,13 +284,6 @@ public class BillingReadiness {
             Map.entry(Readiness.Code.CHARGE_EVIDENCE_MISSING, List.of("update_charge", "withdraw_charge", "void_charge", "propose_charge")),
             Map.entry(Readiness.Code.BILLING_HOLD, List.of("resolve_problem", "cancel_problem", "release_hold")),
             Map.entry(Readiness.Code.PROBLEMS_OPEN, List.of("resolve_problem")));
-
-    /** A4.2: the latest stored version of each document type of one load. */
-    static Readiness.DocumentFacts documentFacts(List<DocumentService.Stored> stored) {
-        Map<String, Integer> latest = new java.util.HashMap<>();
-        stored.forEach(d -> latest.merge(d.documentType(), d.version(), Math::max));
-        return new Readiness.DocumentFacts(latest);
-    }
 
     private static final java.util.Set<Readiness.Code> ABOUT_PROBLEMS = java.util.EnumSet.of(Readiness.Code.BILLING_HOLD,
             Readiness.Code.PROBLEMS_OPEN);

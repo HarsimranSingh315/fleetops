@@ -92,6 +92,7 @@ public class WorkOwnershipController {
             case "already-assigned" -> "Someone else already has this item.";
             case "already-yours" -> "This item is already yours.";
             case "not-yours" -> "Only the person who has this item can give it back.";
+            case "change-problem-responsible" -> "You're responsible through the problem itself. Change the problem's responsible person instead.";
             case "not-assigned" -> "Nobody has this item.";
             case "invalid-reason" -> "Write a short reason (up to 300 characters).";
             default -> "The request was refused.";

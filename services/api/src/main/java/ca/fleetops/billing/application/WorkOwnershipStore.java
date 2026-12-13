@@ -93,6 +93,29 @@ public class WorkOwnershipStore {
         return new Me(member, member == null ? Set.of() : rolesOf(member));
     }
 
+    /** The signed-in member as a {@link Viewer}. */
+    public Viewer viewer() {
+        Me me = me();
+        return new Viewer(me.member(), me.roles());
+    }
+
+    /** Another member as a {@link Viewer}: no roles (so no permissions) when not an active member here. */
+    public Viewer viewerOf(UUID member) {
+        Set<String> roles = rolesOf(member);
+        return new Viewer(roles.isEmpty() ? null : member, roles);
+    }
+
+    /** Roles of every active member of the selected organization, in one query. */
+    public Map<UUID, Set<String>> rolesOfActiveMembers() {
+        Map<UUID, Set<String>> found = new HashMap<>();
+        jdbc.query("""
+                SELECT m.id, r.role FROM fleetops.membership m
+                JOIN fleetops.membership_role r ON r.organization_id = m.organization_id AND r.membership_id = m.id
+                WHERE m.status = 'active'""", (RowCallbackHandler) rs -> found.computeIfAbsent(rs.getObject(1, UUID.class),
+                k -> new HashSet<>()).add(rs.getString(2)));
+        return found;
+    }
+
     public List<Change> assignmentHistory(String itemKey) {
         return jdbc.query("""
                 SELECT version, assignee_membership, change, reason, changed_by, changed_at FROM fleetops.work_assignment_event

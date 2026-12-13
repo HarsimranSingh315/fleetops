@@ -35,7 +35,7 @@ class DocumentProblemAdvice {
             case EMPTY -> problem(HttpStatus.BAD_REQUEST, "no-file", "Choose a file to upload.");
             case TOO_LARGE -> problem(HttpStatus.valueOf(413), "file-too-large", "The file is over 20 MB.");
             case TYPE -> problem(HttpStatus.BAD_REQUEST, "file-type", "Upload a PDF, JPEG or PNG file.");
-            case DOCUMENT_TYPE -> problem(HttpStatus.BAD_REQUEST, "invalid-document-type", "documentType must be pod, bol, rate_confirmation, lumper_receipt, scale_ticket or other_receipt.");
+            case DOCUMENT_TYPE -> problem(HttpStatus.BAD_REQUEST, "invalid-document-type", "documentType must be one this upload accepts: pod, bol, rate_confirmation, lumper_receipt, scale_ticket or other_receipt (receipts upload: lumper_receipt, scale_ticket or other_receipt).");
         });
     }
 

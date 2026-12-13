@@ -36,6 +36,27 @@ class ReadinessTest {
     }
 
     @Test
+    void DOC05_requiredDocumentsAreReceivedOrMissingWhenStoredDocumentsAreKnown() {
+        Readiness.CustomerFacts customer = new Readiness.CustomerFacts(List.of(), 30, "CAD",
+                List.of("pod", "bol", "rate_confirmation", "scale_ticket"));
+        Readiness.Result result = Readiness.of(2, customer, null, null,
+                new Readiness.DocumentFacts(java.util.Map.of("pod", 2, "bol", 1, "lumper_receipt", 3)));
+        assertThat(result.checks()).contains(
+                new Readiness.Check(Code.REQUIRED_DOCUMENT_RECEIVED, State.MET, List.of("bol", "1")),
+                new Readiness.Check(Code.REQUIRED_DOCUMENT_MISSING, State.BLOCKER, List.of("rate_confirmation")),
+                new Readiness.Check(Code.REQUIRED_DOCUMENT_MISSING, State.BLOCKER, List.of("scale_ticket")));
+        // The POD is its own check; a document that isn't required (the lumper receipt) adds nothing.
+        assertThat(result.checks()).extracting(Readiness.Check::details).doesNotContain(List.of("pod"), List.of("lumper_receipt", "3"));
+        assertThat(result.checks()).extracting(Readiness.Check::code).doesNotContain(Code.REQUIRED_DOCUMENT_NOT_VERIFIABLE);
+        assertThat(result.ready()).isFalse();
+        // Without trustworthy order terms nothing about documents is assumed.
+        Readiness.CustomerFacts review = new Readiness.CustomerFacts(List.of(), null, null, List.of(), true, List.of());
+        assertThat(Readiness.of(2, review, null, null, new Readiness.DocumentFacts(java.util.Map.of())).checks())
+                .extracting(Readiness.Check::code).contains(Code.ORDER_TERMS_REVIEW_REQUIRED)
+                .doesNotContain(Code.REQUIRED_DOCUMENT_MISSING, Code.REQUIRED_DOCUMENT_RECEIVED);
+    }
+
+    @Test
     void FIN02_aMissingPodIsABlockerAlongsideTheUnknowns() {
         Readiness.Result withoutPod = Readiness.of(null);
         assertThat(withoutPod.ready()).isFalse();

@@ -117,6 +117,8 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         EXPECTED.put("POST /api/v1/loads/{id}/stops/{stopId}/events", new int[] {201, 201, 403, 201, 403, 403, 403, 404, 403, 401});
         // WF-03 slice B (#91): the roles that dispatch add proof of delivery; the office roles see and download it.
         EXPECTED.put("POST /api/v1/loads/{id}/documents",      new int[] {201, 201, 403, 201, 403, 403, 403, 404, 403, 401});
+        // A4.2 (#147): receipts by owner and accounting, without dispatch permissions.
+        EXPECTED.put("POST /api/v1/loads/{id}/receipts",       new int[] {201, 403, 403, 403, 403, 201, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/loads/{id}/documents",       new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/loads/{id}/documents/{documentId}/content", new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/documents/pods",             new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
@@ -260,6 +262,11 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
                     .multiPart("file", "pod.pdf", "%PDF-1.4 synthetic".getBytes(java.nio.charset.StandardCharsets.US_ASCII), "application/pdf")
                     .multiPart("documentType", "pod")
                     .post("/api/v1/loads/" + freshDeliveredLoad() + "/documents").statusCode();
+            case "POST /api/v1/loads/{id}/receipts" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .multiPart("file", "lumper.pdf", "%PDF-1.4 synthetic".getBytes(java.nio.charset.StandardCharsets.US_ASCII), "application/pdf")
+                    .multiPart("documentType", "lumper_receipt")
+                    .post("/api/v1/loads/" + freshDeliveredLoad() + "/receipts").statusCode();
             case "GET /api/v1/loads/{id}/documents" -> request.header(HEADER, inOrganization)
                     .get("/api/v1/loads/" + freshDeliveredLoad() + "/documents").statusCode();
             case "GET /api/v1/loads/{id}/documents/{documentId}/content" -> {

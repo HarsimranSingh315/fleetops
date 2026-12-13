@@ -21,7 +21,7 @@ public final class RolePermissions {
             Permission.CUSTOMERS_MANAGE, Permission.ORDERS_CUSTOMER, Permission.CHARGES_PROPOSE, Permission.PROBLEMS_MANAGE);
     /** Owner: everything owner and admin share, plus amending an order's commercial terms (WF-04 A2.1, founder 12 Dec 2026). */
     private static final Set<Permission> OWNERS = with(PEOPLE_MANAGERS, Permission.ORDERS_TERMS, Permission.CHARGES_APPROVE,
-            Permission.BILLING_POLICY, Permission.BILLING_HOLD_RELEASE);
+            Permission.BILLING_POLICY, Permission.BILLING_HOLD_RELEASE, Permission.DOCUMENTS_UPLOAD_RECEIPTS);
     /** Dispatchers create orders and assign drivers and trucks (WF-01 and WF-02, founder 6 Dec 2026). */
     private static final Set<Permission> DISPATCHERS = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.ORDERS_CREATE, Permission.LOADS_VIEW, Permission.LOADS_ASSIGN, Permission.LOADS_DISPATCH,
@@ -37,7 +37,7 @@ public final class RolePermissions {
     private static final Set<Permission> ACCOUNTING = EnumSet.of(Permission.PROFILE_READ, Permission.MEMBERSHIP_LEAVE,
             Permission.LOADS_VIEW, Permission.BILLING_READ, Permission.CUSTOMERS_VIEW, Permission.CUSTOMERS_MANAGE,
             Permission.ORDERS_CUSTOMER, Permission.ORDERS_TERMS, Permission.CHARGES_PROPOSE, Permission.CHARGES_APPROVE,
-            Permission.PROBLEMS_MANAGE);
+            Permission.PROBLEMS_MANAGE, Permission.DOCUMENTS_UPLOAD_RECEIPTS);
 
     static final Map<String, Set<Permission>> MATRIX = Map.of(
             "owner", OWNERS,

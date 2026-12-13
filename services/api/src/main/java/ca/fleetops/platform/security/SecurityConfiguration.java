@@ -117,6 +117,8 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/api/v1/customers", "/api/v1/customers/*", "/api/v1/orders/*/customer", "/api/v1/orders/*/terms").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/customers", "/api/v1/orders/*/terms").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/v1/customers/*", "/api/v1/orders/*/customer").authenticated()
+                // WF-04 A4.2 (#147): receipts uploaded by accounting.
+                .requestMatchers(HttpMethod.POST, "/api/v1/loads/*/receipts").authenticated()
                 // WF-04 A4 (#142): problems, disputes and billing holds on a load.
                 .requestMatchers(HttpMethod.POST, "/api/v1/loads/*/problems", "/api/v1/loads/*/problems/*/resolve",
                         "/api/v1/loads/*/problems/*/cancel", "/api/v1/loads/*/problems/*/release-hold").authenticated()

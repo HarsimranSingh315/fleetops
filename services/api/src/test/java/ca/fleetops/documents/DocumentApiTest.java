@@ -251,7 +251,43 @@ class DocumentApiTest extends PostgresIntegrationTest {
         assertThat(as(support, orgA).get("/api/v1/loads/" + load + "/documents/" + document + "/content").statusCode()).isEqualTo(200);
     }
 
+    @Test
+    void DOC04_accountingUploadsReceiptsWithoutDispatchPermissions() throws Exception {
+        String accounting = "auth0|doc-acc-" + shortId();
+        member(orgA, person(accounting), "accounting");
+        String accountingB = "auth0|doc-accb-" + shortId();
+        member(orgB, person(accountingB), "accounting");
+        UUID load = deliveredLoad();
+        JsonPath receipt = receipt(accounting, orgA, load, "lumper.pdf", PDF, UUID.randomUUID(), "lumper_receipt").then().statusCode(201)
+                .extract().jsonPath();
+        assertThat(receipt.getString("documentType")).isEqualTo("lumper_receipt");
+        assertThat(receipt.getInt("version")).isEqualTo(1);
+        receipt(accounting, orgA, load, "scale.png", PNG, UUID.randomUUID(), "scale_ticket").then().statusCode(201);
+        // Dispatch documents stay with dispatch: not through the receipts upload, and accounting can't use the dispatch upload.
+        for (String type : List.of("pod", "bol", "rate_confirmation")) {
+            assertThat(receipt(accounting, orgA, load, type + ".pdf", PDF, UUID.randomUUID(), type).then().statusCode(400)
+                    .extract().<String>path("code")).as(type).isEqualTo("invalid-document-type");
+        }
+        assertThat(upload(accounting, orgA, load, "lumper.pdf", PDF, UUID.randomUUID(), "lumper_receipt").statusCode()).isEqualTo(403);
+        // Dispatchers keep their own upload; the receipts upload needs documents.upload_receipts.
+        assertThat(receipt(dispatcherA, orgA, load, "lumper.pdf", PDF, UUID.randomUUID(), "lumper_receipt").statusCode()).isEqualTo(403);
+        // A flagged receipt is blocked and recorded, not stored; another company's accounting can't add one.
+        byte[] flagged = ("%PDF-1.4\n" + FakeClamd.TEST_SIGNATURE + "\n").getBytes(StandardCharsets.US_ASCII);
+        receipt(accounting, orgA, load, "bad.pdf", flagged, UUID.randomUUID(), "other_receipt").then().statusCode(422);
+        receipt(accountingB, orgB, load, "x.pdf", PDF, UUID.randomUUID(), "lumper_receipt").then().statusCode(404);
+        assertThat(count("SELECT count(*) FROM fleetops.document WHERE load_id = ? AND document_type <> 'pod'", load)).isEqualTo(2);
+        assertThat(count("SELECT count(*) FROM fleetops.audit_event WHERE action = 'document.uploaded' AND organization_id = ?", orgA))
+                .isGreaterThanOrEqualTo(2);
+        assertThat(quarantined()).isEmpty();
+    }
+
     // ---- helpers -----------------------------------------------------------------------------
+
+    private Response receipt(String subject, UUID organization, UUID load, String name, byte[] bytes, UUID key, String type) {
+        return as(subject, organization).header("Idempotency-Key", key.toString())
+                .multiPart("file", name, bytes, "application/octet-stream").multiPart("documentType", type)
+                .post("/api/v1/loads/" + load + "/receipts");
+    }
 
     private Response upload(String subject, UUID organization, UUID load, String name, byte[] bytes, UUID key) {
         return upload(subject, organization, load, name, bytes, key, "pod");

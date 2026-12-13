@@ -35,7 +35,9 @@ public enum Permission {
     /** WF-04 A4 (#142, DSP-11): open, update, resolve and cancel problems and disputes on a load. */
     PROBLEMS_MANAGE("problems.manage"),
     /** WF-04 A4 (#142, FIN-02): release a problem's billing hold while it is still open, with a reason. */
-    BILLING_HOLD_RELEASE("billing.hold_release");
+    BILLING_HOLD_RELEASE("billing.hold_release"),
+    /** A4.2 (#147): upload receipts (lumper, scale, other) for billing evidence, without dispatch permissions. */
+    DOCUMENTS_UPLOAD_RECEIPTS("documents.upload_receipts");
 
     private final String key;
 

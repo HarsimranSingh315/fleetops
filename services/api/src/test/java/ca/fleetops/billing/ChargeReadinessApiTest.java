@@ -420,7 +420,15 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(pending.get("amounts")).isEqualTo(List.of(Map.of("currency", "CAD", "approved", "0.00", "pending", "2600.00")));
         assertThat(pending.get("permittedActions")).isEqualTo(List.of("approve_charge", "reject_charge"));
         assertThat(((Map<?, ?>) pending.get("references")).get("chargeIds")).isEqualTo(List.of(haul));
-        assertThat(((Number) pending.get("ageHours")).longValue()).isGreaterThan(0);
+        // Age (#159): the charge was proposed just now, so the blocker is new even though the load was delivered on 1 Dec.
+        assertThat(pending.get("blockerSinceSource")).isEqualTo("charge_proposed");
+        assertThat(pending.get("ageBasis")).isEqualTo("blocker");
+        assertThat(((Number) pending.get("ageHours")).longValue()).isZero();
+        assertThat(pending.get("deliveredAt")).isNotNull();
+        Map<String, Object> pod = item(page, "POD_MISSING:" + cad);
+        assertThat(pod.get("blockerSince")).isNull();
+        assertThat(pod.get("ageBasis")).isEqualTo("delivery");
+        assertThat(((Number) pod.get("ageHours")).longValue()).isGreaterThan(24);
         // Blocked totals: each load once, CAD and USD kept apart.
         assertThat(page.getList("blocked")).containsExactly(Map.of("currency", "CAD", "approved", "0.00", "pending", "2600.00"),
                 Map.of("currency", "USD", "approved", "0.00", "pending", "1000.00"));
@@ -433,9 +441,11 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
                 .containsOnly("POD_MISSING", "REQUIRED_DOCUMENT_MISSING");
         assertThat(work(accountingA, orgA, "?code=CHARGES_PENDING,LINE_HAUL_MISSING&loadId=" + usd).then().statusCode(200).extract()
                 .jsonPath().getList("items.id", String.class)).containsExactlyInAnyOrder("CHARGES_PENDING:" + usd, "LINE_HAUL_MISSING:" + usd);
-        // Items whose affected charges are in USD: the pending line haul, which the missing-line-haul check also points to.
-        assertThat(work(accountingA, orgA, "?currency=USD").then().statusCode(200).extract().jsonPath().getList("items.id", String.class))
-                .containsExactlyInAnyOrder("CHARGES_PENDING:" + usd, "LINE_HAUL_MISSING:" + usd);
+        // The currency filter selects loads (#159): every item of the USD load, documents included; totals in USD only.
+        JsonPath inUsd = work(accountingA, orgA, "?currency=USD").then().statusCode(200).extract().jsonPath();
+        assertThat(inUsd.getList("items.id", String.class)).containsExactlyInAnyOrder("POD_MISSING:" + usd, "CHARGES_PENDING:" + usd,
+                "LINE_HAUL_MISSING:" + usd, "BILLING_PROFILE_INCOMPLETE:" + usd);
+        assertThat(inUsd.getList("blocked")).containsExactly(Map.of("currency", "USD", "approved", "0.00", "pending", "1000.00"));
         // Both problems were opened as critical; the older one comes first.
         assertThat(work(accountingA, orgA, "?priority=critical").then().statusCode(200).extract().jsonPath().getList("items.id", String.class))
                 .containsExactly("BILLING_HOLD:" + hold, "PROBLEM_OPEN:" + breakdown);
@@ -477,6 +487,73 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(b.getList("items.loadId", String.class)).doesNotContain(theirs.toString());
         assertThat(b.getInt("total")).isZero();
         work(accountingB, orgB, "?loadId=" + theirs).then().statusCode(200).body("total", org.hamcrest.Matchers.equalTo(0));
+    }
+
+    @Test
+    void FIN02_blockedRevenueCountsOnlyLoadsWithAFinancialBlocker() throws SQLException {
+        // A delivered CAD load with nothing left to fix: full profile, POD stored, line haul approved.
+        UUID clean = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "REV-CLEAN");
+        completeProfile(clean);
+        storedDocument(orgA, clean, "pod", membershipA);
+        String haul = propose(dispatcherA, orgA, clean, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201).extract().path("id");
+        decide(accountingA, orgA, clean, haul, "approve", Map.of("expectedVersion", 1)).then().statusCode(200);
+        assertThat(work(accountingA, orgA, "").then().extract().jsonPath().getInt("total")).isZero();
+
+        // An open problem with no billing impact is work to do, but it doesn't block revenue.
+        String delay = problem(accountingA, orgA, clean, "delay", "none").then().statusCode(201).extract().path("problemId");
+        JsonPath onlyProblem = work(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
+        assertThat(onlyProblem.getList("items.id", String.class)).containsExactly("PROBLEM_OPEN:" + delay);
+        assertThat(onlyProblem.getList("blocked")).isEmpty();
+
+        // A USD load with a pending charge and a missing POD: blocked, once, in USD.
+        UUID usd = deliveredLoadWithTermsIn(orgA, accountingA, "USD", "REV-USD");
+        propose(dispatcherA, orgA, usd, line("line_haul", "900.00", "USD", null)).then().statusCode(201);
+        JsonPath mixed = work(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
+        assertThat(mixed.getList("blocked")).containsExactly(Map.of("currency", "USD", "approved", "0.00", "pending", "900.00"));
+        // Filtered to the problem only: nothing financial is left in the list, so nothing is blocked.
+        assertThat(work(accountingA, orgA, "?code=PROBLEM_OPEN").then().extract().jsonPath().getList("blocked")).isEmpty();
+        // Filtered to CAD: only the CAD load's items; its open problem has no hold, so still nothing blocked.
+        JsonPath cad = work(accountingA, orgA, "?currency=CAD").then().statusCode(200).extract().jsonPath();
+        assertThat(cad.getList("items.id", String.class)).containsExactly("PROBLEM_OPEN:" + delay);
+        assertThat(cad.getList("blocked")).isEmpty();
+
+        // A billing hold is a financial blocker: the CAD load counts once, although it now has two items.
+        problem(accountingA, orgA, clean, "rate_dispute", "hold").then().statusCode(201);
+        JsonPath held = work(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
+        assertThat(held.getList("blocked")).containsExactly(Map.of("currency", "CAD", "approved", "2600.00", "pending", "0.00"),
+                Map.of("currency", "USD", "approved", "0.00", "pending", "900.00"));
+        assertThat(work(accountingA, orgA, "?currency=USD").then().extract().jsonPath().getList("blocked"))
+                .containsExactly(Map.of("currency", "USD", "approved", "0.00", "pending", "900.00"));
+    }
+
+    @Test
+    void FIN02_blockerAgeComesFromSourceRecordsAndIsNeverInvented() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "AGE-1");
+        String id = problem(accountingA, orgA, load, "customer_dispute", "none").then().statusCode(201).extract().path("problemId");
+        JsonPath before = work(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
+        Map<String, Object> opened = item(before, "PROBLEM_OPEN:" + id);
+        assertThat(opened.get("blockerSinceSource")).isEqualTo("problem_opened");
+        assertThat(opened.get("deliveredAt")).isNotNull();
+        // The hold is added later: its age starts when the hold was set, not when the problem was opened.
+        given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("expectedVersion", 1, "priority", "critical", "billingImpact", "hold",
+                        "responsibleMembershipId", membershipA.toString(), "summary", "Customer disputes the rate"))
+                .put("/api/v1/loads/" + load + "/problems/" + id).then().statusCode(200);
+        Map<String, Object> held = item(work(accountingA, orgA, "").then().statusCode(200).extract().jsonPath(), "BILLING_HOLD:" + id);
+        assertThat(held.get("blockerSinceSource")).isEqualTo("hold_set");
+        assertThat(java.time.Instant.parse((String) held.get("blockerSince")))
+                .isAfter(java.time.Instant.parse((String) opened.get("blockerSince")));
+        // Missing evidence starts when the charge was saved.
+        propose(dispatcherA, orgA, load, line("lumper", "120.00", "CAD", "L-AGE")).then().statusCode(201);
+        Map<String, Object> evidence = item(work(accountingA, orgA, "").then().extract().jsonPath(), "CHARGE_EVIDENCE_MISSING:" + load);
+        assertThat(evidence.get("blockerSinceSource")).isEqualTo("charge_saved");
+        assertThat(evidence.get("ageBasis")).isEqualTo("blocker");
+        // No record says when the customer data went missing: no blocker time, age from delivery, said so.
+        Map<String, Object> profile = item(work(accountingA, orgA, "").then().extract().jsonPath(), "BILLING_PROFILE_INCOMPLETE:" + load);
+        assertThat(profile.get("blockerSince")).isNull();
+        assertThat(profile.get("blockerSinceSource")).isNull();
+        assertThat(profile.get("ageBasis")).isEqualTo("delivery");
     }
 
     @Test
@@ -588,6 +665,15 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
                 .body(Map.of("type", type, "priority", "critical", "billingImpact", impact,
                         "responsibleMembershipId", membershipA.toString(), "summary", "Synthetic " + type))
                 .post("/api/v1/loads/" + load + "/problems");
+    }
+
+    /** Fills the billing contact fields of the load's customer (so BILLING_PROFILE_INCOMPLETE goes away). */
+    private static void completeProfile(UUID load) throws SQLException {
+        admin("""
+                UPDATE fleetops.customer c SET billing_email = 'ap@synthetic.example', address_line1 = '1 Synthetic Way', city = 'Calgary',
+                       region = 'AB', postal_code = 'T2P 0A1', country = 'CA', version = c.version + 1
+                FROM fleetops.order_customer oc JOIN fleetops.freight_load l ON l.organization_id = oc.organization_id AND l.order_id = oc.order_id
+                WHERE c.organization_id = oc.organization_id AND c.id = oc.customer_id AND l.id = ?""", load);
     }
 
     private static Response work(String subject, UUID org, String query) {

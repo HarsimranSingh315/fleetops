@@ -39,9 +39,11 @@ public class WorkController {
             @RequestParam(value = "loadId", required = false) String loadId,
             @RequestParam(value = "actionable", required = false) String actionable,
             @RequestParam(value = "currency", required = false) String currency,
+            @RequestParam(value = "view", required = false) String view,
             @RequestParam(value = "sort", defaultValue = "priority") String sort) {
         return actions.page(number(page), number(size), new ActionRequired.Filter(codes(code), enumOf(ActionRequired.Kind.class, kind),
-                priority(priority), uuid(loadId), bool(actionable), currency(currency)), enumOf(ActionRequired.Sort.class, sort));
+                priority(priority), uuid(loadId), bool(actionable), currency(currency), enumOf(ActionRequired.View.class, view)),
+                enumOf(ActionRequired.Sort.class, sort));
     }
 
     private static int number(String value) {

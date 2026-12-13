@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -63,19 +64,52 @@ public class ActionRequired {
         PRIORITY, AGE, LOAD
     }
 
+    /**
+     * Work views (#153). {@code MINE}: the responsible person is me. {@code TEAM}: my roles can resolve it.
+     * {@code UNASSIGNED}: no responsible person (roles only). {@code WAITING}: someone else is responsible.
+     */
+    public enum View {
+        ALL, MINE, TEAM, UNASSIGNED, WAITING
+    }
+
     /** Filters; null means "any". {@code actionable}: only items the caller can act on now. */
-    public record Filter(Set<String> codes, Kind kind, String priority, UUID loadId, Boolean actionable, String currency) {
+    public record Filter(Set<String> codes, Kind kind, String priority, UUID loadId, Boolean actionable, String currency, View view) {
+
+        public Filter(Set<String> codes, Kind kind, String priority, UUID loadId, Boolean actionable, String currency) {
+            this(codes, kind, priority, loadId, actionable, currency, null);
+        }
     }
 
     /**
-     * One thing to do. {@code id} is stable for as long as the blocker exists (code, load and, where it applies, the
-     * problem or document type). {@code assignedMembershipId} is the named person when there is one (today: a problem's
-     * responsible person). {@code amounts} are the affected charges only, per currency, and only for callers with
-     * billing access (otherwise null); never add them up across items, use the page's {@code blocked} totals.
+     * One thing to do. {@code id} is stable while the blocker exists and when it comes back: {@code CODE:load} or
+     * {@code REQUIRED_DOCUMENT_MISSING:load:type} for readiness blockers, {@code PROBLEM:problem} for problems (the
+     * same whether or not the problem holds billing). {@code amounts} are the affected charges only, per currency, and
+     * only for callers with billing access (otherwise null); never add them up across items, use the page's
+     * {@code blocked} totals.
+     * <p>Responsibility (#153), in this order: the item's assignment ({@code assignedMembershipId}; for a problem
+     * without one, the problem's responsible person), else the load's default owner ({@code loadOwnerMembershipId}),
+     * else the roles. {@code responsibleMembershipId} and {@code responsibleBasis} (assignment, problem_responsible,
+     * load_owner, roles) say which applied. Only active members count: a named person who is no longer active is
+     * skipped and {@code namedPersonInactive} is true. {@code assignmentVersion} (0 when never assigned) is the
+     * expected version for assign, claim and give-back.
      */
     public record Item(String id, Kind kind, String code, String explanation, String priority, Instant deliveredAt, Instant blockerSince,
             String blockerSinceSource, String ageBasis, long ageHours, UUID loadId, String loadReference, List<String> responsibleRoles,
-            UUID assignedMembershipId, List<String> permittedActions, List<BillingReadiness.Amount> amounts, References references) {
+            UUID assignedMembershipId, List<String> permittedActions, List<BillingReadiness.Amount> amounts, References references,
+            UUID loadOwnerMembershipId, UUID responsibleMembershipId, String responsibleBasis, boolean namedPersonInactive,
+            int assignmentVersion) {
+
+        Item withOwnership(UUID assigned, UUID loadOwner, UUID responsible, String basis, boolean inactive, int version) {
+            return new Item(id, kind, code, explanation, priority, deliveredAt, blockerSince, blockerSinceSource, ageBasis, ageHours, loadId,
+                    loadReference, responsibleRoles, assigned, permittedActions, amounts, references, loadOwner, responsible, basis, inactive,
+                    version);
+        }
+
+        Item withAmounts(List<BillingReadiness.Amount> only) {
+            return new Item(id, kind, code, explanation, priority, deliveredAt, blockerSince, blockerSinceSource, ageBasis, ageHours, loadId,
+                    loadReference, responsibleRoles, assignedMembershipId, permittedActions, only, references, loadOwnerMembershipId,
+                    responsibleMembershipId, responsibleBasis, namedPersonInactive, assignmentVersion);
+        }
 
         /** The instant the age is measured from: when the blocker began if known, else delivery. */
         Instant ageFrom() {
@@ -97,7 +131,7 @@ public class ActionRequired {
      * {@code counts} is the number of filtered items per code.
      */
     public record Page(int page, int size, int total, List<Item> items, List<BillingReadiness.Amount> blocked, Map<String, Integer> counts,
-            boolean financialDetails) {
+            boolean financialDetails, Map<String, Integer> views) {
     }
 
     /** Default priority of each readiness blocker (pending carrier validation). Problems use their own priority. */
@@ -146,9 +180,11 @@ public class ActionRequired {
     private final BillingReadiness readiness;
     private final ProblemService problems;
     private final LoadBoard loads;
+    private final WorkOwnershipStore ownership;
 
     public ActionRequired(TransactionTemplate transactions, CurrentPermissions permissions, BillingReadiness readiness,
-            ProblemService problems, LoadBoard loads) {
+            ProblemService problems, LoadBoard loads, WorkOwnershipStore ownership) {
+        this.ownership = ownership;
         this.transactions = transactions;
         this.permissions = permissions;
         this.readiness = readiness;
@@ -168,67 +204,137 @@ public class ActionRequired {
                 throw new BillingProblem(BillingProblem.Kind.NOT_ALLOWED);
             }
             boolean financial = permissions.allow(Permission.BILLING_READ);
-            Instant now = Instant.now();
-            List<Item> all = new ArrayList<>();
-            Map<UUID, List<BillingReadiness.Amount>> loadAmounts = new HashMap<>();
-            Map<UUID, Set<String>> loadCurrencies = new HashMap<>();
-            Map<UUID, Instant> deliveredAt = new HashMap<>();
-
-            // Readiness blockers of delivered loads (problem checks excluded: listed as problems below).
-            for (BillingReadiness.Item load : readiness.allDelivered()) {
-                loadAmounts.put(load.loadId(), load.amounts());
-                deliveredAt.put(load.loadId(), load.deliveredAt());
-                Set<String> currencies = new HashSet<>();
-                if (load.billingCurrency() != null) {
-                    currencies.add(load.billingCurrency());
-                }
-                load.amounts().forEach(a -> currencies.add(a.currency()));
-                loadCurrencies.put(load.loadId(), currencies);
-                for (BillingReadiness.CheckView check : load.checks()) {
-                    if (check.state() != Readiness.State.BLOCKER || SHOWN_AS_PROBLEMS.contains(check.code())) {
-                        continue;
-                    }
-                    if (!financial && !OPERATIONAL.contains(check.code())) {
-                        continue;
-                    }
-                    String document = check.code() == Readiness.Code.REQUIRED_DOCUMENT_MISSING ? check.details().getFirst() : null;
-                    String id = check.code() + ":" + load.loadId() + (document == null ? "" : ":" + document);
-                    Since since = since(check, load);
-                    all.add(item(id, kind(check.code()), check.code().name(), explanation(check.code(), document),
-                            PRIORITY.getOrDefault(check.code(), "normal"), load.deliveredAt(), since, now, load.loadId(), load.orderReference(),
-                            check.responsibleRoles(), null, check.permittedActions(), financial ? chargeAmounts(check) : null,
-                            new References(null, null, document, check.chargeIds(), load.customerId())));
-                }
-            }
-
-            // Problems, on any load (one item each).
-            List<ProblemService.OpenProblem> open = problems.allOpenProblems();
-            Map<UUID, String> references = loads.orderReferences(open.stream().map(ProblemService.OpenProblem::loadId).distinct().toList());
-            UUID member = open.isEmpty() ? null : problems.currentMemberOrNull();
-            boolean mayManage = permissions.allow(Permission.PROBLEMS_MANAGE);
-            boolean mayRelease = permissions.allow(Permission.BILLING_HOLD_RELEASE);
-            for (ProblemService.OpenProblem p : open) {
-                boolean hold = p.billingImpact().equals("hold");
-                String code = hold ? "BILLING_HOLD" : "PROBLEM_OPEN";
-                List<String> roles = hold && !p.status().equals("open") ? RELEASE_ROLES : hold ? union(PROBLEM_ROLES, RELEASE_ROLES) : PROBLEM_ROLES;
-                Since since = hold ? new Since(p.holdSetAt(), p.holdSetAt() == null ? null : "hold_set") : new Since(p.openedAt(), "problem_opened");
-                all.add(item(code + ":" + p.problemId(), Kind.PROBLEM, code, EXPLANATION.get(code) + " " + p.summary(),
-                        hold ? "critical" : p.priority(), deliveredAt.get(p.loadId()), since, now, p.loadId(), references.get(p.loadId()),
-                        roles, p.responsibleMembershipId(),
-                        member == null ? List.of() : ProblemService.permittedActions(p, member, mayManage, mayRelease), null,
-                        new References(p.problemId(), p.status(), null, List.of(), null)));
-            }
-
+            Built built = build(readiness.allDelivered(), problems.allOpenProblems(), financial);
+            WorkOwnershipStore.Me me = ownership.me();
             String currency = filter == null ? null : filter.currency();
-            List<Item> filtered = all.stream().filter(i -> matches(i, filter, loadCurrencies)).map(i -> onlyCurrency(i, currency))
-                    .sorted(order(sort)).toList();
+            List<Item> others = built.items().stream().filter(i -> matches(i, filter, built.loadCurrencies()))
+                    .map(i -> currency == null || i.amounts() == null ? i
+                            : i.withAmounts(i.amounts().stream().filter(a -> a.currency().equals(currency)).toList()))
+                    .toList();
+            Map<String, Integer> views = new LinkedHashMap<>();
+            for (View v : View.values()) {
+                views.put(v.name().toLowerCase(java.util.Locale.ROOT), (int) others.stream().filter(i -> inView(i, v, me)).count());
+            }
+            View view = filter == null || filter.view() == null ? View.ALL : filter.view();
+            List<Item> filtered = others.stream().filter(i -> inView(i, view, me)).sorted(order(sort)).toList();
             int from = (int) Math.min((long) page * size, filtered.size());
             int to = Math.min(from + size, filtered.size());
             Map<String, Integer> counts = new TreeMap<>();
             filtered.forEach(i -> counts.merge(i.code(), 1, Integer::sum));
             return new Page(page, size, filtered.size(), filtered.subList(from, to),
-                    financial ? blocked(filtered, loadAmounts, currency) : null, counts, financial);
+                    financial ? blocked(filtered, built.loadAmounts(), currency) : null, counts, financial, views);
         });
+    }
+
+    /** Everything the list is built from, before filters and views. */
+    private record Built(List<Item> items, Map<UUID, List<BillingReadiness.Amount>> loadAmounts, Map<UUID, Set<String>> loadCurrencies) {
+    }
+
+    /**
+     * #153: the items of one load, with ownership, for the ownership commands (inside the caller's transaction; the
+     * caller checks its own permission). Uses the same rules as the list, so an item can be claimed or assigned only if
+     * the list would show it.
+     */
+    public List<Item> itemsOfLoad(UUID load) {
+        boolean financial = permissions.allow(Permission.BILLING_READ);
+        List<BillingReadiness.Item> delivered = readiness.forLoad(load).map(List::of).orElse(List.of());
+        return build(delivered, problems.openProblems(List.of(load)).getOrDefault(load, List.of()), financial).items();
+    }
+
+    private Built build(List<BillingReadiness.Item> delivered, List<ProblemService.OpenProblem> open, boolean financial) {
+        Instant now = Instant.now();
+        List<Item> all = new ArrayList<>();
+        Map<UUID, List<BillingReadiness.Amount>> loadAmounts = new HashMap<>();
+        Map<UUID, Set<String>> loadCurrencies = new HashMap<>();
+        Map<UUID, Instant> deliveredAt = new HashMap<>();
+
+        // Readiness blockers of delivered loads (problem checks excluded: listed as problems below).
+        for (BillingReadiness.Item load : delivered) {
+            loadAmounts.put(load.loadId(), load.amounts());
+            deliveredAt.put(load.loadId(), load.deliveredAt());
+            Set<String> currencies = new HashSet<>();
+            if (load.billingCurrency() != null) {
+                currencies.add(load.billingCurrency());
+            }
+            load.amounts().forEach(a -> currencies.add(a.currency()));
+            loadCurrencies.put(load.loadId(), currencies);
+            for (BillingReadiness.CheckView check : load.checks()) {
+                if (check.state() != Readiness.State.BLOCKER || SHOWN_AS_PROBLEMS.contains(check.code())) {
+                    continue;
+                }
+                if (!financial && !OPERATIONAL.contains(check.code())) {
+                    continue;
+                }
+                String document = check.code() == Readiness.Code.REQUIRED_DOCUMENT_MISSING ? check.details().getFirst() : null;
+                String id = check.code() + ":" + load.loadId() + (document == null ? "" : ":" + document);
+                Since since = since(check, load);
+                all.add(item(id, kind(check.code()), check.code().name(), explanation(check.code(), document),
+                        PRIORITY.getOrDefault(check.code(), "normal"), load.deliveredAt(), since, now, load.loadId(), load.orderReference(),
+                        check.responsibleRoles(), null, check.permittedActions(), financial ? chargeAmounts(check) : null,
+                        new References(null, null, document, check.chargeIds(), load.customerId())));
+            }
+        }
+
+        // Problems, on any load (one item each).
+        Map<UUID, String> references = loads.orderReferences(open.stream().map(ProblemService.OpenProblem::loadId).distinct().toList());
+        UUID member = open.isEmpty() ? null : problems.currentMemberOrNull();
+        boolean mayManage = permissions.allow(Permission.PROBLEMS_MANAGE);
+        boolean mayRelease = permissions.allow(Permission.BILLING_HOLD_RELEASE);
+        for (ProblemService.OpenProblem p : open) {
+            boolean hold = p.billingImpact().equals("hold");
+            String code = hold ? "BILLING_HOLD" : "PROBLEM_OPEN";
+            List<String> roles = hold && !p.status().equals("open") ? RELEASE_ROLES : hold ? union(PROBLEM_ROLES, RELEASE_ROLES) : PROBLEM_ROLES;
+            Since since = hold ? new Since(p.holdSetAt(), p.holdSetAt() == null ? null : "hold_set") : new Since(p.openedAt(), "problem_opened");
+            all.add(item("PROBLEM:" + p.problemId(), Kind.PROBLEM, code, EXPLANATION.get(code) + " " + p.summary(),
+                    hold ? "critical" : p.priority(), deliveredAt.get(p.loadId()), since, now, p.loadId(), references.get(p.loadId()),
+                    roles, p.responsibleMembershipId(),
+                    member == null ? List.of() : ProblemService.permittedActions(p, member, mayManage, mayRelease), null,
+                    new References(p.problemId(), p.status(), null, List.of(), null)));
+        }
+        return new Built(withOwnership(all), loadAmounts, loadCurrencies);
+    }
+
+    /** Applies the responsibility order: assignment (or the problem's responsible person), load owner, roles. */
+    private List<Item> withOwnership(List<Item> items) {
+        List<UUID> loadIds = items.stream().map(Item::loadId).distinct().toList();
+        Map<String, WorkOwnershipStore.Assignment> assignments = ownership.assignmentsOfLoads(loadIds);
+        Map<UUID, WorkOwnershipStore.LoadOwner> owners = ownership.ownersOfLoads(loadIds);
+        Set<UUID> active = items.isEmpty() ? Set.of() : ownership.activeMembers();
+        List<Item> out = new ArrayList<>();
+        for (Item i : items) {
+            WorkOwnershipStore.Assignment a = assignments.get(i.id());
+            WorkOwnershipStore.LoadOwner o = owners.get(i.loadId());
+            UUID assigned = a == null ? null : a.assignee();
+            String basis = "assignment";
+            if (assigned == null && i.kind() == Kind.PROBLEM) {
+                assigned = i.assignedMembershipId(); // the problem's responsible person
+                basis = "problem_responsible";
+            }
+            boolean inactive = false;
+            if (assigned != null && !active.contains(assigned)) {
+                inactive = true;
+                assigned = null;
+            }
+            UUID owner = o == null ? null : o.owner();
+            if (owner != null && !active.contains(owner)) {
+                inactive = true;
+                owner = null;
+            }
+            UUID responsible = assigned != null ? assigned : owner;
+            String used = assigned != null ? basis : owner != null ? "load_owner" : "roles";
+            out.add(i.withOwnership(assigned, owner, responsible, used, inactive, a == null ? 0 : a.version()));
+        }
+        return out;
+    }
+
+    private static boolean inView(Item i, View view, WorkOwnershipStore.Me me) {
+        return switch (view) {
+            case ALL -> true;
+            case MINE -> me.member() != null && me.member().equals(i.responsibleMembershipId());
+            case TEAM -> i.responsibleRoles().stream().anyMatch(me.roles()::contains);
+            case UNASSIGNED -> i.responsibleMembershipId() == null;
+            case WAITING -> i.responsibleMembershipId() != null && !i.responsibleMembershipId().equals(me.member());
+        };
     }
 
     // ---- helpers ----------------------------------------------------------------------------------------
@@ -302,16 +408,6 @@ public class ActionRequired {
                 && (f.currency() == null || loadCurrencies.getOrDefault(i.loadId(), Set.of()).contains(f.currency()));
     }
 
-    /** Under a currency filter, an item's amounts show only that currency. */
-    private static Item onlyCurrency(Item i, String currency) {
-        if (currency == null || i.amounts() == null) {
-            return i;
-        }
-        return new Item(i.id(), i.kind(), i.code(), i.explanation(), i.priority(), i.deliveredAt(), i.blockerSince(), i.blockerSinceSource(),
-                i.ageBasis(), i.ageHours(), i.loadId(), i.loadReference(), i.responsibleRoles(), i.assignedMembershipId(),
-                i.permittedActions(), i.amounts().stream().filter(a -> a.currency().equals(currency)).toList(), i.references());
-    }
-
     /** When a blocker began, and which record says so; both null when no record does. */
     private record Since(Instant at, String source) {
     }
@@ -357,7 +453,7 @@ public class ActionRequired {
         Instant from = known ? since.at() : deliveredAt;
         return new Item(id, kind, code, explanation, priority, deliveredAt, since.at(), since.source(),
                 known ? "blocker" : deliveredAt != null ? "delivery" : null, hours(from, now), loadId, loadReference, roles, assigned,
-                actions, amounts, references);
+                actions, amounts, references, null, null, "roles", false, 0);
     }
 
     /** Deterministic: every order ends with the item ID, which is unique. */

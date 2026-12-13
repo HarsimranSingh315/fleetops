@@ -296,6 +296,11 @@ public class ProblemService {
                         rs.getTimestamp(10).toInstant(), rs.getTimestamp(11) == null ? null : rs.getTimestamp(11).toInstant()));
     }
 
+    /** For #153: the load a problem belongs to (inside the caller's transaction; another organization's: empty). */
+    public java.util.Optional<UUID> loadOfProblem(UUID problemId) {
+        return jdbc.queryForList("SELECT load_id FROM fleetops.load_problem WHERE id = ?", UUID.class, problemId).stream().findFirst();
+    }
+
     /** The signed-in member of the selected organization, or null (for read models that show per-person actions). */
     public UUID currentMemberOrNull() {
         try {

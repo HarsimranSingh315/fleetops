@@ -154,6 +154,17 @@ public class LoadBoard {
         return found;
     }
 
+    /** One load, if it is delivered (inside the caller's transaction; #153). */
+    public Optional<DeliveredLoad> deliveredLoad(UUID loadId) {
+        return jdbc.query("SELECT l.id, o.id, o.reference, " + DELIVERED_AT + """
+                 AS delivered_at
+                FROM fleetops.freight_load l
+                JOIN fleetops.freight_order o ON o.organization_id = l.organization_id AND o.id = l.order_id
+                WHERE l.status = 'delivered' AND l.id = ?""",
+                (rs, n) -> new DeliveredLoad(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+                        rs.getTimestamp(4).toInstant()), loadId).stream().findFirst();
+    }
+
     public int deliveredCount() {
         Integer count = jdbc.queryForObject("SELECT count(*) FROM fleetops.freight_load WHERE status = 'delivered'", Integer.class);
         return count == null ? 0 : count;

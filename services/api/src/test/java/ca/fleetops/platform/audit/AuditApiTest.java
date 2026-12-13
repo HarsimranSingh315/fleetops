@@ -71,6 +71,10 @@ class AuditApiTest extends PostgresIntegrationTest {
         CATALOGUE.put("POST /api/v1/loads/{id}/stops/{stopId}/events", "stop_event.recorded");
         CATALOGUE.put("POST /api/v1/loads/{id}/documents", "document.uploaded, or document.blocked when the virus scan finds something");
         CATALOGUE.put("POST /api/v1/loads/{id}/receipts", "document.uploaded, or document.blocked when the virus scan finds something");
+        CATALOGUE.put("PUT /api/v1/loads/{id}/owner", "work.load_owner_changed");
+        CATALOGUE.put("POST /api/v1/work/items/{itemId}/assign", "work.assignment_changed");
+        CATALOGUE.put("POST /api/v1/work/items/{itemId}/claim", "work.assignment_changed");
+        CATALOGUE.put("POST /api/v1/work/items/{itemId}/release", "work.assignment_changed");
         CATALOGUE.put("POST /api/v1/customers", "customer.created");
         CATALOGUE.put("PUT /api/v1/customers/{id}", "customer.updated");
         CATALOGUE.put("PUT /api/v1/orders/{id}/customer", "order.customer_set, and order.terms_set when terms are captured or amended");

@@ -117,6 +117,11 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/api/v1/customers", "/api/v1/customers/*", "/api/v1/orders/*/customer", "/api/v1/orders/*/terms").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/customers", "/api/v1/orders/*/terms").authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/v1/customers/*", "/api/v1/orders/*/customer").authenticated()
+                // #153: load owners and work assignments.
+                .requestMatchers(HttpMethod.PUT, "/api/v1/loads/*/owner").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/v1/loads/*/owner", "/api/v1/work/items/*/assignment").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/v1/work/items/*/assign", "/api/v1/work/items/*/claim",
+                        "/api/v1/work/items/*/release").authenticated()
                 // G-1 (#155): the action-required list.
                 .requestMatchers(HttpMethod.GET, "/api/v1/work/action-required").authenticated()
                 // WF-04 A4.2 (#147): receipts uploaded by accounting.

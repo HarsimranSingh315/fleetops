@@ -122,6 +122,13 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         EXPECTED.put("GET /api/v1/loads/{id}/documents",       new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/loads/{id}/documents/{documentId}/content", new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/documents/pods",             new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
+        // #153: load owners and work assignments (404 = got past access control, unknown load).
+        EXPECTED.put("PUT /api/v1/loads/{id}/owner", new int[] {404, 404, 404, 404, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/loads/{id}/owner", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/work/items/{itemId}/assign", new int[] {404, 404, 404, 403, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/work/items/{itemId}/claim", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
+        EXPECTED.put("POST /api/v1/work/items/{itemId}/release", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/work/items/{itemId}/assignment", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
         // G-1 (#155): the action-required list for every office role (financial details only with billing.read).
         EXPECTED.put("GET /api/v1/work/action-required",       new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
         // WF-04 A1 (#103): billing readiness, read-only, for owner, admin and accounting (founder, 12 Dec 2026).
@@ -276,6 +283,20 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
                 yield request.header(HEADER, inOrganization)
                         .get("/api/v1/loads/" + loadAndDocument[0] + "/documents/" + loadAndDocument[1] + "/content").statusCode();
             }
+            case "PUT /api/v1/loads/{id}/owner" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 0)).put("/api/v1/loads/" + UUID.randomUUID() + "/owner").statusCode();
+            case "GET /api/v1/loads/{id}/owner" -> request.header(HEADER, inOrganization).get("/api/v1/loads/" + UUID.randomUUID() + "/owner").statusCode();
+            case "POST /api/v1/work/items/{itemId}/assign" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 0)).post("/api/v1/work/items/POD_MISSING:" + UUID.randomUUID() + "/assign").statusCode();
+            case "POST /api/v1/work/items/{itemId}/claim" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 0)).post("/api/v1/work/items/POD_MISSING:" + UUID.randomUUID() + "/claim").statusCode();
+            case "POST /api/v1/work/items/{itemId}/release" -> request.header(HEADER, inOrganization)
+                    .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                    .body(Map.of("expectedVersion", 0)).post("/api/v1/work/items/POD_MISSING:" + UUID.randomUUID() + "/release").statusCode();
+            case "GET /api/v1/work/items/{itemId}/assignment" -> request.header(HEADER, inOrganization).get("/api/v1/work/items/POD_MISSING:" + UUID.randomUUID() + "/assignment").statusCode();
             case "GET /api/v1/work/action-required" -> request.header(HEADER, inOrganization)
                     .get("/api/v1/work/action-required").statusCode();
             case "GET /api/v1/documents/pods" -> request.header(HEADER, inOrganization).get("/api/v1/documents/pods").statusCode();

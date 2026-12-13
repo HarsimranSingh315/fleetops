@@ -7,7 +7,7 @@ work, pending founder decisions, child issues, PRs, CI evidence and the next tas
 
 **Last updated:** 2026-12-12 by Claude (cloud workspace)
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
-WF-04 (prepare an invoice) in progress, in slices (#94): A1, A2, A2.1, A3a and A3b on main; supporting documents, A3b.1 and A4 waiting in #144; A4.1 and A4.2 in review. Platform foundation (B1–B5) items still open are listed below.
+WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4 on main; A4.1, A4.2 and the migration fix waiting in #151; rate confirmations (#154) and the action-required list (#156) in review. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -121,36 +121,32 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
-4. **Operations → billing (tracker #94).** On main (checked 12 Dec 2026): A1 readiness (#106), A2 customers (#114),
-   A2.1 order terms (#127), A3a charge lines (#133), #134 serialization fix and #136 A3b readiness (via #137),
-   ADRs 0021–0024.
-   **Lesson:** #139, #141 and #143 were merged into intermediate branches, not main. A merged PR does not mean its
-   code reached main. From now on every independent PR targets `main`; a PR is based on another branch only when it
-   truly needs code that isn't on main yet, and says so at the top.
+4. **Operations → billing (tracker #94).** On main (checked 12 Dec 2026, evening): A1, A2, A2.1, A3a, A3b, supporting
+   documents (#138), A3b.1 (#140), A4 problems and billing holds (#142), the production workspace plan (#149).
+   **Lesson, twice:** #139/#141/#143 and then #146/#148 were merged into intermediate branches, not main. A merged PR
+   does not mean its code reached main. Every independent PR targets `main`; a PR is based on another branch only
+   when it needs code that isn't on main yet, and says so at the top. After each merge, check the files on main.
    Open, in merge order:
-   - #144 (targets main): brings #139 (supporting documents), #141 (A3b.1 verified evidence and per-charge
-     eligibility) and #143 (A4 problems and billing holds) into main. CI passed, 856 tests. When it merges, this
-     file is on main too.
-   - #146 (A4.1, #145): resolving or cancelling a held problem doesn't end the hold; only an owner or manager
-     releases it, with a reason, never the person who set it; enforced in the database too. CI passed, 860 tests.
-     Based on #144's branch; retarget to main after #144.
-   - #148 (A4.2, #147): readiness checks customer-required documents (from the order's terms) against stored
-     documents; `documents.upload_receipts` for accounting (lumper, scale, other receipts). Based on #144's branch;
-     retarget to main after #144. Merges with #146 without conflict.
-   - #149 (targets main, docs only): production workspace implementation plan, gated by UX-01.
+   - #151 (targets main): A4.1 hold controls (#146) and A4.2 document readiness (#148), plus the #150 fix to the A4.1
+     migration (hold setter from history; the back-fill now works under forced row-level security and stops for
+     manual review rather than guessing). The migration file was corrected in place because it never reached main;
+     founder to confirm that exception. CI passed, 876 tests. When it merges, this file is on main too.
+   - #154 (#152): accounting uploads rate confirmations through the receipts upload. Based on #151's branch.
+   - #156 (G-1, #155): `GET /api/v1/work/action-required`, one prioritized list across loads. Based on #151's branch.
+   - #157 (targets main, docs only): Action Required screen specification for UX-01.
    **Repository is temporarily public** (founder, 12 Dec 2026) because private Actions minutes ran out. A private CI
    arrangement is needed before any real carrier information enters the repository or the pilot.
-   **Founder decisions made 12 Dec 2026 (#142):** closing a held problem keeps the hold until an owner or manager
-   releases it; the person who set a hold can't release it; accounting can't release holds.
-   **Decisions open:** whether accounting should also upload rate confirmations (#148); problem types and priorities
-   (ADR-0025, carrier validation); a sole-manager release exception (only if a carrier needs it); whether a load has a
-   named owner for non-problem blockers (G-3 in #149).
+   **Founder decisions made 12 Dec 2026:** closing a held problem keeps the hold until an owner or manager releases it;
+   the person who set a hold can't release it; accounting can't release holds (#142). Accounting uploads rate
+   confirmations through the receipts upload; uploads never change agreed terms (#152). Loads get a named default
+   owner plus per-blocker assignment with role fallback (#153); due dates and reminders later, after carrier testing.
+   **Decisions open:** the in-place migration correction (#151); problem types and priorities and the default
+   action-required priorities (carrier validation); a sole-manager release exception (only if a carrier needs it).
    **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms,
-   which charges need which documents (#117, #121, #135, #140), problem types (#142). UX-01 sessions come before any
-   production workspace (plan in #149).
-   **Next task:** after #144, #146 and #148 merge, check the files are on main, then G-1 (one "action required" read
-   across loads, from the workspace plan) or A5 invoice preparation once A-14 (tax) is confirmed. No invoice
-   issuance before A-14.
+   which charges need which documents (#117, #121, #135, #140), problem types (#142), UX-01 sessions on the workspace
+   (plan #149, Action Required spec #157).
+   **Next task:** after #151, #154 and #156 merge, check the files are on main; then #153 (named load owner and
+   blocker assignment). No invoice issuance before A-14 (tax) is confirmed.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

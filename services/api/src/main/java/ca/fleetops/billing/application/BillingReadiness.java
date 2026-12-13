@@ -55,7 +55,8 @@ public class BillingReadiness {
     }
 
     /** An open problem a check is about (A4, #142): what it is, how urgent, and who is responsible for it. */
-    public record ProblemSummary(UUID problemId, String type, String priority, String billingImpact, UUID responsibleMembershipId) {
+    public record ProblemSummary(UUID problemId, String type, String priority, String billingImpact, UUID responsibleMembershipId,
+            String status, List<String> permittedActions) {
     }
 
     /**
@@ -121,9 +122,10 @@ public class BillingReadiness {
             Map<UUID, CustomerService.CustomerView> payers = customers.customersOfOrders(orders);
             Map<UUID, OrderTermsService.Facts> orderTerms = terms.factsOfOrders(orders);
             List<UUID> loadIds = delivered.stream().map(LoadBoard.DeliveredLoad::loadId).toList();
-            Map<UUID, List<OpenCharge>> openCharges = openCharges(loadIds, documents.storedDocuments(loadIds));
+            Map<UUID, List<DocumentService.Stored>> stored = documents.storedDocuments(loadIds);
+            Map<UUID, List<OpenCharge>> openCharges = openCharges(loadIds, stored);
             Map<UUID, List<ProblemService.OpenProblem>> openProblems = problems.openProblems(loadIds);
-            Caller caller = openCharges.isEmpty() ? null : new Caller(new ChargeEligibility.Actor(charges.currentMember(),
+            Caller caller = openCharges.isEmpty() && openProblems.isEmpty() ? null : new Caller(new ChargeEligibility.Actor(charges.currentMember(),
                     permissions.allow(Permission.CHARGES_PROPOSE), permissions.allow(Permission.CHARGES_APPROVE)),
                     charges.eligibilityPolicy(false));
             java.util.Map<String, BigDecimal[]> pageTotals = new java.util.TreeMap<>();
@@ -140,7 +142,8 @@ public class BillingReadiness {
                         CustomerProfile.missingForBilling(c.billingEmail(), c.addressLine1(), c.city(), c.region(), c.postalCode(), c.country()),
                         t == null ? null : t.paymentTermsDays(), currency,
                         t == null ? List.of() : t.requiredDocuments(), t == null, f == null ? List.of() : f.differingFields()),
-                        chargeFacts(loadCharges, currency), problemFacts(openProblems.getOrDefault(d.loadId(), List.of())));
+                        chargeFacts(loadCharges, currency), problemFacts(openProblems.getOrDefault(d.loadId(), List.of())),
+                        documentFacts(stored.getOrDefault(d.loadId(), List.of())));
                 List<ProblemService.OpenProblem> loadProblems = openProblems.getOrDefault(d.loadId(), List.of());
                 List<Amount> amounts = totals(loadCharges);
                 for (OpenCharge oc : loadCharges) {
@@ -161,6 +164,13 @@ public class BillingReadiness {
     }
 
     // ---- A3b: charges (#135) -------------------------------------------------------------------------
+
+    /** A4.2: the latest stored version of each document type of one load. */
+    static Readiness.DocumentFacts documentFacts(List<DocumentService.Stored> stored) {
+        Map<String, Integer> latest = new java.util.HashMap<>();
+        stored.forEach(d -> latest.merge(d.documentType(), d.version(), Math::max));
+        return new Readiness.DocumentFacts(latest);
+    }
 
     /** The signed-in member and the sole-approver policy, read once per page. */
     private record Caller(ChargeEligibility.Actor actor, ChargeEligibility.Policy policy) {
@@ -243,6 +253,8 @@ public class BillingReadiness {
     /** Action name -> the permission that allows it. The roles are read from the permission matrix, never written twice. */
     private static final Map<String, Permission> ACTIONS = Map.ofEntries(
             Map.entry("upload_pod", Permission.LOADS_DISPATCH),
+            Map.entry("upload_document", Permission.LOADS_DISPATCH),
+            Map.entry("upload_receipt", Permission.DOCUMENTS_UPLOAD_RECEIPTS),
             Map.entry("set_order_customer", Permission.ORDERS_CUSTOMER),
             Map.entry("update_customer", Permission.CUSTOMERS_MANAGE),
             Map.entry("review_order_terms", Permission.ORDERS_TERMS),
@@ -260,6 +272,7 @@ public class BillingReadiness {
     /** Which actions resolve each blocker. Checks with no action here need a feature that doesn't exist yet. */
     private static final Map<Readiness.Code, List<String>> RESOLVED_BY = Map.ofEntries(
             Map.entry(Readiness.Code.POD_MISSING, List.of("upload_pod")),
+            Map.entry(Readiness.Code.REQUIRED_DOCUMENT_MISSING, List.of("upload_document", "upload_receipt")),
             Map.entry(Readiness.Code.BILLING_CUSTOMER_MISSING, List.of("set_order_customer")),
             Map.entry(Readiness.Code.BILLING_PROFILE_INCOMPLETE, List.of("update_customer")),
             Map.entry(Readiness.Code.ORDER_TERMS_REVIEW_REQUIRED, List.of("review_order_terms")),
@@ -273,14 +286,20 @@ public class BillingReadiness {
             Map.entry(Readiness.Code.BILLING_HOLD, List.of("resolve_problem", "cancel_problem", "release_hold")),
             Map.entry(Readiness.Code.PROBLEMS_OPEN, List.of("resolve_problem")));
 
+    private static final java.util.Set<String> ON_A_PROBLEM = java.util.Set.of("resolve_problem", "cancel_problem", "release_hold");
+
     private static final java.util.Set<Readiness.Code> ABOUT_PROBLEMS = java.util.EnumSet.of(Readiness.Code.BILLING_HOLD,
             Readiness.Code.PROBLEMS_OPEN);
 
-    /** The open problems of one load, split by billing impact. */
-    static Readiness.ProblemFacts problemFacts(List<ProblemService.OpenProblem> open) {
+    /**
+     * A load's problems for readiness: every hold blocks, whether or not the problem is still open (A4.1: only a
+     * financial release ends a hold); open problems without a hold only inform.
+     */
+    static Readiness.ProblemFacts problemFacts(List<ProblemService.OpenProblem> problems) {
         return new Readiness.ProblemFacts(
-                open.stream().filter(p -> p.billingImpact().equals("hold")).map(p -> p.problemId().toString()).toList(),
-                open.stream().filter(p -> !p.billingImpact().equals("hold")).map(p -> p.problemId().toString()).toList());
+                problems.stream().filter(p -> p.billingImpact().equals("hold")).map(p -> p.problemId().toString()).toList(),
+                problems.stream().filter(p -> !p.billingImpact().equals("hold") && p.status().equals("open"))
+                        .map(p -> p.problemId().toString()).toList());
     }
 
     private static final java.util.Set<Readiness.Code> ABOUT_CHARGES = java.util.EnumSet.of(Readiness.Code.CHARGES_PENDING,
@@ -292,15 +311,25 @@ public class BillingReadiness {
 
     private CheckView actionable(Readiness.Check check, List<OpenCharge> loadCharges, List<ProblemService.OpenProblem> loadProblems,
             Caller caller, ChargeEligibility.Terms terms) {
+        UUID member = caller == null ? null : caller.actor().member();
         if (check.state() == Readiness.State.MET) {
             return new CheckView(check.code(), check.state(), check.details(), List.of(), List.of(), List.of(), List.of(), List.of(),
                     List.of());
         }
         List<ProblemSummary> problemsHere = ABOUT_PROBLEMS.contains(check.code()) ? loadProblems.stream()
                 .filter(p -> check.details().contains(p.problemId().toString()))
-                .map(p -> new ProblemSummary(p.problemId(), p.type(), p.priority(), p.billingImpact(), p.responsibleMembershipId())).toList()
+                .map(p -> new ProblemSummary(p.problemId(), p.type(), p.priority(), p.billingImpact(), p.responsibleMembershipId(),
+                        p.status(), member == null ? List.of() : ProblemService.permittedActions(p, member,
+                                permissions.allow(Permission.PROBLEMS_MANAGE), permissions.allow(Permission.BILLING_HOLD_RELEASE))))
+                        .toList()
                 : List.of();
+        java.util.Set<String> onSomeProblem = new java.util.HashSet<>();
+        problemsHere.forEach(p -> onSomeProblem.addAll(p.permittedActions()));
         List<String> actions = RESOLVED_BY.getOrDefault(check.code(), List.of());
+        if (check.code() == Readiness.Code.REQUIRED_DOCUMENT_MISSING && !DocumentService.RECEIPT_TYPES.contains(check.details().getFirst())) {
+            // Only receipts can come through the receipts upload; the rest are dispatch documents.
+            actions = List.of("upload_document");
+        }
         List<String> roles = actions.stream().map(ACTIONS::get).flatMap(p -> RolePermissions.matrix().entrySet().stream()
                 .filter(e -> e.getValue().contains(p)).map(Map.Entry::getKey)).distinct().sorted().toList();
         // The charges this check is about: those it names, or, for a missing line haul, the proposed line hauls.
@@ -323,7 +352,9 @@ public class BillingReadiness {
                     allowed.contains("approve_charge") && ChargeEligibility.needsSelfApproval(c.facts(), caller.actor())));
         }
         // Load-level actions by role; charge actions only when allowed on at least one affected charge.
+        // Charge and problem actions only when allowed on at least one affected record; others by role.
         List<String> permitted = actions.stream().filter(a -> ON_A_CHARGE.containsKey(a) ? onSomeCharge.contains(a)
+                : ON_A_PROBLEM.contains(a) && !problemsHere.isEmpty() ? onSomeProblem.contains(a)
                 : permissions.allow(ACTIONS.get(a))).toList();
         return new CheckView(check.code(), check.state(), check.details(), chargeIds, roles, actions, permitted, List.copyOf(perCharge),
                 problemsHere);

@@ -38,6 +38,10 @@ public final class Readiness {
         TERMS_DIFFER_FROM_PROFILE,
         /** The customer requires a document type FleetOps can't store yet; details name it. */
         REQUIRED_DOCUMENT_NOT_VERIFIABLE,
+        /** A4.2 (#147): a document the order's terms require is stored for the load; details: type, latest version. */
+        REQUIRED_DOCUMENT_RECEIVED,
+        /** A4.2 (#147): a document the order's terms require is not stored for the load; details: type. */
+        REQUIRED_DOCUMENT_MISSING,
         /** No charge information was given (kept for callers that don't pass charges). */
         CHARGES_NOT_ENTERED,
         /** WF-04 A3b (#135): no approved line haul in the order terms' currency. */
@@ -97,8 +101,19 @@ public final class Readiness {
     public record ProblemFacts(List<String> holds, List<String> openWithoutHold) {
     }
 
-    /** Document types FleetOps can check today (others are reported as not verifiable). */
+    /**
+     * The documents stored for the load (A4.2): latest version by type. Only files that passed the virus scan are
+     * stored, for this organization and this load.
+     */
+    public record DocumentFacts(java.util.Map<String, Integer> latestVersionByType) {
+    }
+
+    /** Document types FleetOps can check without stored-document facts (others are reported as not verifiable). */
     private static final List<String> VERIFIABLE = List.of("pod");
+
+    /** Document types a load can hold, so a requirement for one of them can be checked (#138). */
+    private static final List<String> STORABLE = List.of("pod", "bol", "rate_confirmation", "lumper_receipt", "scale_ticket",
+            "other_receipt");
 
     private Readiness() {
     }
@@ -129,6 +144,15 @@ public final class Readiness {
      * problem check stays unknown, as before A4).
      */
     public static Result of(Integer podVersion, CustomerFacts customer, ChargeFacts charges, ProblemFacts problems) {
+        return of(podVersion, customer, charges, problems, null);
+    }
+
+    /**
+     * The checks for one delivered load. {@code documents} is null when the caller has no stored-document facts (then
+     * required documents other than the POD stay not verifiable, as before A4.2).
+     */
+    public static Result of(Integer podVersion, CustomerFacts customer, ChargeFacts charges, ProblemFacts problems,
+            DocumentFacts documents) {
         List<Check> checks = new ArrayList<>();
         checks.add(new Check(Code.DELIVERED, State.MET));
         // A POD is always required (FIN-02, DOC-05), whatever the customer profile says.
@@ -151,9 +175,18 @@ public final class Readiness {
                     checks.add(new Check(Code.BILLING_CURRENCY_MISSING, State.BLOCKER));
                 }
                 for (String document : customer.requiredDocuments()) {
-                    if (!VERIFIABLE.contains(document)) {
-                        checks.add(new Check(Code.REQUIRED_DOCUMENT_NOT_VERIFIABLE, State.UNKNOWN, List.of(document)));
+                    if (document.equals("pod")) {
+                        continue; // checked above, always
                     }
+                    if (documents == null || !STORABLE.contains(document)) {
+                        if (!VERIFIABLE.contains(document)) {
+                            checks.add(new Check(Code.REQUIRED_DOCUMENT_NOT_VERIFIABLE, State.UNKNOWN, List.of(document)));
+                        }
+                        continue;
+                    }
+                    Integer version = documents.latestVersionByType().get(document);
+                    checks.add(version == null ? new Check(Code.REQUIRED_DOCUMENT_MISSING, State.BLOCKER, List.of(document))
+                            : new Check(Code.REQUIRED_DOCUMENT_RECEIVED, State.MET, List.of(document, String.valueOf(version))));
                 }
                 if (!customer.fieldsDifferingFromProfile().isEmpty()) {
                     checks.add(new Check(Code.TERMS_DIFFER_FROM_PROFILE, State.INFO, List.copyOf(customer.fieldsDifferingFromProfile())));

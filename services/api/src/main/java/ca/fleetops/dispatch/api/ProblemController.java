@@ -108,6 +108,7 @@ public class ProblemController {
             case "invalid-transition" -> "This problem is already closed.";
             case "use-release-hold" -> "Releasing a billing hold needs its own action with a reason.";
             case "no-billing-hold" -> "This problem doesn't hold billing.";
+            case "independent-release-required" -> "You set this billing hold, so another owner or manager must release it.";
             default -> "The request was refused.";
         };
         Refusals.code(request, code);

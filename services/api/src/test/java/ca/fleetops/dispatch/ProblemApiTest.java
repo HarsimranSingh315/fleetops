@@ -51,6 +51,9 @@ class ProblemApiTest extends PostgresIntegrationTest {
     private String accountingA;
     private String driverA;
     private String dispatcherB;
+    private String ownerA;
+    private String managerB;
+    private UUID managerMemberA;
     private UUID dispatcherMemberA;
     private UUID accountingMemberA;
     private UUID dispatcherMemberB;
@@ -66,7 +69,11 @@ class ProblemApiTest extends PostgresIntegrationTest {
         driverA = "auth0|prb-drv-" + shortId();
         dispatcherB = "auth0|prb-b-" + shortId();
         dispatcherMemberA = member(orgA, person(dispatcherA), "dispatcher");
-        member(orgA, person(managerA), "manager");
+        managerMemberA = member(orgA, person(managerA), "manager");
+        ownerA = "auth0|prb-own-" + shortId();
+        member(orgA, person(ownerA), "owner");
+        managerB = "auth0|prb-mgrb-" + shortId();
+        member(orgB, person(managerB), "manager");
         accountingMemberA = member(orgA, person(accountingA), "accounting");
         member(orgA, person(driverA), "driver");
         dispatcherMemberB = member(orgB, person(dispatcherB), "dispatcher");
@@ -182,12 +189,154 @@ class ProblemApiTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void FIN02_closingAHeldProblemKeepsBillingHeldUntilAnOwnerOrManagerReleasesIt() throws SQLException {
+        UUID load = load(orgA, dispatcherMemberA, "PRB-7");
+        String id = open(dispatcherA, orgA, load, opening("damaged_freight", "critical", "hold", dispatcherMemberA, "Two cases crushed"))
+                .then().statusCode(201).extract().path("problemId");
+        String base = "/api/v1/loads/" + load + "/problems/" + id;
+        JsonPath resolved = write(dispatcherA, orgA, "POST", base + "/resolve", Map.of("expectedVersion", 1, "text", "Customer accepted a claim"))
+                .then().statusCode(200).extract().jsonPath();
+        // Operational resolution: the problem is closed but billing is still held.
+        assertThat(resolved.getString("status")).isEqualTo("resolved");
+        assertThat(resolved.getString("billingImpact")).isEqualTo("hold");
+        assertThat(resolved.getString("holdSetBy")).isEqualTo(dispatcherMemberA.toString());
+        String closedAt = resolved.getString("closedAt");
+        // Nobody else can end the hold by editing, reassigning or closing again.
+        assertThat(write(dispatcherA, orgA, "PUT", base, change(2, "normal", "none", accountingMemberA, "Edit")).then().statusCode(409)
+                .extract().<String>path("code")).isEqualTo("invalid-transition");
+        assertThat(write(accountingA, orgA, "POST", base + "/cancel", Map.of("expectedVersion", 2, "text", "Close it")).then()
+                .statusCode(409).extract().<String>path("code")).isEqualTo("invalid-transition");
+        write(dispatcherA, orgA, "POST", base + "/release-hold", Map.of("expectedVersion", 2, "text", "Done")).then().statusCode(403);
+        write(accountingA, orgA, "POST", base + "/release-hold", Map.of("expectedVersion", 2, "text", "Done")).then().statusCode(403);
+        // Financial release by a manager, with a reason; the problem stays resolved and keeps its closing time.
+        JsonPath released = write(managerA, orgA, "POST", base + "/release-hold",
+                Map.of("expectedVersion", 2, "text", "Claim settled; bill the load")).then().statusCode(200).extract().jsonPath();
+        assertThat(released.getString("status")).isEqualTo("resolved");
+        assertThat(released.getString("billingImpact")).isEqualTo("none");
+        assertThat(released.getString("holdSetBy")).isNull();
+        assertThat(released.getString("closedAt")).isEqualTo(closedAt);
+        assertThat(released.getString("changedBy")).isEqualTo(managerMemberA.toString());
+        JsonPath detail = as(managerA, orgA).get(base).then().statusCode(200).extract().jsonPath();
+        assertThat(detail.getList("history.billingImpact", String.class)).containsExactly("hold", "hold", "none");
+        assertThat(detail.getList("history.reason", String.class)).containsExactly(null, null, "Claim settled; bill the load");
+        assertThat(texts("SELECT details->>'code' FROM fleetops.audit_event WHERE action = 'problem.changed' AND target_id = ?::uuid "
+                + "ORDER BY occurred_at, id", id)).containsExactly("open", "resolved", "hold_released");
+
+        // Cancelling a held problem doesn't end its hold either.
+        String other = open(dispatcherA, orgA, load, opening("rate_dispute", "high", "hold", dispatcherMemberA, "Rate below confirmation"))
+                .then().statusCode(201).extract().path("problemId");
+        JsonPath cancelled = write(dispatcherA, orgA, "POST", "/api/v1/loads/" + load + "/problems/" + other + "/cancel",
+                Map.of("expectedVersion", 1, "text", "Duplicate of PRB-7")).then().statusCode(200).extract().jsonPath();
+        assertThat(cancelled.getString("billingImpact")).isEqualTo("hold");
+    }
+
+    @Test
+    void FIN02_thePersonWhoSetAHoldCannotReleaseItAndTheDatabaseAgrees() throws SQLException {
+        UUID load = load(orgA, dispatcherMemberA, "PRB-8");
+        String id = open(managerA, orgA, load, opening("customer_dispute", "critical", "hold", accountingMemberA, "Customer disputes detention"))
+                .then().statusCode(201).extract().path("problemId");
+        String base = "/api/v1/loads/" + load + "/problems/" + id;
+        assertThat(write(managerA, orgA, "POST", base + "/release-hold", Map.of("expectedVersion", 1, "text", "My own hold")).then()
+                .statusCode(409).extract().<String>path("code")).isEqualTo("independent-release-required");
+        // Even a direct write can't release it without an owner or manager who didn't set it.
+        for (UUID who : List.of(managerMemberA, dispatcherMemberA)) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> admin("UPDATE fleetops.load_problem SET billing_impact = 'none', "
+                    + "reason = 'direct', changed_by = ?, version = version + 1 WHERE id = ?", who, UUID.fromString(id)))
+                    .isInstanceOf(SQLException.class).hasMessageMatching("(?s).*(cannot release it|only an owner or a manager).*");
+        }
+        write(ownerA, orgA, "POST", base + "/release-hold", Map.of("expectedVersion", 1, "text", "Detention confirmed by the customer"))
+                .then().statusCode(200);
+    }
+
+    @Test
+    void FIN02_theHoldSetterIsReconstructedFromHistoryNotFromTheOpener() throws SQLException {
+        UUID load = load(orgA, dispatcherMemberA, "PRB-10");
+        // Opened without a hold by the dispatcher; the manager adds the hold; the responsible person changes afterwards.
+        String added = open(dispatcherA, orgA, load, opening("rate_dispute", "high", "none", dispatcherMemberA, "Rate query")).then()
+                .statusCode(201).extract().path("problemId");
+        String base = "/api/v1/loads/" + load + "/problems/" + added;
+        write(managerA, orgA, "PUT", base, change(1, "high", "hold", dispatcherMemberA, "Rate query")).then().statusCode(200);
+        write(dispatcherA, orgA, "PUT", base, change(2, "high", "hold", accountingMemberA, "Rate query; accounting follows up"))
+                .then().statusCode(200);
+        assertThat(setterFromHistory(added)).isEqualTo(managerMemberA);
+        assertThat(texts("SELECT hold_set_by::text FROM fleetops.load_problem WHERE id = ?::uuid", added))
+                .containsExactly(managerMemberA.toString());
+        // The manager who added it can't release it, even though the dispatcher opened the problem; the owner can.
+        assertThat(write(managerA, orgA, "POST", base + "/release-hold", Map.of("expectedVersion", 3, "text", "Mine")).then()
+                .statusCode(409).extract().<String>path("code")).isEqualTo("independent-release-required");
+        write(ownerA, orgA, "POST", base + "/release-hold", Map.of("expectedVersion", 3, "text", "Rate confirmed")).then().statusCode(200);
+        assertThat(setterFromHistory(added)).isNull();
+
+        // Released, then re-applied by the manager: the setter is whoever re-applied it.
+        write(managerA, orgA, "PUT", base, change(4, "critical", "hold", accountingMemberA, "Customer disputes again")).then().statusCode(200);
+        assertThat(setterFromHistory(added)).isEqualTo(managerMemberA);
+        assertThat(write(managerA, orgA, "POST", base + "/release-hold", Map.of("expectedVersion", 5, "text", "Mine")).then()
+                .statusCode(409).extract().<String>path("code")).isEqualTo("independent-release-required");
+
+        // Hold set at opening: the opener.
+        String atOpening = open(dispatcherA, orgA, load, opening("delay", "high", "hold", dispatcherMemberA, "Late")).then()
+                .statusCode(201).extract().path("problemId");
+        assertThat(setterFromHistory(atOpening)).isEqualTo(dispatcherMemberA);
+
+        // A gap in the history: the setter can't be established, so nothing is guessed (the migration stops for review).
+        admin("DELETE FROM fleetops.load_problem_event WHERE problem_id = ? AND version = 4", UUID.fromString(added));
+        assertThat(setterFromHistory(added)).isNull();
+    }
+
+    private UUID setterFromHistory(String problem) throws SQLException {
+        List<String> found = texts("SELECT fleetops.hold_setter_from_history(organization_id, id)::text FROM fleetops.load_problem "
+                + "WHERE id = ?::uuid", problem);
+        return found.getFirst() == null ? null : UUID.fromString(found.getFirst());
+    }
+
+    @Test
+    void FIN02_twoReleasesAtTheSameTimeReleaseOnce() throws Exception {
+        UUID load = load(orgA, dispatcherMemberA, "PRB-9");
+        String id = open(dispatcherA, orgA, load, opening("shortage", "high", "hold", dispatcherMemberA, "One pallet short"))
+                .then().statusCode(201).extract().path("problemId");
+        String path = "/api/v1/loads/" + load + "/problems/" + id + "/release-hold";
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
+            for (String who : List.of(managerA, ownerA)) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return write(who, orgA, "POST", path, Map.of("expectedVersion", 1, "text", "Released by " + who)).statusCode();
+                }));
+            }
+            start.countDown();
+            List<Integer> codes = new java.util.ArrayList<>();
+            for (var f : results) {
+                codes.add(f.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            assertThat(codes).containsExactlyInAnyOrder(200, 409);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(count("SELECT count(*) FROM fleetops.audit_event WHERE action = 'problem.changed' AND details->>'code' = 'hold_released' "
+                + "AND target_id = ?", UUID.fromString(id))).isEqualTo(1);
+    }
+
+    @Test
+    void FIN02_theDatabaseReleaseRolesMatchTheRoleMatrix() throws SQLException {
+        List<String> expected = ca.fleetops.platform.authorization.RolePermissions.matrix().entrySet().stream()
+                .filter(e -> e.getValue().contains(ca.fleetops.platform.authorization.Permission.BILLING_HOLD_RELEASE))
+                .map(Map.Entry::getKey).sorted().toList();
+        assertThat(expected).containsExactly("manager", "owner");
+        assertThat(texts("SELECT r FROM unnest(fleetops.billing_hold_release_roles()) AS r WHERE ?::text IS NOT NULL ORDER BY 1", "x")).isEqualTo(expected);
+    }
+
+    @Test
     void SEC06_anotherCompanyCannotSeeOrChangeTheseProblems() throws SQLException {
         UUID load = load(orgA, dispatcherMemberA, "PRB-5");
         String id = open(dispatcherA, orgA, load, opening("breakdown", "high", "none", dispatcherMemberA, "Tractor down")).then()
                 .statusCode(201).extract().path("problemId");
         as(dispatcherB, orgB).get("/api/v1/loads/" + load + "/problems").then().statusCode(404);
         as(dispatcherB, orgB).get("/api/v1/loads/" + load + "/problems/" + id).then().statusCode(404);
+        // Another company's manager may release holds in their own company, not here.
+        write(managerB, orgB, "POST", "/api/v1/loads/" + load + "/problems/" + id + "/release-hold",
+                Map.of("expectedVersion", 1, "text", "Not yours")).then().statusCode(404);
         write(dispatcherB, orgB, "POST", "/api/v1/loads/" + load + "/problems/" + id + "/resolve",
                 Map.of("expectedVersion", 1, "text", "Not yours")).then().statusCode(404);
         assertThat(texts("SELECT status FROM fleetops.load_problem WHERE id = ?::uuid", id)).containsExactly("open");

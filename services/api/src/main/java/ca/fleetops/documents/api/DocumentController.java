@@ -57,7 +57,25 @@ public class DocumentController {
     public ResponseEntity<String> upload(@PathVariable("id") UUID id, @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "documentType", required = false) String documentType,
             @RequestHeader(value = IdempotentCommands.HEADER, required = false) String idempotencyKey) {
-        if (documentType == null || !DocumentService.TYPES.contains(documentType)) {
+        return upload(id, file, documentType, idempotencyKey, Permission.LOADS_DISPATCH, DocumentService.TYPES, "document.upload");
+    }
+
+    /**
+     * A4.2 (#147): accounting uploads receipts (lumper_receipt, scale_ticket, other_receipt) as billing evidence with
+     * {@code documents.upload_receipts}, without dispatch permissions. Same pipeline, limits, versions and audit.
+     */
+    @PostMapping(path = "/api/v1/loads/{id}/receipts", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.DOCUMENTS_UPLOAD_RECEIPTS)
+    public ResponseEntity<String> uploadReceipt(@PathVariable("id") UUID id, @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "documentType", required = false) String documentType,
+            @RequestHeader(value = IdempotentCommands.HEADER, required = false) String idempotencyKey) {
+        return upload(id, file, documentType, idempotencyKey, Permission.DOCUMENTS_UPLOAD_RECEIPTS, DocumentService.RECEIPT_TYPES,
+                "document.upload_receipt");
+    }
+
+    private ResponseEntity<String> upload(UUID id, MultipartFile file, String documentType, String idempotencyKey, Permission permission,
+            java.util.Set<String> allowedTypes, String operation) {
+        if (documentType == null || !allowedTypes.contains(documentType)) {
             throw new InvalidUpload(InvalidUpload.Problem.DOCUMENT_TYPE);
         }
         if (file == null || file.isEmpty()) {
@@ -70,12 +88,12 @@ public class DocumentController {
             throw new UncheckedIOException(e);
         }
         try {
-            documents.scan(id, received);
+            documents.scan(id, received, permission);
             documents.requireAllowedType(received);
             Map<String, Object> fingerprint = Map.of("documentType", documentType, "sha256", received.sha256(), "sizeBytes",
                     received.size(), "fileName", received.fileName());
-            return commands.run("document.upload", idempotencyKey, fingerprint, Map.of("id", id.toString()), HttpStatus.CREATED,
-                    documents::requireMayUpload, () -> documents.store(id, documentType, received));
+            return commands.run(operation, idempotencyKey, fingerprint, Map.of("id", id.toString()), HttpStatus.CREATED,
+                    () -> documents.requireMayUpload(permission), () -> documents.store(id, documentType, received, permission));
         } finally {
             // Gone already when stored or refused; still here after a replay or a failure.
             documents.discard(received.file());

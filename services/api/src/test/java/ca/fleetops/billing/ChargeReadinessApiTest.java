@@ -319,6 +319,8 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
             assertThat(p.get("problemId")).isEqualTo(hold);
             assertThat(p.get("type")).isEqualTo("rate_dispute");
             assertThat(p.get("responsibleMembershipId")).isEqualTo(membershipA.toString());
+            assertThat(p.get("status")).isEqualTo("open");
+            assertThat(p.get("permittedActions")).isEqualTo(List.of("resolve_problem", "cancel_problem"));
         });
         assertThat(check(item, "PROBLEMS_OPEN").get("state")).isEqualTo("INFO");
         assertThat(check(item, "PROBLEMS_OPEN").get("details")).isEqualTo(List.of(info));
@@ -327,8 +329,55 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
                 .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                 .body(Map.of("expectedVersion", 1, "text", "Customer paid the confirmed rate"))
                 .post("/api/v1/loads/" + load + "/problems/" + hold + "/resolve").then().statusCode(200);
+        // A4.1 (#145): resolving the problem does not end the hold. Billing waits for a financial release.
+        JsonPath resolved = item(accountingA, orgA, load);
+        assertThat(codes(resolved)).contains("BILLING_HOLD", "PROBLEMS_OPEN").doesNotContain("NO_BILLING_HOLDS");
+        Map<String, Object> stillHeld = check(resolved, "BILLING_HOLD");
+        assertThat(stillHeld.get("permittedActions")).isEqualTo(List.of());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> waiting = ((List<Map<String, Object>>) stillHeld.get("problems")).getFirst();
+        assertThat(waiting.get("status")).isEqualTo("resolved");
+        assertThat(waiting.get("permittedActions")).isEqualTo(List.of());
+
+        String owner = "auth0|rdy-owner-" + shortId();
+        member(orgA, person(owner), "owner");
+        assertThat(check(item(owner, orgA, load), "BILLING_HOLD").get("permittedActions")).isEqualTo(List.of("release_hold"));
+        given().auth().oauth2(ISSUER.accessToken(owner)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("expectedVersion", 2, "text", "Paid in full; release for billing"))
+                .post("/api/v1/loads/" + load + "/problems/" + hold + "/release-hold").then().statusCode(200);
         JsonPath after = item(accountingA, orgA, load);
         assertThat(codes(after)).contains("NO_BILLING_HOLDS", "PROBLEMS_OPEN").doesNotContain("BILLING_HOLD");
+    }
+
+    @Test
+    void DOC05_requiredDocumentsAreCheckedAgainstStoredDocumentsOfTheLoad() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "DOCS-1", "pod", "bol", "lumper_receipt");
+        UUID elsewhere = deliveredLoadWithTerms(orgA, "CAD", "DOCS-2");
+        // A BOL on another load, and another company's lumper receipt, don't count for this load.
+        storedDocument(orgA, elsewhere, "bol", membershipA);
+        storedDocument(orgB, deliveredLoadWithTermsIn(orgB, accountingB, "CAD", "DOCS-B"), "lumper_receipt", membershipB);
+
+        JsonPath item = item(accountingA, orgA, load);
+        assertThat(codes(item)).doesNotContain("REQUIRED_DOCUMENT_NOT_VERIFIABLE", "REQUIRED_DOCUMENT_RECEIVED");
+        List<Map<String, Object>> missing = checks(item, "REQUIRED_DOCUMENT_MISSING");
+        assertThat(missing).extracting(m -> m.get("details")).containsExactly(List.of("bol"), List.of("lumper_receipt"));
+        assertThat(missing).allSatisfy(m -> assertThat(m.get("state")).isEqualTo("BLOCKER"));
+        // Document-specific next steps: a BOL comes from dispatch; a lumper receipt can also come from accounting.
+        assertThat(missing.get(0).get("nextActions")).isEqualTo(List.of("upload_document"));
+        assertThat(missing.get(0).get("permittedActions")).isEqualTo(List.of());
+        assertThat(missing.get(1).get("nextActions")).isEqualTo(List.of("upload_document", "upload_receipt"));
+        assertThat(missing.get(1).get("permittedActions")).isEqualTo(List.of("upload_receipt"));
+        assertThat(missing.get(1).get("responsibleRoles")).isEqualTo(List.of("accounting", "admin", "dispatcher", "owner"));
+
+        storedDocument(orgA, load, "bol", membershipA);
+        storedDocument(orgA, load, "lumper_receipt", membershipA);
+        storedDocument(orgA, load, "lumper_receipt", membershipA);
+        JsonPath after = item(accountingA, orgA, load);
+        assertThat(codes(after)).doesNotContain("REQUIRED_DOCUMENT_MISSING");
+        assertThat(checks(after, "REQUIRED_DOCUMENT_RECEIVED")).extracting(m -> m.get("details"))
+                .containsExactly(List.of("bol", "1"), List.of("lumper_receipt", "2"));
+        assertThat(checks(after, "REQUIRED_DOCUMENT_RECEIVED")).allSatisfy(m -> assertThat(m.get("state")).isEqualTo("MET"));
     }
 
     @Test
@@ -413,6 +462,12 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
     }
 
     @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> checks(JsonPath item, String code) {
+        return item.getList("checks", Map.class).stream().map(m -> (Map<String, Object>) m)
+                .filter(m -> code.equals(m.get("code"))).toList();
+    }
+
+    @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> charges(JsonPath item, String code) {
         return (List<Map<String, Object>>) check(item, code).get("charges");
     }
@@ -475,6 +530,12 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
 
     /** A delivered synthetic load whose order has a customer in {@code currency}, set through the API (terms version 1). */
     private static UUID deliveredLoadWithTermsIn(UUID org, String setter, String currency, String reference) throws SQLException {
+        return deliveredLoadWithTermsIn(org, setter, currency, reference, "pod");
+    }
+
+    /** The same, for a customer whose profile requires these documents (captured into the order's terms). */
+    private static UUID deliveredLoadWithTermsIn(UUID org, String setter, String currency, String reference, String... required)
+            throws SQLException {
         UUID maker = member(org, person("auth0|rdy-maker-" + shortId()), "dispatcher");
         UUID load;
         try (Connection c = connectAsAdministrator(); PreparedStatement s = c.prepareStatement("""
@@ -503,7 +564,8 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
                 WHERE load_id = ? AND sequence = 2""", maker, load);
         UUID customer = UUID.randomUUID();
         admin("INSERT INTO fleetops.customer (id, organization_id, legal_name, billing_currency, payment_terms_days, created_by_membership, "
-                + "updated_by_membership) VALUES (?, ?, ?, ?, 30, ?, ?)", customer, org, "Synthetic Customer " + shortId(), currency, maker, maker);
+                + "updated_by_membership, required_documents) VALUES (?, ?, ?, ?, 30, ?, ?, ?::text[])", customer, org,
+                "Synthetic Customer " + shortId(), currency, maker, maker, "{" + String.join(",", required) + "}");
         given().auth().oauth2(ISSUER.accessToken(setter)).header(HEADER, org.toString())
                 .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                 .body(Map.of("customerId", customer.toString())).put("/api/v1/orders/" + orderOfLoad(load) + "/customer")

@@ -52,6 +52,9 @@ public class DocumentService {
     public static final java.util.Set<String> TYPES = java.util.Set.of("pod", "bol", "rate_confirmation", "lumper_receipt",
             "scale_ticket", "other_receipt");
 
+    /** Receipts accounting may upload with {@code documents.upload_receipts} (A4.2, #147). */
+    public static final java.util.Set<String> RECEIPT_TYPES = java.util.Set.of("lumper_receipt", "scale_ticket", "other_receipt");
+
     /** DOC-01: at most 20 MB per file. */
     public static final long MAX_BYTES = 20L * 1024 * 1024;
 
@@ -142,6 +145,11 @@ public class DocumentService {
      * marker DOCUMENT_BLOCKED, and refused; the quarantine file is deleted either way when refused.
      */
     public void scan(UUID loadId, Received received) {
+        scan(loadId, received, Permission.LOADS_DISPATCH);
+    }
+
+    /** {@link #scan(UUID, Received)} for an upload made under {@code permission} (dispatch or receipts). */
+    public void scan(UUID loadId, Received received, Permission permission) {
         VirusScanner.Result result;
         try {
             result = scanner.scan(received.file());
@@ -153,7 +161,7 @@ public class DocumentService {
         if (!result.clean()) {
             discard(received.file());
             transactions.executeWithoutResult(status -> {
-                requireMayUpload();
+                requireMayUpload(permission);
                 if (loads.currentStatus(loadId).isEmpty()) {
                     throw new DocumentProblem(DocumentProblem.Kind.NOT_FOUND);
                 }
@@ -174,10 +182,15 @@ public class DocumentService {
 
     /** The permission check against CURRENT roles, inside the transaction that uses it. */
     public void requireMayUpload() {
+        requireMayUpload(Permission.LOADS_DISPATCH);
+    }
+
+    /** The same check for an upload made under {@code permission} (dispatch or receipts). */
+    public void requireMayUpload(Permission permission) {
         if (TenantContext.current().organization().isEmpty()) {
             throw new DocumentProblem(DocumentProblem.Kind.ORGANIZATION_REQUIRED);
         }
-        if (!permissions.allow(Permission.LOADS_DISPATCH)) {
+        if (!permissions.allow(permission)) {
             throw new DocumentProblem(DocumentProblem.Kind.NOT_ALLOWED);
         }
     }
@@ -187,13 +200,22 @@ public class DocumentService {
      * load and stores the file. Only files that passed the virus scan reach this step, so every row is clean.
      */
     public DocumentView store(UUID loadId, String documentType, Received received) {
-        if (documentType == null || !TYPES.contains(documentType)) {
+        return store(loadId, documentType, received, Permission.LOADS_DISPATCH);
+    }
+
+    /**
+     * {@link #store(UUID, String, Received)} under {@code permission}: with {@code documents.upload_receipts} only the
+     * receipt types are accepted.
+     */
+    public DocumentView store(UUID loadId, String documentType, Received received, Permission permission) {
+        if (documentType == null || !TYPES.contains(documentType)
+                || (permission == Permission.DOCUMENTS_UPLOAD_RECEIPTS && !RECEIPT_TYPES.contains(documentType))) {
             throw new InvalidUpload(InvalidUpload.Problem.DOCUMENT_TYPE);
         }
         UUID user = TenantContext.current().user()
                 .orElseThrow(() -> new DocumentProblem(DocumentProblem.Kind.NOT_ALLOWED)).value();
         return transactions.execute(status -> {
-            requireMayUpload();
+            requireMayUpload(permission);
             UUID organization = TenantContext.current().organization().orElseThrow().value();
             String loadStatus = loads.lockedStatus(loadId).orElseThrow(() -> new DocumentProblem(DocumentProblem.Kind.NOT_FOUND));
             if (!"delivered".equals(loadStatus)) {

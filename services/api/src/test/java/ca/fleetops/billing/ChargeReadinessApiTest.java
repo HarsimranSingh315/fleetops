@@ -319,6 +319,8 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
             assertThat(p.get("problemId")).isEqualTo(hold);
             assertThat(p.get("type")).isEqualTo("rate_dispute");
             assertThat(p.get("responsibleMembershipId")).isEqualTo(membershipA.toString());
+            assertThat(p.get("status")).isEqualTo("open");
+            assertThat(p.get("permittedActions")).isEqualTo(List.of("resolve_problem", "cancel_problem"));
         });
         assertThat(check(item, "PROBLEMS_OPEN").get("state")).isEqualTo("INFO");
         assertThat(check(item, "PROBLEMS_OPEN").get("details")).isEqualTo(List.of(info));
@@ -327,6 +329,23 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
                 .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                 .body(Map.of("expectedVersion", 1, "text", "Customer paid the confirmed rate"))
                 .post("/api/v1/loads/" + load + "/problems/" + hold + "/resolve").then().statusCode(200);
+        // A4.1 (#145): resolving the problem does not end the hold. Billing waits for a financial release.
+        JsonPath resolved = item(accountingA, orgA, load);
+        assertThat(codes(resolved)).contains("BILLING_HOLD", "PROBLEMS_OPEN").doesNotContain("NO_BILLING_HOLDS");
+        Map<String, Object> stillHeld = check(resolved, "BILLING_HOLD");
+        assertThat(stillHeld.get("permittedActions")).isEqualTo(List.of());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> waiting = ((List<Map<String, Object>>) stillHeld.get("problems")).getFirst();
+        assertThat(waiting.get("status")).isEqualTo("resolved");
+        assertThat(waiting.get("permittedActions")).isEqualTo(List.of());
+
+        String owner = "auth0|rdy-owner-" + shortId();
+        member(orgA, person(owner), "owner");
+        assertThat(check(item(owner, orgA, load), "BILLING_HOLD").get("permittedActions")).isEqualTo(List.of("release_hold"));
+        given().auth().oauth2(ISSUER.accessToken(owner)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("expectedVersion", 2, "text", "Paid in full; release for billing"))
+                .post("/api/v1/loads/" + load + "/problems/" + hold + "/release-hold").then().statusCode(200);
         JsonPath after = item(accountingA, orgA, load);
         assertThat(codes(after)).contains("NO_BILLING_HOLDS", "PROBLEMS_OPEN").doesNotContain("BILLING_HOLD");
     }

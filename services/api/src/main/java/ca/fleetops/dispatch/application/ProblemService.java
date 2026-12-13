@@ -53,7 +53,7 @@ public class ProblemService {
 
     public record ProblemView(UUID problemId, UUID loadId, String type, String priority, String billingImpact,
             UUID responsibleMembershipId, String summary, UUID evidenceDocumentId, String status, String resolution, String reason,
-            UUID openedBy, Instant openedAt, UUID changedBy, Instant changedAt, Instant closedAt, int version) {
+            UUID openedBy, Instant openedAt, UUID changedBy, Instant changedAt, Instant closedAt, int version, UUID holdSetBy) {
     }
 
     /** One version of a problem, as the history shows it. */
@@ -64,9 +64,29 @@ public class ProblemService {
     public record Detail(ProblemView problem, List<HistoryEntry> history) {
     }
 
-    /** An open problem, as billing readiness needs it. */
+    /**
+     * A problem that matters to billing readiness: open, or closed but still holding billing until a financial release
+     * (A4.1, #145).
+     */
     public record OpenProblem(UUID problemId, UUID loadId, String type, String priority, String billingImpact,
-            UUID responsibleMembershipId) {
+            UUID responsibleMembershipId, String status, UUID holdSetBy) {
+    }
+
+    /**
+     * The actions a person may take on one problem now (A4.1), by the same rules as the commands: resolve and cancel
+     * need {@code problems.manage} and an open problem; release needs {@code billing.hold_release}, a hold, and someone
+     * other than the person who set it.
+     */
+    public static List<String> permittedActions(OpenProblem p, UUID member, boolean mayManage, boolean mayRelease) {
+        List<String> allowed = new java.util.ArrayList<>();
+        if (mayManage && p.status().equals("open")) {
+            allowed.add("resolve_problem");
+            allowed.add("cancel_problem");
+        }
+        if (mayRelease && p.billingImpact().equals("hold") && !member.equals(p.holdSetBy())) {
+            allowed.add("release_hold");
+        }
+        return List.copyOf(allowed);
     }
 
     /** A refusal with a fixed code; the controller advice turns it into RFC 9457 problem details. */
@@ -84,7 +104,7 @@ public class ProblemService {
     }
 
     private static final String COLUMNS = "id, load_id, problem_type, priority, billing_impact, responsible_membership, summary, "
-            + "evidence_id, status, resolution, reason, opened_by, opened_at, changed_by, changed_at, closed_at, version";
+            + "evidence_id, status, resolution, reason, opened_by, opened_at, changed_by, changed_at, closed_at, version, hold_set_by";
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
@@ -177,14 +197,21 @@ public class ProblemService {
         return view(load, id);
     }
 
-    /** FIN-02 override: the problem stays open, but no longer blocks invoicing. Needs a reason. */
+    /**
+     * The financial release (FIN-02; A4.1, #145): billing may go on. Needs {@code billing.hold_release} (owner, manager),
+     * a reason, and someone other than the person who set the hold. Works on an open problem (which stays open) and on
+     * a resolved or cancelled one (closing a problem never ends its hold). The database checks the same rules.
+     */
     public ProblemView releaseHold(UUID load, UUID id, Closing c) {
         require(Permission.BILLING_HOLD_RELEASE);
         UUID member = actor();
         lockLoad(load);
-        ProblemView current = lockOpen(load, id, c == null ? null : c.expectedVersion());
+        ProblemView current = lock(load, id, c == null ? null : c.expectedVersion());
         if (!current.billingImpact().equals("hold")) {
             throw new Refusal(409, "no-billing-hold");
+        }
+        if (member.equals(current.holdSetBy())) {
+            throw new Refusal(409, "independent-release-required");
         }
         String reason = text(c.text(), "invalid-reason");
         jdbc.update("""
@@ -197,7 +224,7 @@ public class ProblemService {
     // ---- reads ----------------------------------------------------------------------------------------
 
     /** Every problem of a load, open ones first, newest first. */
-    public List<ProblemView> list(UUID load) {
+    public List<ProblemView> list(UUID load) { // open first; closed problems still holding billing show their hold
         return transactions.execute(tx -> {
             require(Permission.LOADS_VIEW);
             if (loads.currentStatus(load).isEmpty()) {
@@ -227,7 +254,7 @@ public class ProblemService {
 
     /**
      * For other modules (WF-04 billing readiness), inside their own transaction (they check their own permission): the
-     * open problems of these loads.
+     * open problems of these loads, and closed ones that still hold billing (A4.1).
      */
     public Map<UUID, List<OpenProblem>> openProblems(Collection<UUID> loadIds) {
         Map<UUID, List<OpenProblem>> found = new HashMap<>();
@@ -236,11 +263,12 @@ public class ProblemService {
         }
         String ids = "{" + String.join(",", loadIds.stream().map(UUID::toString).toList()) + "}";
         jdbc.query("""
-                SELECT id, load_id, problem_type, priority, billing_impact, responsible_membership FROM fleetops.load_problem
-                WHERE status = 'open' AND load_id = ANY (?::uuid[]) ORDER BY load_id, opened_at, id
+                SELECT id, load_id, problem_type, priority, billing_impact, responsible_membership, status, hold_set_by
+                FROM fleetops.load_problem
+                WHERE (status = 'open' OR billing_impact = 'hold') AND load_id = ANY (?::uuid[]) ORDER BY load_id, opened_at, id
                 """, (RowCallbackHandler) rs -> found.computeIfAbsent(rs.getObject(2, UUID.class), k -> new java.util.ArrayList<>())
                         .add(new OpenProblem(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4),
-                                rs.getString(5), rs.getObject(6, UUID.class))), ids);
+                                rs.getString(5), rs.getObject(6, UUID.class), rs.getString(7), rs.getObject(8, UUID.class))), ids);
         return found;
     }
 
@@ -256,12 +284,17 @@ public class ProblemService {
         loads.lockedStatus(load).orElseThrow(() -> new Refusal(404, "not-found"));
     }
 
-    private ProblemView lockOpen(UUID load, UUID id, Integer expectedVersion) {
+    private ProblemView lock(UUID load, UUID id, Integer expectedVersion) {
         ProblemView row = jdbc.query("SELECT " + COLUMNS + " FROM fleetops.load_problem WHERE load_id = ? AND id = ? FOR UPDATE",
                 (rs, n) -> row(rs), load, id).stream().findFirst().orElseThrow(() -> new Refusal(404, "not-found"));
         if (expectedVersion == null || row.version() != expectedVersion) {
             throw new Refusal(409, "stale-version");
         }
+        return row;
+    }
+
+    private ProblemView lockOpen(UUID load, UUID id, Integer expectedVersion) {
+        ProblemView row = lock(load, id, expectedVersion);
         if (!row.status().equals("open")) {
             throw new Refusal(409, "invalid-transition");
         }
@@ -310,6 +343,7 @@ public class ProblemService {
         return new ProblemView(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4),
                 rs.getString(5), rs.getObject(6, UUID.class), rs.getString(7), rs.getObject(8, UUID.class), rs.getString(9),
                 rs.getString(10), rs.getString(11), rs.getObject(12, UUID.class), rs.getTimestamp(13).toInstant(),
-                rs.getObject(14, UUID.class), rs.getTimestamp(15).toInstant(), closed == null ? null : closed.toInstant(), rs.getInt(17));
+                rs.getObject(14, UUID.class), rs.getTimestamp(15).toInstant(), closed == null ? null : closed.toInstant(), rs.getInt(17),
+                rs.getObject(18, UUID.class));
     }
 }

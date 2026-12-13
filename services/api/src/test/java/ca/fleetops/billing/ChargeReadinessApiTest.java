@@ -444,7 +444,7 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         // The currency filter selects loads (#159): every item of the USD load, documents included; totals in USD only.
         JsonPath inUsd = work(accountingA, orgA, "?currency=USD").then().statusCode(200).extract().jsonPath();
         assertThat(inUsd.getList("items.id", String.class)).containsExactlyInAnyOrder("POD_MISSING:" + usd, "CHARGES_PENDING:" + usd,
-                "LINE_HAUL_MISSING:" + usd);
+                "LINE_HAUL_MISSING:" + usd, "BILLING_PROFILE_INCOMPLETE:" + usd);
         assertThat(inUsd.getList("blocked")).containsExactly(Map.of("currency", "USD", "approved", "0.00", "pending", "1000.00"));
         // Both problems were opened as critical; the older one comes first.
         assertThat(work(accountingA, orgA, "?priority=critical").then().statusCode(200).extract().jsonPath().getList("items.id", String.class))

@@ -131,7 +131,7 @@ is flagged on the charge and audited.
 | `PUT /api/v1/loads/{id}/problems/{problemId}` | `problems.manage` (idempotent; open problems only; a hold is released only through `release-hold`) |
 | `POST /api/v1/loads/{id}/problems/{problemId}/resolve` | `problems.manage` (idempotent; resolution required) |
 | `POST /api/v1/loads/{id}/problems/{problemId}/cancel` | `problems.manage` (idempotent; reason required) |
-| `POST /api/v1/loads/{id}/problems/{problemId}/release-hold` | `billing.hold_release` (idempotent; reason required; the problem stays open) |
+| `POST /api/v1/loads/{id}/problems/{problemId}/release-hold` | `billing.hold_release` (idempotent; reason required; open or closed problem; not by the person who set the hold, #145) |
 
 Expected answers per endpoint and caller (including other organizations, people without an account and
 anonymous callers) are written out by hand in `PermissionMatrixTest`, independently of this table and of

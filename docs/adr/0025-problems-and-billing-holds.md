@@ -29,12 +29,29 @@ reason. Until A4, readiness reported `PROBLEMS_NOT_TRACKED` (unknown) because Fl
 6. **Permissions:** `problems.manage` for every office role (owner, admin, manager, dispatcher, support,
    accounting); reading uses `loads.view`. Drivers report problems later through the driver app (v0.3).
 
+## A4.1 — operational resolution and financial release are separate (#145; founder, 12 Dec 2026)
+
+Decided on #142 after the Codex review, which found that closing a held problem removed the hold:
+
+1. Resolving or cancelling a problem never changes its billing impact. A closed problem that holds billing still
+   blocks readiness (`BILLING_HOLD`, with the problem's status) until a financial release.
+2. Only an owner or a manager releases a hold (`billing.hold_release`), with a reason, on an open or a closed
+   problem. Accounting cannot release by default.
+3. The person who set the hold (`hold_set_by`, written only by the database trigger) cannot release it
+   (`409 independent-release-required`). A sole-manager exception is not built; it may come later only if a
+   carrier needs it.
+4. No release through editing, reassignment, resolution or cancellation. A closed problem accepts only a release.
+5. The database enforces the same rules (reason, independent releaser, releaser's role from
+   `billing_hold_release_roles()`, which a test keeps equal to the role matrix), so a bug in the API can't bypass
+   them. Every version stays in the history; the audit code is `hold_released` or `hold_set`.
+6. Readiness returns each held problem's permitted actions for the caller (resolve and cancel while open; release
+   only for someone allowed who didn't set the hold).
+
 ## Open questions (for the founder and the design partner)
 
-- Are these problem types and priorities the right list?
-- Who may release a billing hold: owner and manager only, or accounting too? Should the person who opened a hold
-  be allowed to release it?
+- Are these problem types and priorities the right list? (Configurable defaults, pending carrier validation.)
 - Should a critical problem default to a hold in the interface (the API will still require an explicit choice)?
+- A sole-manager release exception, if a small carrier has only one manager or owner.
 
 ## Consequences
 

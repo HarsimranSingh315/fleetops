@@ -652,15 +652,19 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         String driver = "auth0|clm-drv-" + shortId();
         member(orgA, person(driver), "driver");
         ownership(driver, orgA, "POST", "/api/v1/work/items/" + pod + "/claim", Map.of("expectedVersion", 3)).then().statusCode(403);
-        // Being responsible for the pending charge doesn't let anyone approve it: a dispatcher can't be given it,
-        // and the dispatcher who proposed it still can't approve.
-        // (An owner does it: a manager has no billing access, so billing items aren't visible to them at all.)
+        // Assignment never grants permissions. A dispatcher can be given the pending charge (a proposer may withdraw
+        // it), but still can't approve it; support has no charge permission at all, so it can't be given it.
+        // (An owner assigns here: a manager has no billing access, so billing items aren't visible to them.)
         String owner = "auth0|clm-own-" + shortId();
         member(orgA, person(owner), "owner");
         UUID d1Member = UUID.fromString(texts("SELECT m.id::text FROM fleetops.membership m JOIN fleetops.external_identity x ON x.user_id = m.user_id "
                 + "WHERE x.subject = ?", d1).getFirst());
+        UUID supportMember = member(orgA, person("auth0|clm-sup-" + shortId()), "support");
         assertThat(ownership(owner, orgA, "POST", "/api/v1/work/items/" + pending + "/assign", Map.of("expectedVersion", 1,
-                "assigneeMembershipId", d1Member.toString())).then().statusCode(409).extract().<String>path("code")).isEqualTo("assignee-cannot-act");
+                "assigneeMembershipId", supportMember.toString())).then().statusCode(409).extract().<String>path("code"))
+                .isEqualTo("assignee-cannot-act");
+        ownership(owner, orgA, "POST", "/api/v1/work/items/" + pending + "/assign", Map.of("expectedVersion", 1,
+                "assigneeMembershipId", d1Member.toString())).then().statusCode(200);
         decide(d1, orgA, load, haul, "approve", Map.of("expectedVersion", 1)).then().statusCode(403);
     }
 

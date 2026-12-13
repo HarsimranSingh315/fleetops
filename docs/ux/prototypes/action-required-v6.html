@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FleetOps Action Required prototype v6</title>
+<meta name="claude:search" content="An interactive prototype of a trucking company's Action Required work queue, for usability testing with synthetic data. A dispatcher or accountant switches tabs such as My work and Billing holds, claims and assigns items, uploads documents, approves charges and opens a load side panel. Dense enterprise table layout in navy, with revenue at risk shown per currency.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* FleetOps tokens (UX-02, as in v5): brand navy, good green, bad red, warn amber. */
+:root{color-scheme:light dark;--bg:light-dark(#f5f7f9,#0f1720);--surface:light-dark(#ffffff,#16212c);--sunk:light-dark(#eef1f4,#1c2935);--ink:light-dark(#13212e,#e6ecf1);--muted:light-dark(#536273,#9aa9b8);--rule:light-dark(#d8dee5,#2a3946);--brand:light-dark(#1b3a5c,#8fb8e3);--brand-ink:light-dark(#ffffff,#0f1720);--good:light-dark(#1f6f43,#5fc58b);--bad:light-dark(#a32a1f,#ff8a7d);--warn:light-dark(#8a5300,#f0b45c);--focus:light-dark(#0b5cad,#8fc3ff);--row:light-dark(#f8fafb,#192530);--sel:light-dark(#e6eef7,#21364a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Figtree,system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.btn{min-height:36px;padding:0 12px;border:1px solid var(--rule);border-radius:7px;background:var(--surface);cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--brand)}.btn.pri{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}.btn.warn{border-color:var(--bad);color:var(--bad)}
+.btn[aria-disabled=true],.btn:disabled{opacity:.45;cursor:not-allowed}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.proto{background:var(--brand);color:var(--brand-ink);font-size:13px;padding:6px 16px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.proto b{font-weight:700}.proto details{margin-left:auto}.proto summary{cursor:pointer;min-height:28px;display:flex;align-items:center}
+.tc{position:absolute;right:12px;z-index:40;background:var(--surface);color:var(--ink);border:1px solid var(--rule);border-radius:8px;padding:12px;margin-top:6px;width:min(340px,92vw);box-shadow:0 8px 24px rgb(0 0 0/.18);display:grid;gap:8px;font-size:14px}
+.tc label{display:flex;gap:8px;align-items:center;min-height:32px}
+header.top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:20}
+.top h1{font-size:20px;margin:0;line-height:1.1;font-weight:800}
+.top .who{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--muted)}
+.top select,.top input{min-height:38px;border:1px solid var(--rule);border-radius:7px;background:var(--bg);padding:0 10px;font-size:16px}
+.top .search{flex:1 1 220px;display:flex}.top .search input{flex:1}
+.top .upd{font-size:13px;color:var(--muted);margin-left:auto;display:flex;gap:8px;align-items:center}
+</style>
+<div class="proto" role="note">
+  <span><b>FleetOps prototype v6</b> for UX-01 carrier testing. Synthetic data only; nothing here is production or connected to a real company.</span>
+  <details id="testctl"><summary>Test controls (moderator)</summary>
+    <div class="tc">
+      <label><input type="checkbox" id="tOffline"> Go offline</label>
+      <label><input type="checkbox" id="tFail"> Next save fails (server error)</label>
+      <label><input type="checkbox" id="tConflict"> Next save conflicts (someone else was faster)</label>
+      <label><input type="checkbox" id="tSlow"> Slow network (loading states)</label>
+      <label><input type="checkbox" id="tStale"> List is 3 minutes old (stale data)</label>
+      <label><input type="checkbox" id="tLoadFail"> Next refresh fails</label>
+      <label><input type="checkbox" id="tApi"> Show the API call behind each action</label>
+      <button class="btn" id="tReset" type="button">Reset scenario</button>
+    </div>
+  </details>
+</div>
+<header class="top">
+  <h1>Action required</h1>
+  <label class="who">Viewing as <select id="viewAs" aria-label="Viewing as"></select></label>
+  <div class="search"><label class="sr" for="q">Search</label><input id="q" type="search" placeholder="Search load, customer or blocker  ( / )"></div>
+  <div class="upd"><span id="updated">Updated 09:00 MST</span><button class="btn" id="refresh" type="button">Refresh</button><button class="btn" id="helpBtn" type="button" aria-label="Keyboard shortcuts">?</button></div>
+</header>
+
+<style>
+.bar{display:none;padding:8px 16px;font-weight:600;font-size:14px;align-items:center;gap:12px;flex-wrap:wrap}
+.bar.on{display:flex}.bar.off{background:color-mix(in srgb,var(--warn) 18%,var(--surface));color:var(--ink)}
+.bar.stale{background:color-mix(in srgb,var(--focus) 14%,var(--surface))}.bar.fail{background:color-mix(in srgb,var(--bad) 14%,var(--surface))}
+.risk{display:flex;flex-wrap:wrap;gap:6px 24px;align-items:baseline;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--rule)}
+.risk h2{font-size:14px;margin:0;font-weight:700}.risk .cur{font-size:15px}.risk .cur b{font-size:20px;font-weight:800}
+.risk small{color:var(--muted);font-size:13px}
+</style>
+<div class="bar off" id="offBar" role="status">You're offline. Showing the list from <span id="offTime"></span>. Actions are paused until you're back online.</div>
+<div class="bar stale" id="staleBar" role="status">This list may be out of date. <button class="btn" type="button" data-act="refresh">Refresh</button></div>
+<div class="bar fail" id="failBar" role="alert">We couldn't load your actions. Your work is safe. <button class="btn" type="button" data-act="refresh">Try again</button> <small id="corr"></small></div>
+<section class="risk" id="risk" aria-label="Revenue at risk"></section>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr);min-height:60vh}
+main.withpanel{grid-template-columns:minmax(0,1fr) minmax(360px,440px)}
+.tabs{display:flex;gap:2px;overflow-x:auto;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--rule);scroll-snap-type:x proximity}
+.tabs button{flex:0 0 auto;border:0;background:none;padding:10px 12px;min-height:44px;cursor:pointer;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;white-space:nowrap;scroll-snap-align:start}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--brand)}
+.tabs .n{display:inline-block;min-width:22px;padding:0 6px;margin-left:6px;border-radius:10px;background:var(--sunk);font-size:12px;text-align:center}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;background:var(--bg);border-bottom:1px solid var(--rule)}
+.filters select{min-height:36px;border:1px solid var(--rule);border-radius:7px;background:var(--surface);padding:0 8px;font-size:15px}
+.filters label{display:flex;gap:6px;align-items:center;font-size:14px}
+.filters .chips{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+.chip{border:1px solid var(--rule);background:var(--surface);border-radius:14px;padding:2px 10px;font-size:13px;cursor:pointer;min-height:28px}
+.chip[aria-pressed=true]{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+#filtToggle{display:none}
+</style>
+<main id="main">
+<div class="listcol">
+  <div class="tabs" role="tablist" id="tabs" aria-label="Work views"></div>
+  <button class="btn" id="filtToggle" type="button" aria-expanded="false" aria-controls="filters">Filters</button>
+  <div class="filters" id="filters">
+    <label>Kind <select id="fKind"><option value="">All</option><option value="PROBLEM">Problems</option><option value="DOCUMENT">Documents</option><option value="CHARGE">Charges</option><option value="CUSTOMER">Customer and terms</option></select></label>
+    <label>Priority <select id="fPri"><option value="">All</option><option value="critical">Critical</option><option value="high">High</option><option value="normal">Normal</option></select></label>
+    <label>Currency <select id="fCur"><option value="">All</option><option>CAD</option><option>USD</option></select></label>
+    <label>Sort <select id="fSort"><option value="priority">Priority, then oldest</option><option value="age">Oldest first</option><option value="load">Load</option></select></label>
+    <label><input type="checkbox" id="fAct"> Only what I can do</label>
+    <label>Saved <select id="fSaved"><option value="">Saved filters…</option></select></label>
+    <button class="btn" type="button" id="saveFilt">Save filters</button>
+    <button class="btn" type="button" id="clearFilt">Clear</button>
+    <div class="chips" id="chips" aria-label="Filter by blocker"></div>
+  </div>
+
+<style>
+.list{list-style:none;margin:0;padding:0}
+.it{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:4px 14px;padding:10px 16px;border-bottom:1px solid var(--rule);background:var(--surface);cursor:pointer}
+.it:nth-child(even){background:var(--row)}.it[aria-selected=true]{background:var(--sel);box-shadow:inset 4px 0 var(--brand)}
+.pri{font-weight:700;font-size:13px;display:flex;gap:6px;align-items:flex-start;padding-top:2px}
+.pri .dot{font-size:14px;line-height:1.2}.p-critical{color:var(--bad)}.p-high{color:var(--warn)}.p-normal{color:var(--muted)}
+.it h3{margin:0;font-size:15px;font-weight:700;line-height:1.3}.it h3 .ref{color:var(--brand)}
+.it .ex{color:var(--muted);font-size:14px;margin:2px 0 0}
+.it .meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--muted);margin-top:4px}
+.it .meta b{color:var(--ink);font-weight:600}
+.it .side{text-align:right;font-size:13px;display:grid;gap:6px;justify-items:end;align-content:start}
+.it .amt{font-weight:700;font-size:14px;color:var(--ink)}
+.it .acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.note{font-size:12px;color:var(--warn)}
+.empty{padding:40px 16px;text-align:center;color:var(--muted)}
+.empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
+.skel{height:64px;margin:8px 16px;border-radius:6px;background:linear-gradient(90deg,var(--sunk),var(--surface),var(--sunk));background-size:200% 100%;animation:sh 1.2s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+.pager{display:flex;gap:8px;align-items:center;justify-content:center;padding:12px;font-size:14px;color:var(--muted)}
+</style>
+  <ul class="list" id="list" role="listbox" aria-label="Actions" tabindex="0"></ul>
+  <div class="pager" id="pager"></div>
+</div>
+
+<style>
+aside.panel{display:none;border-left:1px solid var(--rule);background:var(--surface);position:sticky;top:58px;height:calc(100vh - 58px);overflow:auto}
+main.withpanel aside.panel{display:block}
+.panel header{display:flex;gap:8px;align-items:flex-start;padding:14px 16px;border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--surface);z-index:2}
+.panel h2{font-size:18px;margin:0;line-height:1.2}.panel header p{margin:2px 0 0;color:var(--muted);font-size:13px}
+.panel header .x{margin-left:auto}
+.panel section{padding:12px 16px;border-bottom:1px solid var(--rule)}
+.panel h3{font-size:14px;margin:0 0 8px;font-weight:700}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:14px}.kv dt{color:var(--muted)}.kv dd{margin:0}
+.rows{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.rows li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between;font-size:14px;padding:6px 0;border-top:1px solid var(--rule)}
+.rows li:first-child{border-top:0}.rows .r-acts{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:12px;padding:1px 8px;border-radius:10px;background:var(--sunk);font-weight:600}
+.tag.good{color:var(--good)}.tag.bad{color:var(--bad)}.tag.warn{color:var(--warn)}
+.hist{font-size:13px;color:var(--muted);margin:0;padding-left:18px}
+@media (max-width:1100px){main.withpanel{grid-template-columns:minmax(0,1fr)}main.withpanel .listcol{display:none}aside.panel{position:static;height:auto;border-left:0}}
+@media (max-width:640px){
+  .it{grid-template-columns:minmax(0,1fr)}.it .side{text-align:left;justify-items:start}.it .acts{justify-content:flex-start}
+  .it .acts .btn:first-child{flex:1 1 100%}
+  #filtToggle{display:block;margin:8px 16px}.filters{display:none}.filters.open{display:flex}
+  .top .upd{margin-left:0}.risk .cur b{font-size:17px}
+}
+</style>
+<aside class="panel" id="panel" aria-label="Load 360"></aside>
+</main>
+
+<style>
+dialog{border:1px solid var(--rule);border-radius:10px;padding:0;width:min(520px,94vw);background:var(--surface);color:var(--ink)}
+dialog::backdrop{background:rgb(10 20 30/.45)}
+dialog form{display:grid;gap:12px;padding:18px}
+dialog h2{margin:0;font-size:18px}dialog p{margin:0;color:var(--muted);font-size:14px}
+dialog label{display:grid;gap:4px;font-weight:600;font-size:14px}
+dialog input,dialog select,dialog textarea{min-height:40px;border:1px solid var(--rule);border-radius:7px;padding:6px 10px;background:var(--bg);font-size:16px;font-weight:400}
+dialog .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+dialog .err{color:var(--bad);font-weight:600;font-size:14px;min-height:0}
+.people{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:50vh;overflow:auto}
+.people button{width:100%;text-align:left;display:flex;justify-content:space-between;gap:8px;min-height:44px;padding:6px 10px;border:1px solid var(--rule);border-radius:7px;background:var(--bg);cursor:pointer}
+.people button:disabled{opacity:.55;cursor:not-allowed}.people small{color:var(--muted)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}.keys kbd{font:600 13px Figtree,sans-serif;border:1px solid var(--rule);border-radius:4px;padding:1px 6px;background:var(--bg)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-weight:600;font-size:14px;z-index:60;max-width:92vw;pointer-events:none;opacity:0;transition:opacity .2s}
+.toast.on{opacity:1}.toast small{display:block;font-weight:400;opacity:.8}
+.denied{padding:60px 16px;text-align:center}.denied b{display:block;font-size:18px;margin-bottom:6px}
+</style>
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+{
+// ---------------------------------------------------------------- synthetic scenario (shaped like the real API)
+const NOW = Date.parse('2026-12-13T16:00:00Z'); // 09:00 MST, fixed so ages are the same in every session
+const TZ = 'America/Edmonton';
+const ROLE_PERMS = { // mirrors RolePermissions on main and #160/#161 (founder decisions 12 Dec 2026)
+  owner:['loads.view','loads.dispatch','billing.read','charges.propose','charges.approve','customers.manage','orders.terms','problems.manage','billing.hold_release','documents.upload_receipts','work.load_owner','work.assign','work.claim'],
+  admin:['loads.view','loads.dispatch','billing.read','charges.propose','customers.manage','problems.manage','work.load_owner','work.assign','work.claim'],
+  manager:['loads.view','problems.manage','billing.hold_release','work.load_owner','work.assign','work.claim'],
+  dispatcher:['loads.view','loads.dispatch','charges.propose','problems.manage','work.load_owner','work.claim'],
+  support:['loads.view','problems.manage','work.claim'],
+  accounting:['loads.view','billing.read','customers.manage','orders.terms','charges.propose','charges.approve','problems.manage','documents.upload_receipts','work.claim'],
+  driver:[]};
+const ACTION_PERM = {upload_pod:'loads.dispatch',upload_document:'loads.dispatch',upload_receipt:'documents.upload_receipts',propose_charge:'charges.propose',
+  update_charge:'charges.propose',withdraw_charge:'charges.propose',approve_charge:'charges.approve',reject_charge:'charges.approve',void_charge:'charges.approve',
+  update_customer:'customers.manage',review_order_terms:'orders.terms',resolve_problem:'problems.manage',cancel_problem:'problems.manage',release_hold:'billing.hold_release'};
+const RECEIPTS = ['rate_confirmation','lumper_receipt','scale_ticket','other_receipt'];
+const DOC_NAMES = {pod:'POD',bol:'Bill of lading',rate_confirmation:'Rate confirmation',lumper_receipt:'Lumper receipt',scale_ticket:'Scale ticket',other_receipt:'Other receipt'};
+const CODE_NAMES = {BILLING_HOLD:'Billing hold',PROBLEM_OPEN:'Open problem',POD_MISSING:'Missing POD',REQUIRED_DOCUMENT_MISSING:'Required document missing',
+  CHARGE_EVIDENCE_MISSING:'Charge needs a receipt',CURRENCY_MISMATCH:'Currency mismatch',ORDER_TERMS_REVIEW_REQUIRED:'Terms need review',
+  BILLING_CUSTOMER_MISSING:'No billing customer',LINE_HAUL_MISSING:'No approved line haul',CHARGES_PENDING:'Charges pending',BILLING_PROFILE_INCOMPLETE:'Customer details incomplete'};
+const EXPL = {BILLING_HOLD:'A problem holds billing for this load until an owner or manager releases it.',PROBLEM_OPEN:'An operational problem on this load is still open.',
+  POD_MISSING:'The load is delivered but no proof of delivery is stored.',REQUIRED_DOCUMENT_MISSING:"The customer's terms require a document that isn't stored for this load.",
+  CHARGE_EVIDENCE_MISSING:'A charge needs a stored receipt of the right type.',CURRENCY_MISMATCH:"A charge is in a different currency from the order's terms.",
+  ORDER_TERMS_REVIEW_REQUIRED:'This order has no commercial terms yet; someone must review them.',LINE_HAUL_MISSING:'No approved line haul charge yet.',
+  CHARGES_PENDING:'Charges are waiting for approval.',BILLING_PROFILE_INCOMPLETE:"The billing customer's contact details are incomplete."};
+const PRIORITY = {POD_MISSING:'high',REQUIRED_DOCUMENT_MISSING:'high',CHARGE_EVIDENCE_MISSING:'high',CURRENCY_MISMATCH:'high',ORDER_TERMS_REVIEW_REQUIRED:'high',
+  LINE_HAUL_MISSING:'normal',CHARGES_PENDING:'normal',BILLING_PROFILE_INCOMPLETE:'normal'};
+const RESOLVED_BY = {POD_MISSING:['upload_pod'],REQUIRED_DOCUMENT_MISSING:['upload_document','upload_receipt'],CHARGE_EVIDENCE_MISSING:['update_charge','withdraw_charge','void_charge'],
+  CURRENCY_MISMATCH:['void_charge','propose_charge'],ORDER_TERMS_REVIEW_REQUIRED:['review_order_terms'],LINE_HAUL_MISSING:['propose_charge','approve_charge'],
+  CHARGES_PENDING:['approve_charge','reject_charge','withdraw_charge'],BILLING_PROFILE_INCOMPLETE:['update_customer']};
+const OPERATIONAL = ['PROBLEM','POD_MISSING','REQUIRED_DOCUMENT_MISSING'];
+const LABELS = {upload_pod:'Upload POD',upload_document:'Upload document',upload_receipt:'Upload receipt',propose_charge:'Add line haul',update_charge:'Attach receipt',
+  withdraw_charge:'Withdraw',approve_charge:'Approve',reject_charge:'Reject',void_charge:'Void',update_customer:'Edit customer',review_order_terms:'Review terms',
+  resolve_problem:'Resolve',cancel_problem:'Cancel problem',release_hold:'Release hold'};
+const h = (ms) => ms*3600e3, ago = (hours) => NOW - h(hours);
+
+function scenario(){ return {
+  members:[
+    {id:'m1',name:'Priya Nair',roles:['dispatcher'],active:true},{id:'m2',name:'Luis Ortega',roles:['dispatcher'],active:true},
+    {id:'m3',name:'Marc Dubois',roles:['accounting'],active:true},{id:'m4',name:'Aisha Rahman',roles:['accounting'],active:true},
+    {id:'m5',name:'Sana Malik',roles:['manager'],active:true},{id:'m6',name:'Owen Reid',roles:['owner'],active:true},
+    {id:'m7',name:'Dev Patel',roles:['driver'],active:true},{id:'m8',name:'Tom Becker',roles:['dispatcher'],active:false}],
+  loads:[
+    {id:'L-2041',customer:'Prairie Foods',currency:'CAD',delivered:ago(66),required:['pod','bol'],terms:true,profileOk:true,owner:'m1',status:'Delivered'},
+    {id:'L-2037',customer:'Northline Retail',currency:'USD',delivered:ago(46),required:['pod','rate_confirmation'],terms:true,profileOk:true,owner:null,status:'Delivered'},
+    {id:'L-2030',customer:'Cascade Paper',currency:'CAD',delivered:ago(96),required:['pod'],terms:true,profileOk:false,owner:'m2',status:'Delivered'},
+    {id:'L-2052',customer:'Bow River Brewing',currency:'CAD',delivered:ago(20),required:['pod','bol'],terms:true,profileOk:true,owner:null,status:'Delivered'},
+    {id:'L-2048',customer:'Okanagan Fruit',currency:'CAD',delivered:ago(120),required:['pod'],terms:true,profileOk:true,owner:'m3',status:'Delivered'},
+    {id:'L-2060',customer:'Red Deer Steel',currency:null,delivered:ago(15),required:[],terms:false,profileOk:true,owner:null,status:'Delivered'},
+    {id:'L-2044',customer:'Medicine Hat Glass',currency:'USD',delivered:ago(150),required:['pod'],terms:true,profileOk:true,owner:null,status:'Delivered'},
+    {id:'L-2055',customer:'Peace Country Grain',currency:'USD',delivered:null,required:['pod'],terms:true,profileOk:true,owner:'m2',status:'In transit'}],
+  docs:[
+    {load:'L-2041',type:'pod',v:1,at:ago(64)},{load:'L-2041',type:'bol',v:1,at:ago(64)},{load:'L-2030',type:'pod',v:1,at:ago(90)},
+    {load:'L-2052',type:'pod',v:1,at:ago(19)},{load:'L-2048',type:'pod',v:1,at:ago(118)},{load:'L-2044',type:'pod',v:1,at:ago(148)}],
+  charges:[
+    {id:'c1',load:'L-2041',type:'line_haul',amount:'2850.00',currency:'CAD',status:'approved',by:'m1',proposed:ago(65),changed:ago(60),v:2,evidence:null},
+    {id:'c2',load:'L-2041',type:'lumper',amount:'140.00',currency:'CAD',status:'proposed',by:'m1',proposed:ago(30),changed:ago(30),v:1,evidence:null},
+    {id:'c3',load:'L-2037',type:'line_haul',amount:'1950.00',currency:'USD',status:'proposed',by:'m1',proposed:ago(5),changed:ago(5),v:1,evidence:null},
+    {id:'c4',load:'L-2030',type:'line_haul',amount:'3200.00',currency:'CAD',status:'approved',by:'m2',proposed:ago(95),changed:ago(80),v:2,evidence:null},
+    {id:'c5',load:'L-2030',type:'fuel_surcharge',amount:'410.00',currency:'CAD',status:'proposed',by:'m2',proposed:ago(17),changed:ago(17),v:1,evidence:null},
+    {id:'c6',load:'L-2048',type:'line_haul',amount:'2400.00',currency:'CAD',status:'approved',by:'m3',proposed:ago(119),changed:ago(110),v:2,evidence:null},
+    {id:'c7',load:'L-2048',type:'detention',amount:'250.00',currency:'USD',status:'approved',by:'m3',proposed:ago(30),changed:ago(26),v:2,evidence:null},
+    {id:'c8',load:'L-2044',type:'line_haul',amount:'2100.00',currency:'USD',status:'approved',by:'m4',proposed:ago(149),changed:ago(140),v:2,evidence:null}],
+  problems:[
+    {id:'p1',load:'L-2041',type:'rate_dispute',summary:'Customer disputes the lumper fee.',priority:'high',impact:'hold',status:'resolved',responsible:'m3',setter:'m3',opened:ago(40),holdSet:ago(40),v:2},
+    {id:'p2',load:'L-2055',type:'breakdown',summary:'Tractor down near Grande Prairie; relay driver booked.',priority:'high',impact:'none',status:'open',responsible:'m2',setter:null,opened:ago(3),holdSet:null,v:1},
+    {id:'p4',load:'L-2044',type:'customer_dispute',summary:'Receiver reports two damaged cases.',priority:'critical',impact:'hold',status:'open',responsible:'m3',setter:'m5',opened:ago(26),holdSet:ago(24.5),v:2}],
+  assignments:{'REQUIRED_DOCUMENT_MISSING:L-2052:bol':{assignee:'m8',v:1,hist:[{v:1,person:'m8',change:'assigned',by:'m5',at:ago(18),reason:'Tom is chasing the shipper'}]},
+               'CHARGES_PENDING:L-2030':{assignee:'m4',v:1,hist:[{v:1,person:'m4',change:'claimed',by:'m4',at:ago(16),reason:null}]}},
+  ownerHist:{'L-2041':[{v:1,person:'m1',by:'m1',at:ago(70)}],'L-2030':[{v:1,person:'m2',by:'m2',at:ago(100)}],'L-2048':[{v:1,person:'m3',by:'m5',at:ago(121)}],'L-2055':[{v:1,person:'m2',by:'m2',at:ago(4)}]}
+};}
+
+// ---------------------------------------------------------------- state
+let S = scenario();
+const ui = {me:'m1', tab:'mine', q:'', kind:'', pri:'', cur:'', sort:'priority', act:false, codes:new Set(), sel:null, panel:null, page:0, loading:false,
+  loadFail:false, refreshedAt:NOW, realRefreshedAt:Date.now()};
+const PAGE = 25;
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const member = (id) => S.members.find(m => m.id === id);
+const nameOf = (id) => member(id)?.name ?? 'Unknown';
+const viewer = (id) => { const m = member(id); return {id, roles: m && m.active ? m.roles : [], allow(p){ return this.roles.some(r => ROLE_PERMS[r].includes(p)); }}; };
+const rolesWith = (p) => Object.keys(ROLE_PERMS).filter(r => ROLE_PERMS[r].includes(p)).sort();
+const money = (a, c) => c + ' ' + Number(a).toLocaleString('en-CA',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtTime = (t) => new Date(t).toLocaleString('en-CA',{timeZone:TZ,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'});
+const age = (t) => { const hrs = Math.max(0, Math.floor((NOW - t)/3600e3)); return hrs < 48 ? hrs + ' h' : Math.floor(hrs/24) + ' d'; };
+
+// ---------------------------------------------------------------- the same rules as the API (ActionRequired, ChargeEligibility, ProblemService)
+function chargeActions(c, v, load){
+  const a = [];
+  if (c.status === 'proposed') {
+    if (v.allow('charges.approve') && c.by !== v.id) a.push('approve_charge','reject_charge');
+    if (v.allow('charges.propose') && c.by === v.id) a.push('withdraw_charge');
+    if (v.allow('charges.propose') && c.by === v.id && c.type === 'lumper' && !c.evidence) a.push('update_charge');
+  }
+  if (c.status === 'approved' && v.allow('charges.approve')) a.push('void_charge');
+  return a;
+}
+function problemActions(p, v){
+  const a = [];
+  if (v.allow('problems.manage') && p.status === 'open') a.push('resolve_problem','cancel_problem');
+  if (v.allow('billing.hold_release') && p.impact === 'hold' && p.setter !== v.id) a.push('release_hold');
+  return a;
+}
+function blockers(load){ // readiness BLOCKER checks of a delivered load
+  if (!load.delivered) return [];
+  const has = (t) => S.docs.some(d => d.load === load.id && d.type === t);
+  const ch = S.charges.filter(c => c.load === load.id && ['proposed','approved'].includes(c.status));
+  const out = [];
+  if (!has('pod')) out.push({code:'POD_MISSING'});
+  if (!load.terms) { out.push({code:'ORDER_TERMS_REVIEW_REQUIRED'}); }
+  else {
+    for (const t of load.required) if (t !== 'pod' && !has(t)) out.push({code:'REQUIRED_DOCUMENT_MISSING', doc:t});
+    if (!load.profileOk) out.push({code:'BILLING_PROFILE_INCOMPLETE'});
+  }
+  const pending = ch.filter(c => c.status === 'proposed');
+  if (!ch.some(c => c.type === 'line_haul' && c.status === 'approved')) out.push({code:'LINE_HAUL_MISSING', charges: ch.filter(c => c.type === 'line_haul' && c.status === 'proposed')});
+  if (pending.length) out.push({code:'CHARGES_PENDING', charges:pending, since:Math.min(...pending.map(c => c.proposed)), src:'charge_proposed'});
+  const mism = load.currency ? ch.filter(c => c.status === 'approved' && c.currency !== load.currency) : [];
+  if (mism.length) out.push({code:'CURRENCY_MISMATCH', charges:mism, since:Math.min(...mism.map(c => c.changed)), src:'charge_or_terms_saved'});
+  const ev = ch.filter(c => c.type === 'lumper' && !c.evidence);
+  if (ev.length) out.push({code:'CHARGE_EVIDENCE_MISSING', charges:ev, since:Math.min(...ev.map(c => c.changed)), src:'charge_saved'});
+  return out;
+}
+function itemsFor(v){
+  const fin = v.allow('billing.read'), items = [];
+  for (const load of S.loads) for (const b of blockers(load)) {
+    if (!fin && !OPERATIONAL.includes(b.code)) continue;
+    let acts = RESOLVED_BY[b.code].filter(x => !x.endsWith('_charge') || x === 'propose_charge');
+    if (b.code === 'REQUIRED_DOCUMENT_MISSING' && !RECEIPTS.includes(b.doc)) acts = ['upload_document'];
+    const roles = [...new Set(RESOLVED_BY[b.code].flatMap(x => rolesWith(ACTION_PERM[x])))].sort();
+    let permitted = acts.filter(x => v.allow(ACTION_PERM[x]));
+    const perCharge = (b.charges || []).map(c => ({c, acts: chargeActions(c, v, load).filter(x => RESOLVED_BY[b.code].includes(x))}));
+    for (const pc of perCharge) for (const x of pc.acts) if (!permitted.includes(x)) permitted.push(x);
+    permitted = RESOLVED_BY[b.code].filter(x => permitted.includes(x));
+    const amounts = fin && b.charges && b.charges.length ? sums(b.charges) : (fin ? [] : null);
+    items.push({id: b.code + ':' + load.id + (b.doc ? ':' + b.doc : ''), kind: kindOf(b.code), code:b.code, explanation: EXPL[b.code] + (b.doc ? ' Missing: ' + DOC_NAMES[b.doc] + '.' : ''),
+      priority: PRIORITY[b.code] || 'normal', deliveredAt: load.delivered, blockerSince: b.since ?? null, blockerSinceSource: b.src ?? null,
+      ageBasis: b.since ? 'blocker' : 'delivery', loadId: load.id, loadReference: load.id, customer: load.customer, responsibleRoles: roles,
+      permittedActions: permitted, amounts, charges: perCharge, references:{documentType:b.doc ?? null, chargeIds:(b.charges||[]).map(c => c.id)}, problem:null});
+  }
+  for (const p of S.problems) {
+    if (!(p.status === 'open' || p.impact === 'hold')) continue;
+    const load = S.loads.find(l => l.id === p.load), hold = p.impact === 'hold';
+    const roles = hold && p.status !== 'open' ? rolesWith('billing.hold_release') : hold ? [...new Set([...rolesWith('problems.manage'), ...rolesWith('billing.hold_release')])].sort() : rolesWith('problems.manage');
+    items.push({id:'PROBLEM:' + p.id, kind:'PROBLEM', code: hold ? 'BILLING_HOLD' : 'PROBLEM_OPEN', explanation: EXPL[hold ? 'BILLING_HOLD' : 'PROBLEM_OPEN'] + ' ' + p.summary,
+      priority: hold ? 'critical' : p.priority, deliveredAt: load.delivered, blockerSince: hold ? p.holdSet : p.opened, blockerSinceSource: hold ? 'hold_set' : 'problem_opened',
+      ageBasis:'blocker', loadId: load.id, loadReference: load.id, customer: load.customer, responsibleRoles: roles, permittedActions: problemActions(p, v), amounts:null,
+      charges:[], references:{problemId:p.id, problemStatus:p.status}, problem:p, problemResponsible:p.responsible});
+  }
+  return items.map(i => withOwnership(i));
+}
+const kindOf = (c) => ['POD_MISSING','REQUIRED_DOCUMENT_MISSING'].includes(c) ? 'DOCUMENT' : ['LINE_HAUL_MISSING','CHARGES_PENDING','CURRENCY_MISMATCH','CHARGE_EVIDENCE_MISSING'].includes(c) ? 'CHARGE' : 'CUSTOMER';
+function sums(charges){
+  const m = {};
+  for (const c of charges) { m[c.currency] ??= [0,0]; m[c.currency][c.status === 'approved' ? 0 : 1] += Number(c.amount); }
+  return Object.keys(m).sort().map(k => ({currency:k, approved:m[k][0].toFixed(2), pending:m[k][1].toFixed(2)}));
+}
+function canResolve(personId, item){ const m = member(personId); return !!m && m.active && item.responsibleRoles.some(r => m.roles.includes(r)); }
+function withOwnership(i){
+  const a = S.assignments[i.id], load = S.loads.find(l => l.id === i.loadId);
+  let assigned = a?.assignee ?? null, basis = 'assignment', inactive = false, cannot = false;
+  if (!assigned && i.problem) { assigned = i.problemResponsible; basis = 'problem_responsible'; }
+  if (assigned) { if (!member(assigned)?.active) { inactive = true; assigned = null; } else if (!canResolve(assigned, i)) { cannot = true; assigned = null; } }
+  let owner = load.owner;
+  if (owner) { if (!member(owner)?.active) { inactive ||= !assigned; owner = null; } else if (!canResolve(owner, i)) { cannot ||= !assigned; owner = null; } }
+  return {...i, assignedMembershipId: assigned, loadOwnerMembershipId: owner, responsibleMembershipId: assigned ?? owner,
+    responsibleBasis: assigned ? basis : owner ? 'load_owner' : 'roles', namedPersonInactive: inactive, namedPersonCannotAct: cannot, assignmentVersion: a?.v ?? 0};
+}
+function canAct(personId, itemId){ const v = viewer(personId); return !!itemsFor(v).find(i => i.id === itemId && i.permittedActions.length); }
+const RANK = {critical:0, high:1, normal:2};
+const ageFrom = (i) => i.blockerSince ?? i.deliveredAt ?? NOW;
+function inView(i, view, v){
+  if (view === 'mine') return i.responsibleMembershipId === v.id;
+  if (view === 'team') return i.responsibleRoles.some(r => v.roles.includes(r));
+  if (view === 'unassigned') return !i.responsibleMembershipId;
+  if (view === 'waiting') return !!i.responsibleMembershipId && i.responsibleMembershipId !== v.id;
+  if (view === 'holds') return i.code === 'BILLING_HOLD';
+  return true;
+}
+function loadCurrencies(id){ const l = S.loads.find(x => x.id === id); const s = new Set(l.currency ? [l.currency] : []); S.charges.filter(c => c.load === id && ['proposed','approved'].includes(c.status)).forEach(c => s.add(c.currency)); return s; }
+function filtered(v){
+  const q = ui.q.trim().toLowerCase();
+  return itemsFor(v).filter(i => (!ui.kind || i.kind === ui.kind) && (!ui.pri || i.priority === ui.pri) && (!ui.act || i.permittedActions.length)
+      && (!ui.cur || (i.deliveredAt && loadCurrencies(i.loadId).has(ui.cur))) && (!ui.codes.size || ui.codes.has(i.code))
+      && (!q || [i.loadReference, i.customer, CODE_NAMES[i.code], i.explanation].join(' ').toLowerCase().includes(q)))
+    .map(i => ui.cur && i.amounts ? {...i, amounts: i.amounts.filter(a => a.currency === ui.cur)} : i);
+}
+function sortItems(list){
+  const byLoad = (a, b) => a.loadReference.localeCompare(b.loadReference), old = (a, b) => ageFrom(a) - ageFrom(b), id = (a, b) => a.id.localeCompare(b.id);
+  return list.sort(ui.sort === 'age' ? (a, b) => old(a,b) || byLoad(a,b) || id(a,b) : ui.sort === 'load' ? (a, b) => byLoad(a,b) || old(a,b) || id(a,b)
+    : (a, b) => RANK[a.priority] - RANK[b.priority] || old(a,b) || byLoad(a,b) || id(a,b));
+}
+function revenueAtRisk(list){ // financial blockers only, each load once per currency
+  const loads = [...new Set(list.filter(i => i.kind !== 'PROBLEM' || i.code === 'BILLING_HOLD').map(i => i.loadId))].filter(id => S.loads.find(l => l.id === id).delivered);
+  return sums(S.charges.filter(c => loads.includes(c.load) && ['proposed','approved'].includes(c.status) && (!ui.cur || c.currency === ui.cur)));
+}
+
+// ---------------------------------------------------------------- rendering
+const TABS = [['mine','My work'],['team','Team queue'],['unassigned','Unassigned'],['waiting','Waiting on others'],['holds','Billing holds'],['all','All']];
+function render(){
+  const v = viewer(ui.me), off = $('tOffline').checked;
+  $('offBar').classList.toggle('on', off); $('offTime').textContent = fmtTime(ui.refreshedAt).replace(/^.*, /,'');
+  $('staleBar').classList.toggle('on', !off && ($('tStale').checked || Date.now() - ui.realRefreshedAt > 120000));
+  $('failBar').classList.toggle('on', ui.loadFail);
+  $('updated').textContent = 'Updated ' + fmtTime(ui.refreshedAt).replace(/^.*, /,'');
+  if (!v.allow('loads.view')) {
+    $('risk').innerHTML = ''; $('tabs').innerHTML = ''; $('chips').innerHTML = ''; $('pager').innerHTML = ''; closePanel(true);
+    $('list').innerHTML = '<li class="denied"><b>Your role can\'t see this list.</b>Ask an owner or admin if you need it. (Viewing as ' + esc(nameOf(ui.me)) + ', driver.)</li>';
+    return;
+  }
+  const base = filtered(v);
+  const counts = Object.fromEntries(TABS.map(([k]) => [k, base.filter(i => inView(i, k, v)).length]));
+  $('tabs').innerHTML = TABS.map(([k, label]) => `<button role="tab" type="button" id="tab-${k}" aria-selected="${ui.tab === k}" data-tab="${k}">${label}<span class="n">${counts[k]}</span></button>`).join('');
+  const list = sortItems(base.filter(i => inView(i, ui.tab, v)));
+  const fin = v.allow('billing.read'), risk = revenueAtRisk(list);
+  $('risk').hidden = !fin;
+  $('risk').innerHTML = fin ? `<h2>Revenue at risk</h2>${risk.length ? risk.map(r => `<span class="cur"><b>${esc(money(Number(r.approved) + Number(r.pending), r.currency))}</b> <small>${esc(money(r.approved, r.currency))} approved · ${esc(money(r.pending, r.currency))} pending</small></span>`).join('') : '<span class="cur"><b>None</b> <small>No load in this view has a financial blocker</small></span>'}<small>Open charges on delivered loads with a real billing blocker in this view, each load once. Currencies are never added together.</small>` : '';
+  if (ui.panel && !ui.loading) renderPanel();
+  const codesHere = [...new Set(base.filter(i => inView(i, ui.tab, v)).map(i => i.code))];
+  $('chips').innerHTML = codesHere.map(c => `<button type="button" class="chip" data-code="${c}" aria-pressed="${ui.codes.has(c)}">${esc(CODE_NAMES[c])} ${base.filter(i => inView(i, ui.tab, v) && i.code === c).length}</button>`).join('');
+  if (ui.loading) { $('list').innerHTML = '<li class="sr">Loading actions</li>' + '<li class="skel"></li>'.repeat(6); $('pager').innerHTML = ''; return; }
+  if (!list.length) {
+    const filters = ui.q || ui.kind || ui.pri || ui.cur || ui.act || ui.codes.size;
+    $('list').innerHTML = filters ? '<li class="empty"><b>No actions match these filters.</b><button class="btn" type="button" data-act="clear">Clear filters</button></li>'
+      : ui.tab === 'mine' ? `<li class="empty"><b>Nothing is assigned to you.</b>${counts.unassigned ? `<button class="btn" type="button" data-tab="unassigned">See ${counts.unassigned} unassigned</button>` : 'Checked at ' + esc(fmtTime(ui.refreshedAt))}</li>`
+      : `<li class="empty"><b>Nothing needs attention here right now.</b>Checked at ${esc(fmtTime(ui.refreshedAt))}</li>`;
+    $('pager').innerHTML = ''; return;
+  }
+  const pages = Math.ceil(list.length / PAGE); ui.page = Math.min(ui.page, pages - 1);
+  const shown = list.slice(ui.page * PAGE, ui.page * PAGE + PAGE);
+  $('list').innerHTML = shown.map(i => row(i, v, off)).join('');
+  $('pager').innerHTML = pages > 1 ? `<button class="btn" type="button" data-page="${ui.page - 1}" ${ui.page ? '' : 'disabled'}>Previous</button> Page ${ui.page + 1} of ${pages} · ${list.length} items <button class="btn" type="button" data-page="${ui.page + 1}" ${ui.page < pages - 1 ? '' : 'disabled'}>Next</button>` : `${list.length} item${list.length === 1 ? '' : 's'}`;
+}
+function who(i){
+  const basis = {assignment:'assigned', problem_responsible:'problem owner', load_owner:'load owner'}[i.responsibleBasis];
+  const name = i.responsibleMembershipId ? (i.responsibleMembershipId === ui.me ? 'You' : nameOf(i.responsibleMembershipId)) + ` (${basis})` : i.responsibleRoles.join(', ') + ' (roles)';
+  return name;
+}
+function ageText(i){
+  if (i.ageBasis === 'blocker') return ({hold_set:'held ',charge_proposed:'pending ',problem_opened:'open ',charge_saved:'since charge saved ',charge_or_terms_saved:'since charge or terms changed '})[i.blockerSinceSource] + age(i.blockerSince);
+  return i.deliveredAt ? 'delivered ' + age(i.deliveredAt) + ' ago' : '';
+}
+function ownershipButtons(i, v){
+  const b = [];
+  const holder = S.assignments[i.id]?.assignee;
+  if (holder === v.id) b.push('give_back');
+  else if (v.allow('work.claim') && i.permittedActions.length && i.responsibleBasis !== 'assignment' && i.responsibleBasis !== 'problem_responsible') b.push('claim');
+  else if (v.allow('work.claim') && i.permittedActions.length && i.responsibleBasis === 'problem_responsible' && i.responsibleMembershipId !== v.id) b.push('claim');
+  if (v.allow('work.assign')) b.push('assign');
+  return b;
+}
+const OWN_LABEL = {claim:'Claim', give_back:'Give back', assign:'Assign…'};
+function row(i, v, off){
+  const dis = off ? ' aria-disabled="true" title="Actions are paused while offline"' : '';
+  const acts = i.permittedActions.map((a, n) => `<button class="btn ${n ? '' : 'pri'}" type="button" data-do="${a}" data-item="${esc(i.id)}"${dis} aria-label="${esc(LABELS[a] + ' for ' + i.loadReference)}">${esc(LABELS[a])}</button>`).join('')
+    + ownershipButtons(i, v).map(a => `<button class="btn" type="button" data-own="${a}" data-item="${esc(i.id)}"${dis} aria-label="${esc((a === 'assign' && i.responsibleBasis === 'assignment' ? 'Reassign' : OWN_LABEL[a]) + ' ' + CODE_NAMES[i.code] + ' on ' + i.loadReference)}">${a === 'assign' && i.responsibleBasis === 'assignment' ? 'Reassign…' : OWN_LABEL[a]}</button>`).join('')
+    + `<button class="btn" type="button" data-open="${esc(i.id)}">Open</button>`;
+  const amt = i.amounts && i.amounts.length ? i.amounts.map(a => esc(money(Number(a.approved) + Number(a.pending), a.currency))).join(' · ') : '';
+  const dot = {critical:'●', high:'▲', normal:'■'}[i.priority];
+  return `<li class="it" role="option" id="row-${esc(i.id)}" data-row="${esc(i.id)}" aria-selected="${ui.sel === i.id}">
+    <div class="pri p-${i.priority}"><span class="dot" aria-hidden="true">${dot}</span>${i.priority[0].toUpperCase() + i.priority.slice(1)}</div>
+    <div><h3>${esc(CODE_NAMES[i.code])} · <span class="ref">${esc(i.loadReference)}</span> <span style="font-weight:500;color:var(--muted)">${esc(i.customer)}</span></h3>
+      <p class="ex">${esc(i.explanation)}${i.problem && i.problem.status !== 'open' ? ' <b>Resolved — waiting for financial release.</b>' : ''}</p>
+      <div class="meta"><span title="${esc(i.ageBasis === 'blocker' ? 'Since ' + fmtTime(i.blockerSince) : i.deliveredAt ? 'Delivered ' + fmtTime(i.deliveredAt) : '')}"><b>${esc(ageText(i))}</b></span><span>${esc(who(i))}</span>
+      ${i.namedPersonInactive ? '<span class="note">The named person is no longer active, so it goes to the next in line</span>' : ''}${i.namedPersonCannotAct ? "<span class=\"note\">The named person can't act on this item, so it goes to the next in line</span>" : ''}</div></div>
+    <div class="side">${amt ? `<span class="amt">${amt}</span>` : ''}<div class="acts">${acts}</div></div></li>`;
+}
+
+// ---------------------------------------------------------------- Load 360 panel
+function openPanel(itemId){ const i = itemsFor(viewer(ui.me)).find(x => x.id === itemId); if (!i) return; ui.sel = itemId; ui.panel = {load:i.loadId, item:itemId}; $('main').classList.add('withpanel'); render(); renderPanel(); setTimeout(() => $('panelClose')?.focus(), 0); }
+function closePanel(silent){ const was = ui.panel?.item; ui.panel = null; $('main').classList.remove('withpanel'); $('panel').innerHTML = ''; if (!silent) { render(); if (was) document.getElementById('row-' + was)?.focus?.(); } }
+function renderPanel(){
+  const v = viewer(ui.me), load = S.loads.find(l => l.id === ui.panel.load), fin = v.allow('billing.read'), off = $('tOffline').checked;
+  const dis = off ? ' aria-disabled="true" title="Actions are paused while offline"' : '';
+  const items = itemsFor(v).filter(i => i.loadId === load.id);
+  const docs = S.docs.filter(d => d.load === load.id).sort((a, b) => b.at - a.at);
+  const charges = S.charges.filter(c => c.load === load.id);
+  const probs = S.problems.filter(p => p.load === load.id);
+  const sel = items.find(i => i.id === ui.panel.item);
+  const a = S.assignments[ui.panel.item];
+  const ownerOpts = S.members.filter(m => m.active && m.roles.some(r => r !== 'driver')).map(m => `<option value="${m.id}" ${load.owner === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+  $('panel').innerHTML = `<header><div><h2>${esc(load.id)} · ${esc(load.customer)}</h2><p>${esc(load.status)}${load.delivered ? ' · delivered ' + esc(fmtTime(load.delivered)) : ''}${load.currency ? ' · order currency ' + esc(load.currency) : ''}</p></div><button class="btn x" id="panelClose" type="button" aria-label="Close Load 360">Close</button></header>
+  <section><h3>Ownership</h3><dl class="kv"><dt>Load owner</dt><dd>${load.owner ? esc(nameOf(load.owner)) + (member(load.owner)?.active ? '' : ' (inactive)') : 'None'}</dd></dl>
+    ${v.allow('work.load_owner') ? `<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:14px">Set owner <select id="ownerSel" style="min-height:36px;border:1px solid var(--rule);border-radius:7px;background:var(--bg)"><option value="">None</option>${ownerOpts}</select><button class="btn" type="button" data-act="setOwner"${dis}>Save</button></label>` : ''}
+    ${(S.ownerHist[load.id] || []).length ? `<ol class="hist">${S.ownerHist[load.id].map(e => `<li>v${e.v}: ${e.person ? esc(nameOf(e.person)) : 'cleared'} by ${esc(nameOf(e.by))}, ${esc(fmtTime(e.at))}</li>`).join('')}</ol>` : ''}</section>
+  <section><h3>Blockers on this load (${items.length})</h3><ul class="rows">${items.map(i => `<li><span><b>${esc(CODE_NAMES[i.code])}</b> · ${esc(who(i))}</span><span class="r-acts">${i.permittedActions.map(x => `<button class="btn" type="button" data-do="${x}" data-item="${esc(i.id)}"${dis}>${esc(LABELS[x])}</button>`).join('')}<button class="btn" type="button" data-sel="${esc(i.id)}" aria-pressed="${i.id === ui.panel.item}">History</button></span></li>`).join('') || '<li>No blockers you can see.</li>'}</ul></section>
+  ${sel ? `<section><h3>Assignment history · ${esc(CODE_NAMES[sel.code])}</h3>${a ? `<ol class="hist">${a.hist.map(e => `<li>v${e.v}: ${esc(e.change)}${e.person ? ' to ' + esc(nameOf(e.person)) : ''} by ${esc(nameOf(e.by))}, ${esc(fmtTime(e.at))}${e.reason ? ' — “' + esc(e.reason) + '”' : ''}</li>`).join('')}</ol>` : '<p style="margin:0;color:var(--muted);font-size:14px">Never assigned. Responsibility comes from ' + esc(sel.responsibleBasis.replace('_',' ')) + '.</p>'}</section>` : ''}
+  <section><h3>Documents</h3><ul class="rows">${docs.map(d => `<li><span>${esc(DOC_NAMES[d.type])} <span class="tag">v${d.v}</span></span><span style="color:var(--muted);font-size:13px">${esc(fmtTime(d.at))} · virus-scanned</span></li>`).join('') || '<li>No documents stored.</li>'}</ul>
+    ${(v.allow('loads.dispatch') || v.allow('documents.upload_receipts')) && load.delivered ? `<button class="btn" type="button" data-act="upload" data-load="${load.id}" style="margin-top:8px"${dis}>Upload a document</button>` : ''}</section>
+  <section><h3>Charges</h3>${fin ? `<ul class="rows">${charges.map(c => { const ca = chargeActions(c, v, load); return `<li><span>${esc(c.type.replace('_',' '))} · <b>${esc(money(c.amount, c.currency))}</b> <span class="tag ${c.status === 'approved' ? 'good' : c.status === 'proposed' ? 'warn' : ''}">${esc(c.status)}</span>${c.type === 'lumper' ? (c.evidence ? ' <span class="tag good">receipt attached</span>' : ' <span class="tag bad">no receipt</span>') : ''}<br><small style="color:var(--muted)">proposed by ${esc(nameOf(c.by))} ${esc(fmtTime(c.proposed))} · v${c.v}</small></span><span class="r-acts">${ca.map(x => `<button class="btn" type="button" data-charge="${x}" data-id="${c.id}"${dis}>${esc(LABELS[x])}</button>`).join('')}</span></li>`; }).join('') || '<li>No charges.</li>'}</ul>` : '<p style="margin:0;color:var(--muted);font-size:14px">Charges need billing access.</p>'}</section>
+  <section><h3>Problems</h3><ul class="rows">${probs.map(p => `<li><span><b>${esc(p.type.replace('_',' '))}</b> <span class="tag ${p.impact === 'hold' ? 'bad' : ''}">${p.impact === 'hold' ? 'holds billing' : 'no billing impact'}</span> <span class="tag">${esc(p.status)}</span><br><small style="color:var(--muted)">${esc(p.summary)} Responsible: ${esc(nameOf(p.responsible))}.${p.setter ? ' Hold set by ' + esc(nameOf(p.setter)) + '.' : ''}</small></span><span class="r-acts">${problemActions(p, v).map(x => `<button class="btn" type="button" data-do="${x}" data-item="PROBLEM:${p.id}"${dis}>${esc(LABELS[x])}</button>`).join('')}</span></li>`).join('') || '<li>No problems.</li>'}</ul></section>`;
+}
+
+// ---------------------------------------------------------------- writes (simulated, with the real endpoint shown on request)
+let toastTimer;
+function toast(msg, api){ const t = $('toast'); t.innerHTML = esc(msg) + (api && $('tApi').checked ? '<small>' + esc(api) + '</small>' : ''); t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3200); }
+function write(api, apply, okMsg, onError){ // returns true when saved
+  if ($('tOffline').checked) { toast("You're offline. Nothing was saved."); return false; }
+  if ($('tFail').checked) { $('tFail').checked = false; const m = "We couldn't save that. Nothing changed. Try again."; if (onError) onError(m); else toast(m); return false; }
+  if ($('tConflict').checked) { $('tConflict').checked = false; const m = 'Someone else changed this at the same time. We reloaded it; check and try again.'; if (onError) onError(m, 'conflict'); else toast(m); return 'conflict'; }
+  apply(); toast(okMsg, api); render(); return true;
+}
+function dialog(html, onSubmit){
+  const f = $('dlgForm'); f.innerHTML = html + '<p class="err" id="dlgErr" role="alert"></p>';
+  f.onsubmit = (e) => { e.preventDefault(); const err = (m) => { $('dlgErr').textContent = m; }; if (e.submitter?.value === 'cancel') { $('dlg').close(); return; } if (onSubmit(new FormData(f), err) !== false) $('dlg').close(); };
+  $('dlg').showModal(); f.querySelector('input,select,textarea,button')?.focus();
+}
+const btns = (ok, cls) => `<div class="row"><button class="btn" value="cancel" type="submit" formnovalidate>Cancel</button><button class="btn ${cls || 'pri'}" value="ok" type="submit">${esc(ok)}</button></div>`;
+const itemById = (id) => itemsFor(viewer(ui.me)).find(i => i.id === id);
+const nextV = (o) => (o.v = (o.v || 0) + 1);
+
+function doAction(action, itemId){
+  const i = itemById(itemId); if (!i) return;
+  const load = S.loads.find(l => l.id === i.loadId), me = ui.me;
+  if (action === 'upload_pod' || action === 'upload_document' || action === 'upload_receipt') return uploadDialog(load.id, action === 'upload_pod' ? 'pod' : i.references.documentType, action === 'upload_receipt');
+  if (['approve_charge','reject_charge','withdraw_charge','update_charge','void_charge'].includes(action)) {
+    const c = i.charges.find(pc => pc.acts.includes(action))?.c; if (c) return chargeAction(action, c.id); return;
+  }
+  if (action === 'propose_charge' && !load.currency) return toast("Review this order's terms first: the charge currency comes from them.");
+  if (action === 'propose_charge') return dialog(`<h2>Add line haul · ${esc(load.id)}</h2><p>Proposed charges need approval by someone else (accounting or owner).</p><label>Amount (${esc(load.currency)})<input name="amt" inputmode="decimal" required pattern="\\d{1,7}(\\.\\d{1,2})?" placeholder="2600.00"></label>${btns('Propose')}`,
+    (fd, err) => { const amt = Number(fd.get('amt')).toFixed(2); const r = write('POST /api/v1/loads/' + load.id + '/charges', () => S.charges.push({id:'c' + (S.charges.length + 1), load:load.id, type:'line_haul', amount:amt, currency:load.currency, status:'proposed', by:me, proposed:NOW, changed:NOW, v:1, evidence:null}), 'Line haul proposed on ' + load.id, (m) => err(m)); return r === true; });
+  if (action === 'update_customer') return dialog(`<h2>Edit customer · ${esc(load.customer)}</h2><p>Billing contact details. Synthetic data.</p><label>Billing email<input name="em" type="email" required value="ap@cascade-paper.example"></label><label>Street address<input name="ad" required value="1 Synthetic Way"></label><label>City<input name="ci" required value="Calgary"></label>${btns('Save customer')}`,
+    (fd, err) => write('PUT /api/v1/customers/{id}', () => { load.profileOk = true; }, 'Customer details saved', (m) => err(m)) === true);
+  if (action === 'review_order_terms') return dialog(`<h2>Review terms · ${esc(load.id)}</h2><p>Records version 1 of this order's commercial terms from the customer's profile as it is now. Nothing is applied without this review.</p><label>Billing currency<select name="cur"><option>CAD</option><option>USD</option></select></label><label>Reason<input name="why" required value="Reviewed existing order"></label>${btns('Record terms')}`,
+    (fd, err) => write('POST /api/v1/orders/{id}/terms', () => { load.terms = true; load.currency = fd.get('cur'); load.required = ['pod']; }, 'Terms recorded for ' + load.id, (m) => err(m)) === true);
+  if (['resolve_problem','cancel_problem','release_hold'].includes(action)) {
+    const p = i.problem || S.problems.find(x => 'PROBLEM:' + x.id === itemId);
+    const t = {resolve_problem:['Resolve problem','How was it resolved?','Resolve'], cancel_problem:['Cancel problem','Why cancel it?','Cancel problem'], release_hold:['Release billing hold','Why can billing go on? (required)','Release hold on ' + load.id]}[action];
+    return dialog(`<h2>${t[0]} · ${esc(load.id)}</h2><p>${esc(p.summary)}${action !== 'release_hold' && p.impact === 'hold' ? ' Resolving does not end the billing hold: an owner or manager releases it.' : ''}</p><label>${t[1]}<textarea name="txt" required maxlength="300" rows="3"></textarea></label>${btns(t[2], action === 'release_hold' ? 'warn' : 'pri')}`,
+      (fd, err) => write('POST /api/v1/loads/' + load.id + '/problems/' + p.id + '/' + {resolve_problem:'resolve',cancel_problem:'cancel',release_hold:'release-hold'}[action], () => {
+        if (action === 'release_hold') { p.impact = 'none'; p.setter = null; } else p.status = action === 'resolve_problem' ? 'resolved' : 'cancelled'; nextV(p); },
+        {resolve_problem:'Problem resolved on ',cancel_problem:'Problem cancelled on ',release_hold:'Hold released on '}[action] + load.id, (m) => err(m)) === true);
+  }
+}
+function chargeAction(action, chargeId){
+  const c = S.charges.find(x => x.id === chargeId), load = S.loads.find(l => l.id === c.load), api = 'POST /api/v1/loads/' + c.load + '/charges/' + c.id + '/';
+  const label = c.type.replace('_',' ') + ' ' + money(c.amount, c.currency);
+  if (action === 'approve_charge') return write(api + 'approve', () => { c.status = 'approved'; nextV(c); c.changed = NOW; }, 'Approved ' + label + ' on ' + c.load);
+  if (action === 'update_charge') {
+    const rec = S.docs.filter(d => d.load === c.load && d.type === 'lumper_receipt');
+    if (!rec.length) return dialog(`<h2>Attach receipt</h2><p>No lumper receipt is stored for ${esc(c.load)} yet. Upload it first, then attach it.</p><div class="row"><button class="btn" value="cancel" type="submit">Close</button><button class="btn pri" value="ok" type="submit">Upload receipt</button></div>`, () => { setTimeout(() => uploadDialog(c.load, 'lumper_receipt', true), 0); });
+    return dialog(`<h2>Attach receipt · ${esc(label)}</h2><label>Receipt<select name="d">${rec.map(d => `<option value="${d.v}">Lumper receipt v${d.v}</option>`).join('')}</select></label>${btns('Attach')}`,
+      (fd, err) => write('PUT /api/v1/loads/' + c.load + '/charges/' + c.id, () => { c.evidence = 'lumper_receipt v' + fd.get('d'); nextV(c); c.changed = NOW; }, 'Receipt attached to ' + label, (m) => err(m)) === true);
+  }
+  const t = {reject_charge:['Reject charge','Reason','Reject','warn','reject'], withdraw_charge:['Withdraw charge','Reason (optional)','Withdraw','warn','withdraw'], void_charge:['Void charge','Reason','Void','warn','void']}[action];
+  dialog(`<h2>${t[0]} · ${esc(label)}</h2><p>${esc(c.load)}, proposed by ${esc(nameOf(c.by))}.</p><label>${t[1]}<textarea name="txt" ${action === 'withdraw_charge' ? '' : 'required'} maxlength="300" rows="2"></textarea></label>${btns(t[2], t[3])}`,
+    (fd, err) => write(api + t[4], () => { c.status = {reject_charge:'rejected', withdraw_charge:'withdrawn', void_charge:'voided'}[action]; nextV(c); c.changed = NOW; }, t[2] + ' done: ' + label, (m) => err(m)) === true);
+}
+function uploadDialog(loadId, type, receiptsOnly){
+  const v = viewer(ui.me), allowed = Object.keys(DOC_NAMES).filter(t => (v.allow('loads.dispatch') && !receiptsOnly) || (v.allow('documents.upload_receipts') && RECEIPTS.includes(t)));
+  if (!allowed.length) return toast("Your role can't upload documents.");
+  dialog(`<h2>Upload a document · ${esc(loadId)}</h2><p>PDF, JPEG or PNG, up to 20 MB. Every file is virus-scanned before it is stored. HEIC photos aren't accepted yet.</p>
+    <label>Document type<select name="t">${allowed.map(t => `<option value="${t}" ${t === type ? 'selected' : ''}>${DOC_NAMES[t]}</option>`).join('')}</select></label>
+    <label>File<input name="f" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif" required></label>${btns('Upload')}`,
+    (fd, err) => {
+      const f = fd.get('f'), t = fd.get('t'), ext = (f?.name || '').split('.').pop().toLowerCase();
+      if (!f || !f.name) { err('Choose a file.'); return false; }
+      if (f.size > 20 * 1024 * 1024) { err('That file is over 20 MB. Choose a smaller one.'); return false; }
+      if (['heic','heif'].includes(ext)) { err("HEIC photos aren't accepted yet. Choose a JPEG, PNG or PDF."); return false; }
+      if (!['pdf','jpg','jpeg','png'].includes(ext)) { err('Only PDF, JPEG or PNG files can be uploaded.'); return false; }
+      $('dlgErr').textContent = ''; $('dlgErr').style.color = 'var(--muted)'; $('dlgErr').textContent = 'Scanning for viruses…';
+      const btn = $('dlgForm').querySelector('button[value=ok]'); btn.disabled = true;
+      setTimeout(() => {
+        $('dlgErr').style.color = ''; btn.disabled = false;
+        const api = v.allow('loads.dispatch') && !receiptsOnly ? 'POST /api/v1/loads/' + loadId + '/documents' : 'POST /api/v1/loads/' + loadId + '/receipts';
+        const r = write(api, () => { const n = S.docs.filter(d => d.load === loadId && d.type === t).length + 1; S.docs.push({load:loadId, type:t, v:n, at:NOW}); }, DOC_NAMES[t] + ' stored on ' + loadId + ' (scanned clean)', (m) => err(m));
+        if (r === true) $('dlg').close();
+      }, $('tSlow').checked ? 2200 : 900);
+      return false;
+    });
+}
+
+// ---------------------------------------------------------------- ownership (claim, give back, assign, reassign, load owner)
+function hist(itemId, person, change, reason){ const a = S.assignments[itemId] ??= {assignee:null, v:0, hist:[]}; a.v++; a.assignee = person; a.hist.push({v:a.v, person, change, by:ui.me, at:NOW, reason:reason || null}); }
+function own(action, itemId){
+  const i = itemById(itemId); if (!i) return;
+  const label = CODE_NAMES[i.code] + ' on ' + i.loadReference;
+  if (action === 'claim') {
+    const r = write('POST /api/v1/work/items/' + itemId + '/claim', () => hist(itemId, ui.me, 'claimed'), 'You claimed ' + label);
+    if (r === 'conflict') { hist(itemId, ui.me === 'm2' ? 'm1' : 'm2', 'claimed'); toast('Someone else just took this. The row shows who.'); render(); }
+    return;
+  }
+  if (action === 'give_back') return write('POST /api/v1/work/items/' + itemId + '/release', () => hist(itemId, null, 'released'), 'You gave back ' + label);
+  if (action === 'assign') {
+    const current = S.assignments[itemId]?.assignee;
+    const people = S.members.filter(m => m.roles[0] !== 'driver').map(m => {
+      let why = '';
+      if (!m.active) why = 'No longer active';
+      else if (!canAct(m.id, itemId)) why = i.problem && i.problem.setter === m.id ? 'Set this hold, so can’t release it' : !viewer(m.id).allow('billing.read') && !OPERATIONAL.includes(i.id.split(':')[0]) ? 'Can’t see billing items' : 'Can’t act on this item';
+      return {m, why};
+    });
+    dialog(`<h2>${current ? 'Reassign' : 'Assign'} · ${esc(label)}</h2><p>Only people who can act on this item can be given it. Assignment never adds permissions.</p>
+      <ul class="people">${people.map(({m, why}) => `<li><button type="button" data-pick="${m.id}" ${why ? 'disabled' : ''}><span>${esc(m.name)}${m.id === current ? ' (has it)' : ''}</span><small>${esc(why || m.roles.join(', '))}</small></button></li>`).join('')}</ul>
+      <label>Reason (optional)<input name="why" maxlength="300"></label>
+      <div class="row">${current ? '<button class="btn warn" type="button" data-pick="">Unassign</button>' : ''}<button class="btn" value="cancel" type="submit">Cancel</button></div>`, () => true);
+    $('dlgForm').querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
+      const person = b.dataset.pick || null, reason = $('dlgForm').elements.why.value;
+      const r = write('POST /api/v1/work/items/' + itemId + '/assign', () => hist(itemId, person, person ? (current ? 'reassigned' : 'assigned') : 'unassigned', reason),
+        person ? label + ' assigned to ' + nameOf(person) : label + ' unassigned', (m) => { $('dlgErr').textContent = m; });
+      if (r === true) $('dlg').close();
+    }));
+  }
+}
+
+// ---------------------------------------------------------------- loading, refresh, saved filters, keyboard
+function load(fn){ ui.loading = true; render(); setTimeout(() => { ui.loading = false; if ($('tLoadFail').checked) { $('tLoadFail').checked = false; ui.loadFail = true; $('corr').textContent = 'Correlation ID 7f3a-synthetic'; } else { ui.loadFail = false; ui.realRefreshedAt = Date.now(); $('tStale').checked = false; } fn?.(); render(); }, $('tSlow').checked ? 2200 : 500); }
+const SAVED_KEY = 'fleetops.v6.savedFilters';
+function savedList(){ try { return JSON.parse(localStorage.getItem(SAVED_KEY) || '[]'); } catch { return []; } }
+function renderSaved(){ const s = savedList(); $('fSaved').innerHTML = '<option value="">Saved filters…</option>' + s.map((f, n) => `<option value="${n}">${esc(f.name)}</option>`).join('') + (s.length ? '<option value="del">Delete all saved…</option>' : ''); }
+function syncFilters(){ $('fKind').value = ui.kind; $('fPri').value = ui.pri; $('fCur').value = ui.cur; $('fSort').value = ui.sort; $('fAct').checked = ui.act; $('q').value = ui.q; }
+function visibleRows(){ return [...document.querySelectorAll('#list [data-row]')].map(r => r.dataset.row); }
+function moveSel(d){ const rows = visibleRows(); if (!rows.length) return; const n = Math.max(0, Math.min(rows.length - 1, rows.indexOf(ui.sel) + d)); ui.sel = rows[n]; render(); document.getElementById('row-' + ui.sel)?.scrollIntoView({block:'nearest'}); }
+
+$('viewAs').innerHTML = S.members.filter(m => m.active).map(m => `<option value="${m.id}">${esc(m.name)} — ${m.roles.join(', ')}</option>`).join('');
+const defaultTab = () => { const v = viewer(ui.me); ui.tab = v.allow('loads.view') && !filtered(v).some(i => inView(i, 'mine', v)) ? 'team' : 'mine'; };
+$('viewAs').addEventListener('change', (e) => { ui.me = e.target.value; ui.sel = null; closePanel(true); ui.codes.clear(); ui.page = 0; load(defaultTab); });
+$('q').addEventListener('input', (e) => { ui.q = e.target.value; ui.page = 0; render(); });
+for (const [id, key] of [['fKind','kind'],['fPri','pri'],['fCur','cur'],['fSort','sort']]) $(id).addEventListener('change', (e) => { ui[key] = e.target.value; ui.page = 0; render(); });
+$('fAct').addEventListener('change', (e) => { ui.act = e.target.checked; ui.page = 0; render(); });
+$('clearFilt').addEventListener('click', () => { Object.assign(ui, {q:'', kind:'', pri:'', cur:'', act:false, page:0}); ui.codes.clear(); syncFilters(); render(); });
+$('saveFilt').addEventListener('click', () => dialog('<h2>Save these filters</h2><label>Name<input name="n" required maxlength="40" placeholder="My USD charges"></label>' + btns('Save'), (fd) => {
+  const s = savedList(); s.push({name:fd.get('n'), tab:ui.tab, q:ui.q, kind:ui.kind, pri:ui.pri, cur:ui.cur, sort:ui.sort, act:ui.act, codes:[...ui.codes]});
+  try { localStorage.setItem(SAVED_KEY, JSON.stringify(s)); toast('Filters saved'); } catch { toast('Saving filters isn’t available in this browser'); } renderSaved(); }));
+$('fSaved').addEventListener('change', (e) => { const val = e.target.value; if (val === 'del') { try { localStorage.removeItem(SAVED_KEY); } catch {} renderSaved(); toast('Saved filters deleted'); return; }
+  const f = savedList()[Number(val)]; if (!f) return; Object.assign(ui, {tab:f.tab, q:f.q, kind:f.kind, pri:f.pri, cur:f.cur, sort:f.sort, act:f.act, page:0}); ui.codes = new Set(f.codes); syncFilters(); e.target.value = ''; render(); });
+$('refresh').addEventListener('click', () => load());
+$('filtToggle').addEventListener('click', (e) => { const o = $('filters').classList.toggle('open'); e.target.setAttribute('aria-expanded', o); });
+$('tReset').addEventListener('click', () => { S = scenario(); ui.sel = null; closePanel(true); load(); toast('Scenario reset'); });
+for (const id of ['tOffline','tStale']) $(id).addEventListener('change', () => { render(); if (ui.panel) renderPanel(); });
+$('helpBtn').addEventListener('click', showHelp);
+function showHelp(){ dialog(`<h2>Keyboard shortcuts</h2><div class="keys"><kbd>1</kbd>–<kbd>6</kbd><span>Switch tabs</span><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>j</kbd> <kbd>k</kbd><span>Move between rows</span><kbd>Enter</kbd><span>First permitted action</span><kbd>o</kbd><span>Open Load 360</span><kbd>c</kbd><span>Claim</span><kbd>g</kbd><span>Give back</span><kbd>a</kbd><span>Assign or reassign (owner, admin, manager)</span><kbd>/</kbd><span>Search</span><kbd>Esc</kbd><span>Close the panel or dialog</span><kbd>?</kbd><span>This list</span></div><div class="row"><button class="btn pri" value="cancel" type="submit">Close</button></div>`, () => true); }
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button,[data-row]'); if (!t) return;
+  if (t.getAttribute('aria-disabled') === 'true') { toast("You're offline. Actions are paused."); return; }
+  const d = t.dataset;
+  if (d.tab) { ui.tab = d.tab; ui.page = 0; ui.codes.clear(); render(); document.getElementById('tab-' + d.tab)?.focus(); return; }
+  if (d.code) { ui.codes.has(d.code) ? ui.codes.delete(d.code) : ui.codes.add(d.code); ui.page = 0; render(); return; }
+  if (d.page !== undefined && t.tagName === 'BUTTON') { ui.page = Number(d.page); render(); return; }
+  if (d.do) { e.stopPropagation(); doAction(d.do, d.item); return; }
+  if (d.own) { e.stopPropagation(); own(d.own, d.item); return; }
+  if (d.charge) { chargeAction(d.charge, d.id); return; }
+  if (d.open) { openPanel(d.open); return; }
+  if (d.sel) { ui.panel.item = d.sel; ui.sel = d.sel; render(); renderPanel(); return; }
+  if (d.act === 'refresh') { load(); return; }
+  if (d.act === 'clear') { $('clearFilt').click(); return; }
+  if (d.act === 'upload') { uploadDialog(d.load, null, !viewer(ui.me).allow('loads.dispatch')); return; }
+  if (d.act === 'setOwner') { const load = S.loads.find(l => l.id === ui.panel.load), val = $('ownerSel').value || null; if (val === load.owner) return toast('No change');
+    write('PUT /api/v1/loads/' + load.id + '/owner', () => { load.owner = val; (S.ownerHist[load.id] ??= []).push({v:(S.ownerHist[load.id].length + 1), person:val, by:ui.me, at:NOW}); }, val ? 'Load owner set to ' + nameOf(val) : 'Load owner cleared'); return; }
+  if (t.id === 'panelClose') { closePanel(); return; }
+  if (d.row && !e.target.closest('button')) { ui.sel = d.row; render(); }
+});
+document.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-row]'); if (r && !e.target.closest('button')) openPanel(r.dataset.row); });
+document.addEventListener('keydown', (e) => {
+  if ($('dlg').open) return;
+  if (e.target.matches('input,select,textarea')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === 'Escape') { if (ui.panel) closePanel(); return; }
+  if (e.key === '/') { e.preventDefault(); $('q').focus(); return; }
+  if (e.key === '?') { showHelp(); return; }
+  if (/^[1-6]$/.test(e.key)) { ui.tab = TABS[Number(e.key) - 1][0]; ui.page = 0; ui.codes.clear(); render(); return; }
+  if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); moveSel(1); return; }
+  if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); moveSel(-1); return; }
+  if (!ui.sel) return;
+  const i = itemById(ui.sel); if (!i) return;
+  if ($('tOffline').checked && ['Enter','c','g','a'].includes(e.key)) { toast("You're offline. Actions are paused."); return; }
+  if (e.key === 'Enter' && i.permittedActions[0]) doAction(i.permittedActions[0], i.id);
+  else if (e.key === 'o') openPanel(i.id);
+  else if (e.key === 'c' && ownershipButtons(i, viewer(ui.me)).includes('claim')) own('claim', i.id);
+  else if (e.key === 'g' && ownershipButtons(i, viewer(ui.me)).includes('give_back')) own('give_back', i.id);
+  else if (e.key === 'a' && viewer(ui.me).allow('work.assign')) own('assign', i.id);
+});
+setInterval(() => { if (!ui.loading) render(); }, 30000);
+renderSaved(); load(defaultTab);
+}
+</script>
+</body>
+</html>

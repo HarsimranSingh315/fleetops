@@ -1,7 +1,10 @@
 # ADR-0027: `billing.blockers.read` — managers see billing blockers without the money
 
-- **Status:** **Proposed** (13 Dec 2026). Not approved by the founder. Not implemented. To be compared with real
-  managers in UX-01 ([testing package](../ux/ux-01-testing-package.md), manager comparison).
+- **Status:** **Proposed** (13 Dec 2026). Codex recommends approval in principle for prototype testing, with
+  production approval after carrier feedback. **Not approved by the founder. Not implemented.** To be compared with
+  real managers in UX-01 ([testing package](../ux/ux-01-testing-package.md), manager comparison).
+- **Depends on:** [ADR-0028](0028-financial-read-authorization.md) for charge reads and financial documents (see
+  "Limits" below).
 - **Issue:** #104 (UX-01), #153 (work ownership), tracker #94
 
 ## Context
@@ -16,8 +19,9 @@ charge list. The founder has kept money away from managers so far.
 
 What a manager can already see today (checked on main, ad20d4a): the board, problems and billing holds (and release
 holds set by someone else), customers read-only (`customers.view`: contact details, billing currency, payment terms
-in days, required documents), and order terms (the same fields, no rates). Rates and amounts exist only in charges,
-behind `billing.read`.
+in days, required documents), and order terms (the same fields, no rates). A manager can't read charges (no
+`charges.propose`), but **can download rate confirmations and receipts** through the documents endpoints
+(`loads.view`); see [financial-visibility.md](../engineering/financial-visibility.md), finding FV-2.
 
 ## Proposal
 
@@ -40,10 +44,20 @@ behind `billing.read`.
    reassign, unassign, history). The recipient rule from #163 is unchanged: the recipient must be able to act on that
    item themselves (for example accounting, not the person who proposed the charge). Claiming still needs the
    claimer to be able to act now, so a manager can't claim a billing item.
-5. **Assignment history.** People who can see the item can read its history and reasons, as today. Reasons are free
-   text, so the assign dialog should say "Don't write amounts here".
+5. **Assignment history: reasons protected on the server.** On billing items, `GET /work/items/{id}/assignment`
+   returns each reason only to people with `billing.read` and to the person who wrote it. Everyone else who can see
+   the item gets the change, person and time, with `reason: null` and `reasonHidden: true`. The rule is in
+   `WorkOwnership.assignment()`, so no screen can leak it. Operational items keep today's rule. The assign dialog
+   still says "Don't write amounts here".
 6. **Separation of duties** is unchanged: the person who set a hold can't release it; nobody approves their own
    charge; assignment never grants a permission.
+
+## Limits (what this ADR alone does not hide)
+
+- **Financial documents.** Managers can download rate confirmations and receipts today. "Rates stay hidden from
+  managers" is only true once ADR-0028 step 2 removes `documents.financial.read` from managers. Decide both together.
+- **Problem text.** A problem's summary or resolution may mention an amount; it stays visible to who sees the problem
+  (ADR-0028, decision 3).
 
 ## Options considered
 
@@ -63,16 +77,20 @@ grants approving charges. A "see the money, approve nothing" grant is option D, 
 - `ActionRequired.visible(...)` and `build(...)`: billing codes need `billing.read` **or** `billing.blockers.read`;
   redaction as in point 2 when only the second is held.
 - Tests (named for the traceability check): `SEC06_blockersOnlyViewerSeesBillingItemsWithoutAmounts`,
-  `SEC06_blockersOnlyViewerGetsNoTotalsChargeIdsOrReadiness`, `FIN02_managerAssignsABillingBlockerOnlyToSomeoneWhoCanAct`,
+  `SEC06_blockersOnlyViewerGetsNoTotalsChargeIdsOrReadiness`,
+  `SEC06_billingItemReasonsAreHiddenFromBlockersOnlyViewersExceptTheirAuthor`,
+  `FIN02_managerAssignsABillingBlockerOnlyToSomeoneWhoCanAct`,
   `FIN02_managerCannotClaimOrActOnABillingBlocker`; the permission matrix, cross-tenant and audit catalogues;
   `docs/engineering/permission-matrix.md`; `traceability.csv`.
 - No migration (permissions live in code).
 
 ## Founder decisions needed
 
-1. Approve option C, or keep A, or choose B.
+1. Approve option C (in principle now, for prototype testing; for production after carrier feedback), or keep A, or
+   choose B.
 2. If C: manager by default (proposed), or only when the owner turns it on (needs option D first)?
-3. May a blockers-only viewer filter the list by currency? Proposed **yes**: a currency code is not an amount, and
+3. Together with ADR-0028 decision 2: should managers keep access to rate confirmations and receipts?
+4. May a blockers-only viewer filter the list by currency? Proposed **yes**: a currency code is not an amount, and
    the order's billing currency is already visible through `customers.view`.
 
 ## Consequences

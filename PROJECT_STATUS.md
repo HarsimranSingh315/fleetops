@@ -131,19 +131,26 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    persistent database (recorded in ADR-0025).
    **Rule:** every independent PR targets `main`; a PR is based on another branch only when it needs code that isn't
    on main yet, and says so at the top. After each merge, check the files on main.
-   Open: this documents PR: ADR-0027 proposal (`billing.blockers.read`), the manager comparison in the testing package
-   and prototype, the frontend implementation plan (`docs/engineering/frontend-workspace-implementation.md`), this
-   status.
+   Open: #165 (documents only): ADR-0027 proposal (`billing.blockers.read`, refined after Codex review: billing-item
+   reasons protected on the server), ADR-0028 proposal (financial read authorization), the financial visibility
+   inventory (`docs/engineering/financial-visibility.md`), the manager comparison in the testing package and
+   prototype (with a required reset before it), the frontend implementation plan, proposals G-5 (eligible assignees
+   and names) and G-6 (search), this status.
+   **Known today (written down, not changed):** dispatchers can read every charge amount through
+   `GET /loads/{id}/charges` (gated by `charges.propose`), and every office role, including manager and support, can
+   download rate confirmations and receipts (`loads.view`). ADR-0028 proposes separate read permissions, first granted
+   exactly as today.
    **Repository is temporarily public** (founder, 12 Dec 2026) because private Actions minutes ran out. A private CI
    arrangement is needed before any real carrier information enters the repository or the pilot.
    **Founder decisions, 12 Dec 2026:** billing holds (#142); rate confirmations by accounting (#152); named load owner
    and per-item assignment with role fallback (#153); assigners are owner, admin and manager, and other office roles
    claim; load owner set by owner, admin, manager and dispatcher; a returning blocker keeps its person while they are
    active; due dates and reminders later, after carrier testing.
-   **Decisions open:** ADR-0027 (proposed): managers see billing blockers without amounts and can route them (today a
+   **Decisions open:** ADR-0028 (proposed): who may read charge amounts and financial documents (carrier input from
+   UX-01); ADR-0027 (proposed; Codex recommends approval in principle for prototype testing): managers see billing blockers without amounts and can route them (today a
    manager can assign but can't see financial blockers, so only owner or admin can reassign one; UX-01 Session B keeps
    the owner account, and a separate manager comparison tests both); the frontend plan's architecture (server-first,
-   URL state, route handlers) and API gaps G-5 to G-7;
+   URL state, route handlers); proposals G-5 and G-6; G-7 (per-charge actions on the existing charge reads);
    default action-required priorities and problem types (carrier validation); a sole-manager release exception (only
    if a carrier needs it).
    **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms,

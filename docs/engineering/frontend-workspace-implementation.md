@@ -90,18 +90,20 @@ src/lib/api-messages.ts     API error code -> plain sentence and next step (one 
 | Ownership | `GET/PUT /api/v1/loads/{id}/owner`, `GET /api/v1/work/items/{id}/assignment` | History shown newest first |
 | Claim, give back, assign | `POST /api/v1/work/items/{id}/claim|release|assign` | Idempotency key per dialog opening; `expectedVersion` = `assignmentVersion` from the row |
 | Documents | `GET /loads/{id}/documents`, `POST /loads/{id}/documents` or `/receipts` | Upload goes through the web route handler as a stream (existing WF-03 route); 20 MB limit checked before sending |
-| Charges | Decisions: `POST .../charges/{id}/approve|reject|withdraw|void`, `PUT .../charges/{id}` | The list of one load's charges is gap G-7 |
+| Charges | **Existing:** `GET /api/v1/loads/{id}/charges` (list with totals per currency) and `GET /api/v1/loads/{id}/charges/{chargeId}` (one charge with history); decisions `POST .../charges/{id}/approve|reject|withdraw|void`, `PUT .../charges/{id}` | Today gated by `charges.propose` (see [financial-visibility.md](financial-visibility.md), ADR-0028). G-7: add per-charge `permittedActions` to these existing answers |
 | Problems and holds | `GET /loads/{id}/problems`, `POST .../resolve|cancel|release-hold` | Reason required where the API requires it |
 
 **API gaps to close first (each a small PR to `main` with tests, only after founder agreement)**
 
 | ID | Gap | Proposal |
 | --- | --- | --- |
-| G-5 | The assign dialog needs the people who can act on an item, but listing members needs `members.manage` (owner, admin), so a manager can't fill the dialog | `GET /api/v1/work/items/{id}/eligible-assignees`: active members, each with `canAct` and a reason code (`inactive`, `cannot-see`, `cannot-act`, `set-this-hold`), computed by the same rule as `assign` |
-| G-6 | No text search on the list | `q` parameter on action-required: load reference and customer name, case-insensitive, at least 2 characters |
-| G-7 | No read of one load's charges for Load 360 | `GET /api/v1/loads/{id}/charges` (`billing.read`) with per-charge `permittedActions`, reusing the readiness rules |
+| G-5 | The assign dialog needs the people who can act on an item, and rows need names for membership IDs; listing members needs `members.manage` (owner, admin) | [Proposal G-5](proposals/g5-eligible-assignees.md): `GET /work/items/{id}/eligible-assignees` (same rule as assign, with a reason per person) and `GET /work/people` (names only) |
+| G-6 | No text search on the list | [Proposal G-6](proposals/g6-action-required-search.md): `q` on action-required, applied before paging and counts, never matching hidden fields |
+| G-7 | Load 360 needs to know which buttons to show per charge | **Extend the existing** `GET /loads/{id}/charges` and `/charges/{chargeId}` answers with per-charge `permittedActions`, computed by the readiness rules (`ChargeEligibility`). **No new endpoint.** (Corrected after Codex review: an earlier draft said the list didn't exist.) |
 
-ADR-0027 (`billing.blockers.read`) is separate and needs its own founder decision.
+ADR-0027 (`billing.blockers.read`) and ADR-0028 (financial read authorization) are separate and need their own
+founder decisions. The Load 360 charges section is shown to whoever the API lets read charges; it never hides money
+on its own as the only protection.
 
 ## 5. Authentication and permission-aware navigation
 

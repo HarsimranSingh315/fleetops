@@ -72,7 +72,7 @@ Each screen lists its APIs, the permission that shows it, and what must be valid
 | G-2 | Blocked revenue is per load, not by blocker kind | Add totals by blocker code to the readiness page |
 | G-3 | Non-problem blockers name roles, not people | **Done:** load owner and per-item assignment (ADR-0026, #161, #163) |
 | G-4 | No problems list across loads | **Done** through G-1 |
-| G-5 to G-7 | Eligible assignees, text search, one load's charges | See [frontend-workspace-implementation.md §4](frontend-workspace-implementation.md#4-real-api-integration) |
+| G-5 to G-7 | Eligible assignees and names, text search, per-charge actions on the existing charge reads | See [frontend-workspace-implementation.md §4](frontend-workspace-implementation.md#4-real-api-integration) |
 
 Each gap is its own small PR to `main` with tests; none is started before the founder agrees.
 

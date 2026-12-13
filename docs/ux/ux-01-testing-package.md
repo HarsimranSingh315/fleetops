@@ -145,7 +145,7 @@ that is finished correctly but slower than the target still counts as completed;
 | A2 | "Take one item from the Unassigned list for yourself, so others know you're on it." | Any **Claim** on the Unassigned tab; the item then shows "You (assigned)" and appears in **My work**. | Uses an action button (Upload) instead of Claim; claims from another tab without checking it is unassigned (record, still a success if claimed) | 15 s |
 | A3 | "Which delivered loads are missing a proof of delivery?" | **L-2037 Northline Retail and L-2060 Red Deer Steel.** Both needed. One only = partial (record as error). | Names only one; names L-2052 (missing a bill of lading, not a POD) | 20 s |
 | A4 | "A customer calls: their grain load is running late. Who in the office is handling it?" | **Luis Ortega** (problem owner on L-2055, Peace Country Grain). | Says Priya (herself); names the role instead of the person; can't find the load without its number | 20 s |
-| A5 | "Open the Prairie Foods load. Why can't it be billed yet, and what still has to happen?" | **A billing hold from a rate dispute about the lumper fee. The problem is resolved, but an owner or manager still has to release the hold.** (A dispatcher can't see the charges, so they are not part of the answer.) | Says "nothing, it's resolved"; thinks they can release it themselves; does not open the load | 30 s |
+| A5 | "Open the Prairie Foods load. Why can't it be billed yet, and what still has to happen?" | **A billing hold from a rate dispute about the lumper fee. The problem is resolved, but an owner or manager still has to release the hold.** Also acceptable to add, from Load 360: the lumper charge CAD 140.00 is waiting for approval and has no receipt (dispatchers can read charges in today's API). | Says "nothing, it's resolved"; thinks they can release it themselves; does not open the load | 30 s |
 
 ### 6.2 Session B: accounting or operations manager (signed in as Owen Reid, owner)
 
@@ -159,6 +159,16 @@ that is finished correctly but slower than the target still counts as completed;
 
 ### 6.3 Manager comparison (signed in as Sana Malik, manager; about 10 minutes)
 
+**Reset first (required).** Task B5 gives the same Cascade Paper item to Marc, so M2 would no longer make sense. Before
+M1, even with a different participant:
+
+1. Open **Test controls (moderator)** and press **Reset scenario**. This restores the data **and turns every test switch
+   off, including the proposal**.
+2. In **Viewing as**, choose **Sana Malik — manager**.
+3. Check: the **Proposal ADR-0027** box is unticked, the yellow "Proposal ADR-0027 on" label is **not** shown, and
+   "Charges pending · L-2030" shows **Aisha Rahman (assigned)** when the proposal is later switched on.
+4. Close the test controls.
+
 Do M1 with the proposal switch **off**. Then open the test controls, tick **Proposal ADR-0027: managers see billing
 blockers, no amounts**, close the controls and do M2 and M3. A yellow "Proposal ADR-0027 on" label appears next to the
 title. Tell the participant only: "Now I've changed what a manager can see." Do not explain the proposal before M3.
@@ -167,7 +177,7 @@ title. Tell the participant only: "Now I've changed what a manager can see." Do 
 | --- | --- | --- | --- | --- | --- |
 | M1 | "Aisha is away today. Give her pending charges on Cascade Paper to Marc Dubois." | Off | **Not possible today:** a manager can't see billing items, so the item is not on the list. Stop at 60 s or when they say they can't. This is a measure of the permission gap, **not** a participant failure. | What they looked for; what they would do instead in real life (ask the owner? ask accounting?) | none (capped at 60 s) |
 | M2 | Same card as M1. | On | **Reassign… on "Charges pending · L-2030" → Marc Dubois.** The row shows "Marc Dubois (assigned)". Priya, Luis and Sana are greyed out with a reason. | Time, errors, whether "Amounts hidden" was noticed | 20 s |
-| M3 | "How much money is waiting on Cascade Paper? Would you need that to decide who should take it?" | On | **The amount is hidden** ("Amounts hidden" on the row, "Charges need billing access" in Load 360). The second half is an opinion question: write their exact words. | Whether hiding the amount stopped them from deciding; their words | none |
+| M3 | "How much money is waiting on Cascade Paper? Would you need that to decide who should take it?" | On | **The amount is hidden** ("Amounts hidden" on the row, "Your role can't read charges" in Load 360; assignment reasons on billing items show "reason hidden" unless Sana wrote them). The second half is an opinion question: write their exact words. | Whether hiding the amount stopped them from deciding; their words | none |
 
 Score M2 like the other tasks (S, S1, S2, F). M1 and M3 have no pass or fail. The manager comparison does not count
 toward the UX-01 pass rule; it is evidence for the founder's ADR-0027 decision.
@@ -177,6 +187,7 @@ Extra interview questions after M3:
 - "Is seeing that a load is stuck, without the money, enough for your job? When do you need the amount?"
 - "Who in your office should see charge amounts and rates?"
 - "Would you rather the owner turned this on for each manager, or that every manager had it?"
+- "Should a manager be able to open rate confirmations and receipts?" (ADR-0028, decision 2)
 
 ## 7. Observation sheet (one per task)
 
@@ -253,6 +264,8 @@ Ask in this order. Do not defend the design; ask "why" and "tell me more".
 8. "Delivered 2 d ago" and "held 40 h": are these useful? What age do you actually need to see? (Q5)
 9. "Revenue at risk": is that how your office talks about blocked money? What would you call it? (Q6)
 10. Did anything worry you, for example about doing something by mistake or seeing something you shouldn't?
+    (Session A) "In Load 360 you could see the charge amounts. Should a dispatcher see them? All of them, or only the
+    ones they entered?" (ADR-0028, decision 1)
 11. If you could change one thing, what would it be?
 
 ## 10. Findings and prioritization template
@@ -287,6 +300,9 @@ and, if they change the model, an ADR.
 - **A resolved problem still shows as a critical billing hold** until it is released (L-2041). Watch whether this
   confuses people in A1 and A5.
 - **Greyed-out people in the Assign dialog** (inactive, or can't act on the item). Watch whether the reason is read.
+- **Dispatchers see charge amounts in Load 360 but not in the list.** This follows today's API (charge reads use
+  `charges.propose`; see [financial-visibility.md](../engineering/financial-visibility.md)). Record whether
+  participants notice or expect it either way.
 - **Manager without billing access** (section 1). This is a permission question for the founder, not only a design
   one. The ADR-0027 switch in the prototype shows a **proposal**; never describe it to participants as how FleetOps
   works.

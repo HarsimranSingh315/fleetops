@@ -113,7 +113,7 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
         amend(accountingA, orgA, order, "reviewed_existing_order", 0).then().statusCode(201);
         JsonPath reviewed = get(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
         assertThat(reviewed.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "BILLING_PROFILE_INCOMPLETE",
-                "PAYMENT_TERMS_MISSING", "BILLING_CURRENCY_MISSING", "REQUIRED_DOCUMENT_NOT_VERIFIABLE", "LINE_HAUL_MISSING",
+                "PAYMENT_TERMS_MISSING", "BILLING_CURRENCY_MISSING", "REQUIRED_DOCUMENT_MISSING", "LINE_HAUL_MISSING",
                 "NO_BILLING_HOLDS", "FINANCIAL_INFORMATION_INCOMPLETE");
         assertThat(reviewed.getList("items[0].checks[5].details")).containsExactly("bol");
         assertThat(reviewed.getInt("items[0].termsVersion")).isEqualTo(1);
@@ -145,7 +145,8 @@ class BillingReadinessApiTest extends PostgresIntegrationTest {
         JsonPath after = get(accountingA, orgA, "").then().statusCode(200).extract().jsonPath();
         assertThat(after.getString("items[0].billingCurrency")).isEqualTo("USD");
         assertThat(after.getInt("items[0].termsVersion")).isEqualTo(2);
-        assertThat(after.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "REQUIRED_DOCUMENT_NOT_VERIFIABLE",
+        // A4.2 (#147): the BOL the new terms require is checked against stored documents: none yet, so it is missing.
+        assertThat(after.getList("items[0].checks.code")).containsExactly("DELIVERED", "POD_MISSING", "REQUIRED_DOCUMENT_MISSING",
                 "LINE_HAUL_MISSING", "NO_BILLING_HOLDS", "FINANCIAL_INFORMATION_INCOMPLETE");
         assertThat(after.getBoolean("items[0].ready")).isFalse();
     }

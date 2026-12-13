@@ -83,6 +83,7 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("POST /api/v1/loads/{id}/dispatch", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("POST /api/v1/loads/{id}/stops/{stopId}/events", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("POST /api/v1/loads/{id}/documents", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("POST /api/v1/loads/{id}/receipts", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/loads/{id}/documents", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/loads/{id}/documents/{documentId}/content", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/documents/pods", Scope.ORGANIZATION);
@@ -202,6 +203,10 @@ class CrossTenantTest extends PostgresIntegrationTest {
                     .multiPart("file", "pod.pdf", "%PDF-1.4 synthetic".getBytes(java.nio.charset.StandardCharsets.US_ASCII), "application/pdf")
                     .multiPart("documentType", "pod")
                     .post("/api/v1/loads/" + loadA + "/documents").statusCode();
+            case "POST /api/v1/loads/{id}/receipts" -> request.header("Idempotency-Key", UUID.randomUUID().toString())
+                    .multiPart("file", "lumper.pdf", "%PDF-1.4 synthetic".getBytes(java.nio.charset.StandardCharsets.US_ASCII), "application/pdf")
+                    .multiPart("documentType", "lumper_receipt")
+                    .post("/api/v1/loads/" + loadA + "/receipts").statusCode();
             case "GET /api/v1/loads/{id}/documents" -> request.get("/api/v1/loads/" + loadA + "/documents").statusCode();
             case "GET /api/v1/loads/{id}/documents/{documentId}/content" ->
                     request.get("/api/v1/loads/" + loadA + "/documents/" + documentA + "/content").statusCode();

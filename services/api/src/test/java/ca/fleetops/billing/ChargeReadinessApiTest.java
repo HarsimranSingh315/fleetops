@@ -587,7 +587,8 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
 
     @SuppressWarnings("unchecked")
     private static Map<String, Object> item(JsonPath page, String id) {
-        return ((List<Map<String, Object>>) page.getList("items")).stream().filter(i -> id.equals(i.get("id"))).findFirst()
+        List<Map<String, Object>> items = page.getList("items");
+        return items.stream().filter(i -> id.equals(i.get("id"))).findFirst()
                 .orElseThrow(() -> new AssertionError("no item " + id + " in " + page.getList("items.id")));
     }
 

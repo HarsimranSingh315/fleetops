@@ -2,7 +2,8 @@
 
 - **Status:** plan only. Nothing here is built. **UX-01 carrier validation is the gate**: no screen moves from
   prototype to production until at least 2 real users from the design partner finish 4 of 5 key tasks without help.
-- **Issue / tracker:** #94 (P1 after A4.1 and A4.2). Prototypes v1–v5: #104 (synthetic, not production).
+- **Issue / tracker:** #94 (P1 after A4.1 and A4.2). Prototypes v1–v6: #104 (synthetic, not production).
+- **How the first two screens are built:** [frontend-workspace-implementation.md](frontend-workspace-implementation.md).
 - **Rules:** existing APIs and the production permission matrix only (`docs/engineering/permission-matrix.md`);
   no tax rules or commercial terms invented; no invoice issuance before A-14 is confirmed; synthetic data until
   COM-01 to COM-04; WCAG 2.2 AA (UX-03); every state designed (UX-04); time zone and currency always shown (UX-06).
@@ -67,17 +68,19 @@ Each screen lists its APIs, the permission that shows it, and what must be valid
 
 | ID | Gap | Proposal |
 | --- | --- | --- |
-| G-1 | No cross-load "action required" read; readiness is per delivered load and problems are per load | `GET /api/v1/work/action-required`: blockers and open holds across loads the caller may see, paged, with the same `permittedActions` |
+| G-1 | No cross-load "action required" read | **Done:** `GET /api/v1/work/action-required` (#155, #160) |
 | G-2 | Blocked revenue is per load, not by blocker kind | Add totals by blocker code to the readiness page |
-| G-3 | Non-problem blockers name roles, not people | Founder decision: is a role enough, or should a load have an owner (account manager)? |
-| G-4 | No problems list across loads | Covered by G-1 or `GET /api/v1/problems?status=open` |
+| G-3 | Non-problem blockers name roles, not people | **Done:** load owner and per-item assignment (ADR-0026, #161, #163) |
+| G-4 | No problems list across loads | **Done** through G-1 |
+| G-5 to G-7 | Eligible assignees and names, text search, per-charge actions on the existing charge reads | See [frontend-workspace-implementation.md §4](frontend-workspace-implementation.md#4-real-api-integration) |
 
 Each gap is its own small PR to `main` with tests; none is started before the founder agrees.
 
 ## 5. Order of work and gates
 
-1. Founder merges #144, then #146 and #148 (retargeted to `main`).
-2. UX-01 sessions with the design partner on prototype v5 (screens 1, 3, 4, 5, 6). Record results on #104.
+1. Done: everything up to #163 and #164 is on main (13 Dec 2026).
+2. UX-01 sessions with the design partner on prototype v6 ([testing package](../ux/ux-01-testing-package.md)). Record
+   results on #104.
 3. Design system tokens and app shell (FND-18) if not complete.
 4. Build screens 1 → 6 one PR each, each with Playwright tests, axe checks and a CI link; screen 7 after A5.
 5. Real carrier data only after COM-01 to COM-04 and a private CI arrangement (the repository is temporarily

@@ -47,7 +47,9 @@
 - **Access:** `loads.view`.
 - **Answer:** `[{ "membershipId", "displayName", "active" }]`. As built: every active office member, plus anyone,
   active or not, named in the organization's assignments, load-owner history or problems (a superset of the work
-  list's names, in one query). Inactive people are included so history stays readable.
+  list's names, in one query). Inactive people are included so history stays readable, **without a name**: the
+  database shows an account to an organization only through an active membership (existing `user_account` policy),
+  and this read doesn't go around it. The screen shows "Former member".
 - No roles, email or contact details.
 
 ## Server-side rules

@@ -930,7 +930,8 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
                 .get("/api/v1/work/items/" + pending + "/eligible-assignees").then().statusCode(404);
 
         // People: names and status for every office role, no contact details; a person named in history stays listed
-        // after leaving, marked inactive.
+        // after leaving, marked inactive and without a name (the database shows an account only through an active
+        // membership).
         UUID gone = member(orgA, person("auth0|g5-gone-" + shortId()), "dispatcher");
         ownership(adminA, orgA, "POST", "/api/v1/work/items/POD_MISSING:" + load + "/assign", Map.of("expectedVersion", 0,
                 "assigneeMembershipId", gone.toString())).then().statusCode(200);
@@ -942,6 +943,7 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(list).anySatisfy(p -> {
             assertThat(p.get("membershipId")).isEqualTo(gone.toString());
             assertThat(p.get("active")).isEqualTo(false);
+            assertThat(p.get("displayName")).isNull();
         });
         assertThat(people.getList("membershipId", String.class)).contains(membershipA.toString());
         // Organization B sees none of A's people.

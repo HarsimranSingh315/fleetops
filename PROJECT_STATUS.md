@@ -7,7 +7,7 @@ work, pending founder decisions, child issues, PRs, CI evidence and the next tas
 
 **Last updated:** 2026-12-15 by Claude (cloud workspace), after #170
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
-WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4.2, rate confirmations, the action-required list and work ownership on main; review fixes (#163), the UX-01 testing package (#164) and the permission and workspace proposals (#165) on main; financial read permissions (#166), per-charge actions (G-7, #167), search (G-6, #168) and eligible assignees (G-5, #169) on main; CI fix (#171), G-5 performance (#172) and the frontend architecture in review; no UX-01 session run yet. Platform foundation (B1–B5) items still open are listed below.
+WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4.2, rate confirmations, the action-required list and work ownership on main; review fixes (#163), the UX-01 testing package (#164) and the permission and workspace proposals (#165) on main; financial read permissions (#166), per-charge actions (G-7, #167), search (G-6, #168) and eligible assignees (G-5, #169) on main; CI fix (#171), G-5 performance (#172) and the proposed frontend architecture (#173) on main; no UX-01 session run yet. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -121,7 +121,7 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
-4. **Operations → billing (tracker #94).** On main (checked 15 Dec 2026; main 75a56408; push CI run 49481630398
+4. **Operations → billing (tracker #94).** Earlier checkpoint (75a56408; push CI run 49481630398
    passed on the first attempt: 8/8 jobs, 1,007 backend tests, 46 + 2 end-to-end tests): A1 to A4.2, the A4.1
    migration fix (#150), rate confirmations for accounting (#152), the action-required list (G-1, #155, #160), named load
    owner and per-item assignment (#153: #161, #163), the workspace plan (#149), screen spec v2 (#162), the UX-01 testing
@@ -135,14 +135,15 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    on main yet, and says so at the top. After each merge, check the files on main.
    **Founder decisions, 14 Dec 2026:** ADR-0028 step 1 approved with **zero change** to anyone's access; ADR-0027
    approved **for prototype testing only**; G-5, G-6 and G-7 approved to build.
-   Open (each targets `main`, not stacked; not merged by Claude):
+   **Private beta checkpoint (15 Dec 2026)** — Verified all three merges on `main` at `e229937f`.
+   [Combined main CI](https://github.com/HarsimranSingh315/fleetops/actions/runs/49485990116) passed all eight jobs with 1,008 backend tests, 46 browser smoke tests and 2 rate-limit tests.
    - #171 CI reliability: the end-to-end sign-in server no longer binds port 443 (own loopback address and a NAT rule
-     to 127.0.0.1:9443; same issuer, certificate and TLS checks). CI run 49482611830 passed; re-runs for more evidence.
+     to 127.0.0.1:9443; same issuer, certificate and TLS checks). PR run 49482611830 passed all eight jobs.
    - #172 G-5 performance: a load's facts are read once per request and every candidate is judged against them; a new
      query-count test requires the same count for a small office and one with 80 more people (CI run 49483154041:
      8/8, 1,008 tests).
-   - this documents PR: ADR-0029 (frontend architecture, Proposed), the frontend plan as the final Private Beta
-     architecture (shell, tokens and components, API contracts as built, G-8 proposal), this status.
+   - #173 documents the proposed frontend architecture (ADR-0029), including the shell, components, API contracts and G-8.
+     PR run 49483920581 passed all eight jobs. The production workspace is still pending UX-01 and founder approval.
    **Known today (written down, not changed):** dispatchers can read every charge amount through the charge reads
    (now `charges.read`, same roles), and every office role, including manager and support, can download rate
    confirmations and receipts (now `documents.financial.read`, same roles). Who keeps them is ADR-0028 step 2.
@@ -160,7 +161,7 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms,
    which charges need which documents (#117, #121, #135, #140), problem types (#142), the workspace and Action
    Required screen (UX-01, #104). **No UX-01 session has been run.**
-   **Next task:** founder: review and merge #171, #172 and this PR; run the two UX-01 sessions and the manager
+   **Next task:** Run the two [UX-01 sessions](docs/ux/ux-01-testing-package.md) on synthetic data and the manager
    comparison with design-partner employees. The production Action Required screen waits for UX-01 (2 real users, 4 of 5 tasks without
    help) and approval of the frontend plan. No invoicing before A-14 (tax) is confirmed.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as

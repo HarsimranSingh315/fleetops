@@ -5,9 +5,9 @@ _Update this file at the end of every session that changes something. Keep it sh
 **Execution tracker: issue #94.** Its latest tracker comment lists completed, in-progress, blocked and deferred
 work, pending founder decisions, child issues, PRs, CI evidence and the next task. Start there.
 
-**Last updated:** 2026-12-13 by Claude (cloud workspace)
+**Last updated:** 2026-12-15 by Claude (cloud workspace)
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
-WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4.2, rate confirmations, the action-required list and work ownership on main; review fixes (#163) and the UX-01 testing package (#164) on main; no UX-01 session run yet. Platform foundation (B1–B5) items still open are listed below.
+WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4.2, rate confirmations, the action-required list and work ownership on main; review fixes (#163), the UX-01 testing package (#164) and the permission and workspace proposals (#165) on main; financial read permissions (#166), per-charge actions (G-7, #167), search (G-6, #168) and eligible assignees (G-5, #169) in review; no UX-01 session run yet. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -121,45 +121,50 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
-4. **Operations → billing (tracker #94).** On main (checked 13 Dec 2026; main ad20d4a, push CI run 49077707612
-   passed): A1 to A4.2, the A4.1 migration fix (#150), rate confirmations for accounting (#152), the action-required
-   list (G-1, #155) with its correctness fixes (#160), named load owner and per-item assignment (#153: PR #161 and the
-   review fixes in #163: item visibility for history and commands, per-item assignee eligibility), the workspace plan
-   (#149), the Action Required screen spec v2 (#162), and the UX-01 testing package with prototype v6 (#164).
+4. **Operations → billing (tracker #94).** On main (checked 15 Dec 2026; main 6cb1998; push CI run 49228189447
+   passed on attempt 2, after attempt 1's end-to-end job hit a runner port conflict): A1 to A4.2, the A4.1 migration fix
+   (#150), rate confirmations for accounting (#152), the action-required list (G-1, #155) with its correctness fixes
+   (#160), named load owner and per-item assignment (#153: #161 and the review fixes in #163), the workspace plan
+   (#149), the Action Required screen spec v2 (#162), the UX-01 testing package with prototype v6 (#164), and #165
+   (ADR-0027 and ADR-0028 proposals, financial visibility inventory, manager comparison, frontend plan, G-5 and G-6
+   proposals).
    **Migration exception:** the in-place correction of V202612122000 is a one-time pre-main exception, accepted by
    the founder (no persistent database applied the old version). Never edit a migration that reached main or any
    persistent database (recorded in ADR-0025).
    **Rule:** every independent PR targets `main`; a PR is based on another branch only when it needs code that isn't
    on main yet, and says so at the top. After each merge, check the files on main.
-   Open: #165 (documents only): ADR-0027 proposal (`billing.blockers.read`, refined after Codex review: billing-item
-   reasons protected on the server), ADR-0028 proposal (financial read authorization), the financial visibility
-   inventory (`docs/engineering/financial-visibility.md`), the manager comparison in the testing package and
-   prototype (with a required reset before it), the frontend implementation plan, proposals G-5 (eligible assignees
-   and names) and G-6 (search), this status.
-   **Known today (written down, not changed):** dispatchers can read every charge amount through
-   `GET /loads/{id}/charges` (gated by `charges.propose`), and every office role, including manager and support, can
-   download rate confirmations and receipts (`loads.view`). ADR-0028 proposes separate read permissions, first granted
-   exactly as today.
+   **Founder decisions, 14 Dec 2026:** ADR-0028 step 1 approved with **zero change** to anyone's access; ADR-0027
+   approved **for prototype testing only**; G-5, G-6 and G-7 approved to build.
+   Open (each targets `main`, not stacked, CI green, not merged by Claude; checked locally that all four merge
+   together without conflicts):
+   - #166 ADR-0028 step 1: `charges.read` and `documents.financial.read`, granted exactly as before (CI run
+     49474461498: 8/8, 976 tests).
+   - #167 G-7: per-charge `permittedActions` and `selfApproval` on the existing charge list and detail (CI run
+     49476949187: 8/8, 974 tests).
+   - #168 G-6: `q` search on the action-required list; items gain `customerName` for callers with `customers.view`
+     (CI run 49475413089: 8/8, 977 tests).
+   - #169 G-5: `GET /work/items/{id}/eligible-assignees` and `GET /work/people` (CI run 49477808565 attempt 2:
+     8/8, 999 tests; attempt 1's end-to-end job hit the runner port conflict).
+   - this status update.
+   **Known today (written down, not changed):** dispatchers can read every charge amount through the charge reads
+   (now `charges.read`, same roles), and every office role, including manager and support, can download rate
+   confirmations and receipts (now `documents.financial.read`, same roles). Who keeps them is ADR-0028 step 2.
    **Repository is temporarily public** (founder, 12 Dec 2026) because private Actions minutes ran out. A private CI
    arrangement is needed before any real carrier information enters the repository or the pilot.
    **Founder decisions, 12 Dec 2026:** billing holds (#142); rate confirmations by accounting (#152); named load owner
    and per-item assignment with role fallback (#153); assigners are owner, admin and manager, and other office roles
    claim; load owner set by owner, admin, manager and dispatcher; a returning blocker keeps its person while they are
    active; due dates and reminders later, after carrier testing.
-   **Decisions open:** ADR-0028 (proposed): who may read charge amounts and financial documents (carrier input from
-   UX-01); ADR-0027 (proposed; Codex recommends approval in principle for prototype testing): managers see billing blockers without amounts and can route them (today a
-   manager can assign but can't see financial blockers, so only owner or admin can reassign one; UX-01 Session B keeps
-   the owner account, and a separate manager comparison tests both); the frontend plan's architecture (server-first,
-   URL state, route handlers); proposals G-5 and G-6; G-7 (per-charge actions on the existing charge reads);
-   default action-required priorities and problem types (carrier validation); a sole-manager release exception (only
-   if a carrier needs it).
+   **Decisions open:** ADR-0028 step 2 (who may read charge amounts and financial documents; carrier input from
+   UX-01); ADR-0027 for production (after the manager comparison); the frontend plan's architecture (server-first, URL
+   state, route handlers); default action-required priorities and problem types (carrier validation); a sole-manager
+   release exception (only if a carrier needs it).
    **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms,
    which charges need which documents (#117, #121, #135, #140), problem types (#142), the workspace and Action
    Required screen (UX-01, #104). **No UX-01 session has been run.**
-   **Next task:** founder: try prototype v6 as dispatcher, accountant, manager and owner; schedule the two UX-01
-   sessions (dispatcher; accounting or operations manager, plus the manager comparison) with design-partner employees;
-   decide ADR-0027 after the comparison. The production Action Required screen waits for UX-01 (2 real users, 4 of 5
-   tasks without help) and approval of the frontend plan. No invoicing before A-14 (tax) is confirmed.
+   **Next task:** founder: review and merge #166 to #169; run the two UX-01 sessions and the manager comparison with
+   design-partner employees. The production Action Required screen waits for UX-01 (2 real users, 4 of 5 tasks without
+   help) and approval of the frontend plan. No invoicing before A-14 (tax) is confirmed.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,
    Auth0 staging plan and FND-21 Step 2 stay undecided.

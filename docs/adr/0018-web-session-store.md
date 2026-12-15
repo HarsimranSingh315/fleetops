@@ -68,6 +68,10 @@ Options looked at:
     `https://oidc.fleetops.test/` on port 443, because the Auth0 SDK only accepts a plain hostname. It
     rotates refresh tokens on every use with reuse detection, and issues 30-second access tokens in CI, so
     every browser test request refreshes.
+    *CI note (15 Dec 2026, #94):* clients still reach it at `https://oidc.fleetops.test/` on port 443, but in CI
+    the server no longer binds 443, which is sometimes taken on GitHub's runners: the name maps to its own
+    loopback address and a NAT rule forwards to the server on `127.0.0.1:9443` (`scripts/e2e-sign-in-server.sh`).
+    Issuer, certificate and TLS checks are unchanged.
 
 ## Consequences
 

@@ -1,9 +1,12 @@
 // TEST ONLY. A local OpenID Connect provider that stands in for Auth0 in CI and local end-to-end tests
 // (ADR-0005 decision 7: CI never uses a live Auth0 account). Never deployed; not part of the app.
 //
-// - HTTPS on TEST_OIDC_HTTPS_PORT (default 443) for the website, with issuer https://oidc.fleetops.test/.
-//   The Auth0 SDK only accepts a plain hostname (no port, not "localhost"), the same "https://<domain>/" shape
-//   as Auth0, so the hostname is mapped to 127.0.0.1 in /etc/hosts and the server listens on 443.
+// - HTTPS on TEST_OIDC_HTTPS_PORT (default 443) and TEST_OIDC_HTTPS_HOST (default: every address) for the website,
+//   with issuer https://oidc.fleetops.test/. The Auth0 SDK only accepts a plain hostname (no port, not "localhost"),
+//   the same "https://<domain>/" shape as Auth0, so clients always connect to oidc.fleetops.test on port 443.
+//   CI doesn't bind 443 (something on the runner sometimes holds it): it maps the hostname to its own loopback
+//   address, 127.0.10.53, and a NAT rule sends 127.0.10.53:443 to this server on 127.0.0.1:9443
+//   (scripts/e2e-sign-in-server.sh). Locally, the default (every address, port 443) still works.
 //   Certificate: TEST_OIDC_CERT / TEST_OIDC_KEY (self-signed; the website trusts it via NODE_EXTRA_CA_CERTS).
 // - HTTP on TEST_OIDC_HTTP_PORT (default 4000) so the API can fetch the signing keys from /jwks in CI.
 // - Access tokens: RS256, RFC 9068 (typ at+jwt), audience TEST_OIDC_AUDIENCE, TEST_OIDC_ACCESS_TOKEN_TTL
@@ -199,6 +202,7 @@ async function setPasswordPage(req, res, url) {
 const callback = provider.callback();
 
 const httpsPort = Number(process.env.TEST_OIDC_HTTPS_PORT ?? 443);
+const httpsHost = process.env.TEST_OIDC_HTTPS_HOST || undefined;
 const httpPort = Number(process.env.TEST_OIDC_HTTP_PORT ?? 4000);
 https
   .createServer({ key: readFileSync(process.env.TEST_OIDC_KEY), cert: readFileSync(process.env.TEST_OIDC_CERT) }, (req, res) => {
@@ -209,7 +213,8 @@ https
     }
     callback(req, res);
   })
-  .listen(httpsPort, () => console.log(`[test-oidc] issuer ${ISSUER} on https port ${httpsPort}, access tokens ${ACCESS_TOKEN_TTL} s`));
+  .listen(httpsPort, httpsHost, () =>
+    console.log(`[test-oidc] issuer ${ISSUER} on https ${httpsHost ?? "*"}:${httpsPort}, access tokens ${ACCESS_TOKEN_TTL} s`));
 http
   .createServer((req, res) => {
     const url = new URL(req.url, `http://localhost:${httpPort}`);

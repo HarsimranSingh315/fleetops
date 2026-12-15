@@ -38,7 +38,18 @@ public class ChargeService {
             String unitAmount, String amount, String currency, boolean taxable, UUID stopId, java.time.Instant periodStart,
             java.time.Instant periodEnd, String externalReference, UUID evidenceId, UUID revisesChargeId, UUID proposedBy,
             UUID changedBy, String status, int version, String reason, boolean selfApproved, String selfApprovalReason,
-            java.time.Instant changedAt) {
+            java.time.Instant changedAt, List<String> permittedActions, boolean selfApproval) {
+
+        /**
+         * G-7: the same charge with the actions the signed-in person may take on it now ({@code update_charge},
+         * {@code withdraw_charge}, {@code approve_charge}, {@code reject_charge}, {@code void_charge}), and whether
+         * approving would be approving their own charge under the sole-approver exception (a reason is then required).
+         */
+        ChargeView withActions(List<String> actions, boolean self) {
+            return new ChargeView(id, loadId, orderId, termsVersion, type, description, quantity, unitAmount, amount, currency,
+                    taxable, stopId, periodStart, periodEnd, externalReference, evidenceId, revisesChargeId, proposedBy, changedBy,
+                    status, version, reason, selfApproved, selfApprovalReason, changedAt, List.copyOf(actions), self);
+        }
     }
 
     /** One entry of a charge's history: the version, its status, who and when. */
@@ -286,7 +297,26 @@ public class ChargeService {
                 rs.getBoolean(11), rs.getObject(12, UUID.class), instant(rs.getTimestamp(13)), instant(rs.getTimestamp(14)),
                 rs.getString(15), rs.getObject(16, UUID.class), rs.getObject(17, UUID.class), rs.getObject(18, UUID.class),
                 rs.getObject(19, UUID.class), rs.getString(20), rs.getInt(21), rs.getString(22), rs.getBoolean(23), rs.getString(24),
-                instant(rs.getTimestamp(25)));
+                instant(rs.getTimestamp(25)), List.of(), false);
+    }
+
+    /** Who is reading, and the facts every charge of one order is judged against (two queries per request, not per charge). */
+    private record Judge(ChargeEligibility.Actor actor, ChargeEligibility.Policy policy, ChargeEligibility.Terms terms) {
+
+        /** The commands' own rule ({@link ChargeEligibility#refusal}), asked for every action on this charge. */
+        ChargeView judge(ChargeView c) {
+            ChargeEligibility.Charge facts = new ChargeEligibility.Charge(c.status(), c.proposedBy(), c.changedBy(), c.termsVersion(),
+                    c.currency());
+            List<String> allowed = java.util.Arrays.stream(ChargeEligibility.Action.values())
+                    .filter(a -> ChargeEligibility.refusal(a, facts, actor, policy, terms, true) == null).map(a -> a.code).toList();
+            return c.withActions(allowed, allowed.contains(ChargeEligibility.Action.APPROVE.code)
+                    && ChargeEligibility.needsSelfApproval(facts, actor));
+        }
+    }
+
+    private Judge judgeFor(UUID order) {
+        return new Judge(new ChargeEligibility.Actor(actor(), permissions.allow(Permission.CHARGES_PROPOSE),
+                permissions.allow(Permission.CHARGES_APPROVE)), eligibilityPolicy(false), currentTerms(order));
     }
 
     private static java.time.Instant instant(Timestamp value) {
@@ -302,9 +332,11 @@ public class ChargeService {
         require(Permission.CHARGES_READ);
         loads.orderOf(load).orElseThrow(ChargeService::missing);
         // Oldest proposal first: the first history entry's time, which no later decision changes.
-        List<ChargeView> items = jdbc.query("SELECT " + VIEW_COLUMNS + " FROM fleetops.charge c WHERE load_id = ? ORDER BY "
+        List<ChargeView> stored = jdbc.query("SELECT " + VIEW_COLUMNS + " FROM fleetops.charge c WHERE load_id = ? ORDER BY "
                 + "(SELECT min(e.changed_at) FROM fleetops.charge_event e WHERE e.organization_id = c.organization_id AND e.charge_id = c.id), id",
                 (rs, n) -> view(rs), load);
+        Judge judge = stored.isEmpty() ? null : judgeFor(stored.getFirst().orderId());
+        List<ChargeView> items = stored.stream().map(c -> judge.judge(c)).toList();
         java.util.Map<String, BigDecimal[]> sums = new java.util.TreeMap<>();
         for (ChargeView c : items) {
             BigDecimal[] sum = sums.computeIfAbsent(c.currency(), k -> new BigDecimal[] {BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2)});
@@ -328,6 +360,7 @@ public class ChargeService {
         require(Permission.CHARGES_READ);
         ChargeView charge = jdbc.query("SELECT " + VIEW_COLUMNS + " FROM fleetops.charge WHERE load_id = ? AND id = ?",
                 (rs, n) -> view(rs), load, id).stream().findFirst().orElseThrow(ChargeService::missing);
+        charge = judgeFor(charge.orderId()).judge(charge);
         List<HistoryEntry> history = jdbc.query("""
                 SELECT version, snapshot->>'status', changed_by, changed_at, coalesce((snapshot->>'self_approved')::boolean, false)
                 FROM fleetops.charge_event WHERE charge_id = ? ORDER BY version

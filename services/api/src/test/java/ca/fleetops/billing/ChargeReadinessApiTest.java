@@ -172,6 +172,54 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void FIN02_chargeReadsListTheActionsEachPersonMayTakeAsTheCommandsDecide() throws SQLException {
+        // G-7: the existing charge list and detail carry per-charge permittedActions from the commands' own rule.
+        UUID load = deliveredLoadWithTerms(orgA, "CAD", "G7-1");
+        String haul = propose(dispatcherA, orgA, load, line("line_haul", "2400.00", "CAD", null)).then().statusCode(201).extract().path("id");
+
+        assertThat(chargeActions(dispatcherA, load, haul)).containsExactly("update_charge", "withdraw_charge");
+        assertThat(chargeActions(accountingA, load, haul)).containsExactly("update_charge", "approve_charge", "reject_charge");
+        // Admin may change a proposed charge, but not withdraw someone else's or approve.
+        assertThat(chargeActions(adminA, load, haul)).containsExactly("update_charge");
+        JsonPath detail = given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString())
+                .get("/api/v1/loads/" + load + "/charges/" + haul).then().statusCode(200).extract().jsonPath();
+        assertThat(detail.getList("charge.permittedActions", String.class)).containsExactly("update_charge", "approve_charge", "reject_charge");
+        assertThat(detail.getBoolean("charge.selfApproval")).isFalse();
+
+        // What the reads leave out, the commands refuse.
+        decide(dispatcherA, orgA, load, haul, "approve", Map.of("expectedVersion", 1)).then().statusCode(403);
+        decide(adminA, orgA, load, haul, "withdraw", Map.of("expectedVersion", 1)).then().statusCode(403);
+        // What they offer, the commands accept.
+        decide(accountingA, orgA, load, haul, "approve", Map.of("expectedVersion", 1)).then().statusCode(200);
+        assertThat(chargeActions(accountingA, load, haul)).containsExactly("void_charge");
+        assertThat(chargeActions(dispatcherA, load, haul)).isEmpty();
+        assertThat(chargeActions(adminA, load, haul)).isEmpty();
+
+        // Separation of duties: accounting can't approve its own charge (no sole-approver exception); a colleague can.
+        // Rejecting one's own proposal is allowed by the charge rule today (it ends the charge), so it is offered.
+        String toll = propose(accountingA, orgA, load, line("toll", "14.20", "CAD", "G7-T")).then().statusCode(201).extract().path("id");
+        assertThat(chargeActions(accountingA, load, toll)).containsExactly("update_charge", "withdraw_charge", "reject_charge");
+        assertThat(chargeActions(accounting2A, load, toll)).containsExactly("update_charge", "approve_charge", "reject_charge");
+        decide(accountingA, orgA, load, toll, "approve", Map.of("expectedVersion", 1)).then().statusCode(409);
+        decide(accounting2A, orgA, load, toll, "approve", Map.of("expectedVersion", 1)).then().statusCode(200);
+
+        // Totals are unchanged by the new fields; another organization still gets nothing.
+        JsonPath list = given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString())
+                .get("/api/v1/loads/" + load + "/charges").then().statusCode(200).extract().jsonPath();
+        assertThat(list.getList("totals.approved", String.class)).containsExactly("2414.20");
+        given().auth().oauth2(ISSUER.accessToken(accountingB)).header(HEADER, orgB.toString())
+                .get("/api/v1/loads/" + load + "/charges/" + haul).then().statusCode(404);
+    }
+
+    /** The permittedActions the charge list gives this person (in organization A) for one charge. */
+    @SuppressWarnings("unchecked")
+    private List<String> chargeActions(String subject, UUID load, String chargeId) {
+        List<Map<String, Object>> items = given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, orgA.toString())
+                .get("/api/v1/loads/" + load + "/charges").then().statusCode(200).extract().jsonPath().getList("items");
+        return (List<String>) items.stream().filter(i -> chargeId.equals(i.get("id"))).findFirst().orElseThrow().get("permittedActions");
+    }
+
+    @Test
     void CR17_aChargeInAnotherCurrencyThanTheOrderTermsBlocksAndCurrenciesAreNeverAdded() throws SQLException {
         UUID cad = deliveredLoadWithTerms(orgA, "CAD", "RDY-3");
         String haul = propose(dispatcherA, orgA, cad, line("line_haul", "2800.00", "CAD", null)).then().statusCode(201).extract().path("id");

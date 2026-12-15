@@ -67,6 +67,11 @@ taking an order, and accounting can correct that choice. Support and driver see 
 order's commercial terms (a new version, with a reason) or review an older order that has no terms. Changing
 an order's billing customer after it was first set is such an amendment, so it needs this permission too.
 
+**Charge actions in charge reads** (G-7, #94; founder approval, 14 Dec 2026). Each charge in
+`GET /api/v1/loads/{id}/charges` and `GET /api/v1/loads/{id}/charges/{chargeId}` carries `permittedActions` and
+`selfApproval` for the caller, worked out by the same rule the charge commands use (`ChargeEligibility`), so a
+read never offers an action the command would refuse.
+
 **`/me` and `profile.read`.** Every active FleetOps account may read its own account through
 `GET /api/v1/me`, including **before choosing an organization**: the website needs it to show the
 organization picker. So `/me` uses the `account` access level and doesn't consult this table. With an

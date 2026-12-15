@@ -72,6 +72,14 @@ an order's billing customer after it was first set is such an amendment, so it n
 `selfApproval` for the caller, worked out by the same rule the charge commands use (`ChargeEligibility`), so a
 read never offers an action the command would refuse.
 
+**Permissions in `/me`** (G-8, #94; founder approval, 15 Dec 2026). Each active membership in `GET /api/v1/me` carries
+`membershipId` and `permissions`: the keys its current roles grant in **that** organization, worked out by
+`RolePermissions.effective` from this table. While the organization is suspended, only reading permissions
+(`profile.read`, `loads.view`, `billing.read`, `customers.view`, `charges.read`, `documents.financial.read`) are
+listed, because every write there is refused; a new permission counts as a write until it is added to that list.
+Removed or suspended memberships aren't listed. The website uses these only to show or hide controls; **every
+request is checked again by the API**, which never trusts a client's idea of its permissions.
+
 **`/me` and `profile.read`.** Every active FleetOps account may read its own account through
 `GET /api/v1/me`, including **before choosing an organization**: the website needs it to show the
 organization picker. So `/me` uses the `account` access level and doesn't consult this table. With an
@@ -97,7 +105,7 @@ download it. A separate document permission can come later if a carrier wants ot
 
 | Endpoint | Access |
 |---|---|
-| `GET /api/v1/me` | account (any FleetOps account; with an organization selected, an active member there) |
+| `GET /api/v1/me` | account (any FleetOps account; with an organization selected, an active member there; each membership has `membershipId` and `permissions`, G-8) |
 | `POST /api/v1/invitations` | `invitations.manage` (plus the owner-only rule for the owner role) |
 | `GET /api/v1/invitations` | `invitations.manage` |
 | `DELETE /api/v1/invitations/{id}` | `invitations.manage` |

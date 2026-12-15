@@ -2,6 +2,7 @@ package ca.fleetops.platform.identity.api;
 
 import ca.fleetops.platform.authorization.Access;
 import ca.fleetops.platform.authorization.AccessLevel;
+import ca.fleetops.platform.authorization.RolePermissions;
 import java.sql.Array;
 import java.util.List;
 import java.util.UUID;
@@ -21,9 +22,15 @@ import ca.fleetops.platform.tenancy.application.TenantContext;
 @RestController
 public class MeController {
 
-    /** {@code organizationStatus}: {@code active} or {@code suspended} (read only, PLT-05); closed ones aren't listed. */
+    /**
+     * {@code organizationStatus}: {@code active} or {@code suspended} (read only, PLT-05); closed ones aren't listed.
+     * G-8 (#94): {@code membershipId} is this person's membership in that organization (the ID the work list uses for
+     * people); {@code permissions} are the permission keys their current roles grant there, from the same matrix every
+     * request is checked against, and only reading ones while the organization is suspended. They are for showing
+     * what a person may do: the API checks every request again and never trusts what a client says it may do.
+     */
     public record Membership(UUID organizationId, String organizationName, String organizationSlug, List<String> roles,
-            String organizationStatus) {
+            String organizationStatus, UUID membershipId, List<String> permissions) {
     }
 
     public record Me(UUID userId, String displayName, String email, UUID selectedOrganizationId,
@@ -50,16 +57,19 @@ public class MeController {
                     user);
             List<Membership> memberships = jdbc.query("""
                     SELECT m.organization_id, o.name, o.slug,
-                           coalesce(array_agg(r.role ORDER BY r.role) FILTER (WHERE r.role IS NOT NULL), '{}'), o.status
+                           coalesce(array_agg(r.role ORDER BY r.role) FILTER (WHERE r.role IS NOT NULL), '{}'), o.status, m.id
                     FROM fleetops.membership m
                     JOIN fleetops.organization o ON o.id = m.organization_id
                     LEFT JOIN fleetops.membership_role r
                            ON r.organization_id = m.organization_id AND r.membership_id = m.id
                     WHERE m.user_id = ? AND m.status = 'active'
-                    GROUP BY m.organization_id, o.name, o.slug, o.status
+                    GROUP BY m.organization_id, o.name, o.slug, o.status, m.id
                     ORDER BY o.name""",
-                    (rs, n) -> new Membership(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), roles(rs.getArray(4)),
-                            rs.getString(5)),
+                    (rs, n) -> {
+                        List<String> roles = roles(rs.getArray(4));
+                        return new Membership(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), roles, rs.getString(5),
+                                rs.getObject(6, UUID.class), RolePermissions.effective(roles, rs.getString(5)));
+                    },
                     user);
             return new Me(person.userId(), person.displayName(), person.email(), selected, memberships);
         });

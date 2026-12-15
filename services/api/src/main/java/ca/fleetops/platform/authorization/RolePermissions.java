@@ -62,6 +62,25 @@ public final class RolePermissions {
         return all;
     }
 
+    /**
+     * Permissions that only read (G-8). In a suspended organization every write is refused before any controller
+     * runs (PLT-05, {@link AccessInterceptor}), so only these stay effective there. A permission not listed here counts
+     * as a write: the safe default when a new permission is added.
+     */
+    public static final Set<Permission> READS = EnumSet.of(Permission.PROFILE_READ, Permission.LOADS_VIEW, Permission.BILLING_READ,
+            Permission.CUSTOMERS_VIEW, Permission.CHARGES_READ, Permission.DOCUMENTS_FINANCIAL_READ);
+
+    /**
+     * G-8: the permission keys these roles grant in an organization with this status, sorted. Worked out from this
+     * matrix (the same one every request is checked against); in an organization that isn't active, only
+     * {@link #READS}. For showing what a person may do; the API still checks every request.
+     */
+    public static java.util.List<String> effective(Collection<String> roles, String organizationStatus) {
+        boolean active = "active".equals(organizationStatus);
+        return java.util.Arrays.stream(Permission.values()).filter(p -> allows(roles, p)).filter(p -> active || READS.contains(p))
+                .map(Permission::key).sorted().toList();
+    }
+
     /** True when any of the roles grants the permission. */
     public static boolean allows(Collection<String> roles, Permission permission) {
         for (String role : roles) {

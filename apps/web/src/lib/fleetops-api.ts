@@ -61,6 +61,13 @@ export type Me = {
     organizationSlug: string;
     roles: string[];
     organizationStatus: string;
+    /** G-8: this person's membership in that organization (the ID the work list uses for people). */
+    membershipId: string;
+    /**
+     * G-8: permission keys the API says these roles grant there (reading ones only while suspended). For showing or
+     * hiding controls only: the API checks every request again, so the website never relies on this for security.
+     */
+    permissions: string[];
   }[];
 };
 

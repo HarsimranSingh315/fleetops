@@ -1,15 +1,17 @@
-# Action Required workspace — production frontend implementation plan
+# Production frontend architecture — Private Beta (Action Required workspace)
 
-- **Status:** plan for review. **Nothing here is built.** Building starts only after UX-01 passes (at least 2 real
+- **Status:** final architecture for review (v2, 15 Dec 2026; v1 merged in #165). **No production screen is built.** Building starts only after UX-01 passes (at least 2 real
   design-partner users each finish at least 4 of 5 tasks without help; [testing package](../ux/ux-01-testing-package.md))
   and after the founder approves this plan. UX-01 findings may change any part of it.
 - **Issue / tracker:** #104 (UX-01), #94. Builds on [production-workspace-plan.md](production-workspace-plan.md) (which
   screens, in which order) and the [screen specification](../ux/action-required-screen.md) (what the screen shows).
-  This file says **how** to build the first two screens: Action Required and the Load 360 panel.
+  This file says **how** to build the shell, the shared components and the first two screens (Action Required and the
+  Load 360 panel), using only API contracts that exist on `main`. The architecture decision is recorded as
+  [ADR-0029](../adr/0029-frontend-architecture.md) (Proposed).
 - **Not in scope:** invoicing (waits for A-14), real carrier data (COM-01 to COM-04 and a private CI arrangement),
   the driver app, the dispatch timeline.
 
-## 1. Starting point (checked on main, ad20d4a)
+## 1. Starting point (checked on main, 75a56408)
 
 - `apps/web`: Next.js 16 (App Router), React 19, Tailwind 4, TypeScript 6. Pages are **server components**. The
   browser never calls the API: `src/lib/fleetops-api.ts` calls it on the server with the session's token (ADR-014,
@@ -18,10 +20,45 @@
   through the URL (`/dispatch?assign=<load>`).
 - Tests: `node --test` unit tests (`test/`), Playwright end-to-end with a local OIDC test provider and axe checks
   (`e2e/`), all in CI.
-- API ready for this screen: `GET /api/v1/work/action-required` (view, code, kind, priority, loadId, actionable,
-  currency, sort, page, size), ownership commands (`/work/items/{id}/assign|claim|release`, `/loads/{id}/owner`),
-  documents and receipts upload, charge decisions, problems and hold release, `GET /api/v1/me` (roles per
-  organization).
+- API ready for these screens: `GET /api/v1/work/action-required` (view, code, kind, priority, loadId, actionable,
+  currency, sort, page, size, **q** (G-6); items carry `customerName` for callers with `customers.view`), ownership
+  commands (`/work/items/{id}/assign|claim|release`, `/loads/{id}/owner`), **`/work/items/{id}/eligible-assignees`
+  and `/work/people`** (G-5), documents and receipts upload, charge reads with per-charge **`permittedActions`**
+  (G-7) and decisions, problems and hold release, `GET /api/v1/me` (roles per organization).
+- Security headers (`src/lib/security-headers.ts`) that constrain the design: `script-src` and `style-src` need this
+  request's nonce (**no inline `style=` attributes**; classes only), `font-src 'self'` (**no web-font services**;
+  the prototype's Google font can't be used), `connect-src 'self'` (the browser talks only to the website).
+
+## 1a. Application shell and navigation
+
+Extends the existing shell (`src/app/(app)/layout.tsx`, FND-18): top bar with organization switch and person, left
+navigation, page in `<main>`, skip link.
+
+- **Navigation items** (rendered only when allowed, section 5): Action required (`/work`, the signed-in home for
+  office roles once built), Dispatch board (`/dispatch`), Account. Later screens (Document Centre, Revenue Recovery,
+  Resource Timeline) add items in their own PRs; nothing is shown before it exists.
+- **Counts in the navigation:** the "Action required" item shows the caller's "My work" count from
+  `page.views.mine` of the same request the page already makes; no extra call on other pages in the first version.
+- **Organization switch** stays a form post (existing); switching resets the URL state of `/work`.
+- **Suspended organization:** read-only banner (existing PLT-05 rule); every action button disabled with the reason.
+- Breakpoints: navigation on the left from 1024 px; above the page below that; a menu button below 640 px.
+
+## 1b. Design tokens and component library
+
+- **Tokens:** the existing Tailwind 4 `@theme` tokens in `globals.css` are the source (ink, muted, paper, surface,
+  rule, brand, good, bad, warn, nav-current, status colours). The prototype's palette is the same family; the few
+  missing values (row stripe, selected row, focus ring, dark-mode set) are added as tokens, never as literal colours
+  in components. Contrast checked for WCAG 2.2 AA (4.5:1 text, 3:1 large text and controls).
+- **Type:** the existing system font stack for the beta. A brand font is possible only self-hosted under `font-src
+  'self'` (Figtree is under the SIL Open Font License); that is a founder choice, not needed for the beta. Numbers use
+  tabular figures.
+- **Library:** small, in-repo, no UI framework dependency. Components in `src/components/` (no business rules): button
+  (primary, secondary, danger; loading state), dialog (native `<dialog>`, focus trap and return), toast (`aria-live`),
+  tabs (links with `aria-current`), data row and list, filter chips, select, text field with error, banner (offline,
+  stale, failed, suspended), skeleton, empty state, money (amount + currency, never summed across currencies),
+  date-time (organization zone with its name), priority badge (text + shape), person name ("You", a name, or "Former
+  member" when the API gives none). Each has a unit test of its accessible name and states and is used by an axe check.
+- **No inline styles** (CSP); variants are class lists.
 
 ## 2. Architecture decision (needs founder approval; record as an ADR when approved)
 
@@ -59,7 +96,7 @@ src/app/(app)/work/
       panel.tsx             server: opened by ?item=; load, ownership, blockers, history, documents, charges, problems
       ownership-section.tsx, documents-section.tsx, charges-section.tsx, problems-section.tsx
     dialogs/
-      assign-dialog.tsx     eligible people from the API (gap G-5), reason, unassign
+      assign-dialog.tsx     people from GET /work/items/{id}/eligible-assignees (eligible, reason, current), reason, unassign
       upload-dialog.tsx     type from the allowed list, file checks before sending, scan progress
       charge-dialog.tsx     approve / reject / withdraw / void / attach receipt
       problem-dialog.tsx    resolve / cancel / release hold (reason required)
@@ -90,27 +127,34 @@ src/lib/api-messages.ts     API error code -> plain sentence and next step (one 
 | Ownership | `GET/PUT /api/v1/loads/{id}/owner`, `GET /api/v1/work/items/{id}/assignment` | History shown newest first |
 | Claim, give back, assign | `POST /api/v1/work/items/{id}/claim|release|assign` | Idempotency key per dialog opening; `expectedVersion` = `assignmentVersion` from the row |
 | Documents | `GET /loads/{id}/documents`, `POST /loads/{id}/documents` or `/receipts` | Upload goes through the web route handler as a stream (existing WF-03 route); 20 MB limit checked before sending |
-| Charges | **Existing:** `GET /api/v1/loads/{id}/charges` (list with totals per currency) and `GET /api/v1/loads/{id}/charges/{chargeId}` (one charge with history); decisions `POST .../charges/{id}/approve|reject|withdraw|void`, `PUT .../charges/{id}` | Today gated by `charges.propose` (see [financial-visibility.md](financial-visibility.md), ADR-0028). G-7: add per-charge `permittedActions` to these existing answers |
+| Charges | `GET /api/v1/loads/{id}/charges` (list with totals per currency) and `GET /api/v1/loads/{id}/charges/{chargeId}` (one charge with history); each charge has `permittedActions` and `selfApproval` (G-7); decisions `POST .../charges/{id}/approve|reject|withdraw|void`, `PUT .../charges/{id}` | Read with `charges.read` (ADR-0028 step 1; same roles as before). Buttons only from `permittedActions` |
+| Search | `q` on action-required (G-6) | 2 to 100 characters; matches reference, blocker, customer name (when visible) |
+| Assign dialog | `GET /api/v1/work/items/{id}/eligible-assignees` (G-5) | `eligible`, `reason` (`cannot-see`, `cannot-act`, `set-this-hold`), `current`; fixed query count per request (#172) |
+| Names | `GET /api/v1/work/people` (G-5) | Read once per page render; a person who left has no name ("Former member") |
 | Problems and holds | `GET /loads/{id}/problems`, `POST .../resolve|cancel|release-hold` | Reason required where the API requires it |
 
-**API gaps to close first (each a small PR to `main` with tests, only after founder agreement)**
+**API gaps**
 
-| ID | Gap | Proposal |
+| ID | Gap | State |
 | --- | --- | --- |
-| G-5 | The assign dialog needs the people who can act on an item, and rows need names for membership IDs; listing members needs `members.manage` (owner, admin) | [Proposal G-5](proposals/g5-eligible-assignees.md): `GET /work/items/{id}/eligible-assignees` (same rule as assign, with a reason per person) and `GET /work/people` (names only) |
-| G-6 | No text search on the list | [Proposal G-6](proposals/g6-action-required-search.md): `q` on action-required, applied before paging and counts, never matching hidden fields |
-| G-7 | Load 360 needs to know which buttons to show per charge | **Built (G-7 PR):** extend the existing `GET /loads/{id}/charges` and `/charges/{chargeId}` answers with per-charge `permittedActions`, computed by the readiness rules (`ChargeEligibility`). **No new endpoint.** (Corrected after Codex review: an earlier draft said the list didn't exist.) |
+| G-5 | Assign dialog people and names | **Built** (#169; performance #172) |
+| G-6 | Text search on the list | **Built** (#168) |
+| G-7 | Buttons per charge in Load 360 | **Built** (#167), on the existing charge reads |
+| G-8 | `/me` gives roles but not the caller's **membership ID** (so a row can't say "You") nor **permissions** (so the web app would have to copy the role table to decide which navigation and ownership buttons to show) | **Proposed:** extend the existing `GET /api/v1/me` memberships with `membershipId` and `permissions` (keys from `RolePermissions`, computed by the API). No new endpoint. One small PR after founder agreement |
 
 ADR-0027 (`billing.blockers.read`) and ADR-0028 (financial read authorization) are separate and need their own
 founder decisions. The Load 360 charges section is shown to whoever the API lets read charges; it never hides money
 on its own as the only protection.
 
-## 5. Authentication and permission-aware navigation
+## 5. Authentication and permission-aware rendering
 
 - Sign-in, session, organization switch: unchanged (ID-2, ADR-0018).
-- `/work` is the signed-in home for office roles once built; drivers and people without `loads.view` see a
-  plain "no access" state, as the dispatch board does today. The left navigation shows "Action required" only when `/me` roles include an office
-  role; the API answer (403) is still handled as a normal state, because roles can change mid-session.
+- **One source of permissions: the API.** Navigation and ownership buttons use `permissions` from `/me` (G-8); row and
+  charge buttons use the `permittedActions` the API returns; amounts and billing items appear only when the API
+  returns them. The web app never contains the role table.
+- `/work` is the signed-in home for office roles once built; people without `loads.view` see a plain "no access"
+  state, as the dispatch board does today. A 403 or 404 from the API is a normal state, because roles can change
+  mid-session.
 - A role change or a removed membership is picked up on the next request: the page re-reads `/me` per request
   (`getMe` is cached per request only).
 - Every write route handler: same-origin check, signed-in check, idempotency key format check, ID format checks,
@@ -121,8 +165,10 @@ on its own as the only protection.
 - **Default tab:** My work when it has items, otherwise Team queue (spec §2; UX-01 question 1).
 - **Rows:** dense table on desktop (one line of facts + one line of explanation), cards only below 640 px.
 - **Paging:** server paging (50); counts from `page.views`; keyboard moves across the page only.
-- **Saved filters:** first version stores named URL queries in the browser (`localStorage`, key per person and
-  organization, read in a `try/catch`). A server-side store comes only if carriers ask to share views.
+- **Search, filters and saved views:** search box and filters write the URL (debounced 300 ms for search; `q` only
+  from 2 characters). A saved view is a name plus the URL query, stored in the browser (`localStorage`, key per
+  person and organization, read in a `try/catch`; never holds names or amounts, only filter values). Built-in views
+  are the tabs. A server-side store comes only if carriers ask to share views (then a proposal, not before).
 - **Load 360:** opens beside the list at 1280 px and wider, replaces the list between 640 and 1279 px (Back returns to
   the same row), full screen below 640 px. Its URL (`?item=`) can be shared with a colleague, who sees only what their
   own permissions allow.
@@ -164,7 +210,9 @@ Every error shown with a correlation ID from the API's problem details, so suppo
 
 **Budgets (checked in CI on synthetic data):** first list render under 1.5 s on the CI machine for 50 rows;
 action-required API answer under 500 ms for an organization with 2,000 open items (a new scale fixture, FND-20);
-no client JavaScript bundle on `/work` above 90 KB gzipped (only the client components above).
+no client JavaScript bundle on `/work` above 90 KB gzipped (only the client components above); at most 4 API calls
+per `/work` render (`/me`, action-required, people, and the Load 360 reads only when a panel is open); every API read
+the screen uses keeps a fixed query count per request (as `QueryCounter` checks for the assign dialog, #172).
 
 **Tests (named with requirement IDs and added to `traceability.csv`):**
 
@@ -186,7 +234,7 @@ no client JavaScript bundle on `/work` above 90 KB gzipped (only the client comp
 
 ## 11. Order of work (after UX-01 passes and the founder approves)
 
-1. API gaps G-5, G-6, G-7 (one PR each, tests, CI).
+1. API gap G-8 (G-5, G-6, G-7 are built).
 2. Shared components and `api-messages.ts` (no screen yet).
 3. `/work` list: tabs, rows, filters, paging, states; read only.
 4. Ownership actions (claim, give back, assign) with error recovery.

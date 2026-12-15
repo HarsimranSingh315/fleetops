@@ -140,7 +140,7 @@ src/lib/api-messages.ts     API error code -> plain sentence and next step (one 
 | G-5 | Assign dialog people and names | **Built** (#169; performance #172) |
 | G-6 | Text search on the list | **Built** (#168) |
 | G-7 | Buttons per charge in Load 360 | **Built** (#167), on the existing charge reads |
-| G-8 | `/me` gives roles but not the caller's **membership ID** (so a row can't say "You") nor **permissions** (so the web app would have to copy the role table to decide which navigation and ownership buttons to show) | **Proposed:** extend the existing `GET /api/v1/me` memberships with `membershipId` and `permissions` (keys from `RolePermissions`, computed by the API). No new endpoint. One small PR after founder agreement |
+| G-8 | `/me` gives the caller's **membership ID** and **permissions** per organization | **Built** (G-8 PR): the existing `GET /api/v1/me` memberships gain `membershipId` and `permissions` (reading ones only while suspended). No new endpoint |
 
 ADR-0027 (`billing.blockers.read`) and ADR-0028 (financial read authorization) are separate and need their own
 founder decisions. The Load 360 charges section is shown to whoever the API lets read charges; it never hides money

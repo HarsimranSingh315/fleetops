@@ -83,6 +83,65 @@ class ApiAuthenticationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void SEC07_meGivesEachMembershipItsIdAndEffectivePermissionsPerOrganization() throws SQLException {
+        // G-8: the same person in two organizations, with different roles in each.
+        UUID membershipB = member(orgB, userA, "manager");
+        io.restassured.path.json.JsonPath all = me(ISSUER.accessToken(subjectA), null).then().statusCode(200).extract().jsonPath();
+        assertThat(all.getList("memberships")).hasSize(2);
+        assertThat(membership(all, orgA).get("membershipId")).isEqualTo(membershipA.toString());
+        assertThat(membership(all, orgB).get("membershipId")).isEqualTo(membershipB.toString());
+        // Permissions come from the server's own matrix, per organization: never one organization's roles in another.
+        assertThat(membership(all, orgA).get("permissions"))
+                .isEqualTo(ca.fleetops.platform.authorization.RolePermissions.effective(java.util.List.of("accounting", "dispatcher"), "active"));
+        assertThat(membership(all, orgB).get("permissions"))
+                .isEqualTo(ca.fleetops.platform.authorization.RolePermissions.effective(java.util.List.of("manager"), "active"));
+        assertThat(permissions(all, orgA)).contains("charges.approve", "loads.dispatch");
+        assertThat(permissions(all, orgB)).contains("work.assign").doesNotContain("billing.read",
+                "charges.approve");
+        // Existing fields are unchanged (backward compatible).
+        assertThat(membership(all, orgA).get("roles")).isEqualTo(java.util.List.of("accounting", "dispatcher"));
+        assertThat(membership(all, orgA).get("organizationStatus")).isEqualTo("active");
+        // With an organization selected, only that membership.
+        me(ISSUER.accessToken(subjectA), orgB.toString()).then().statusCode(200)
+                .body("memberships", hasSize(1)).body("memberships[0].membershipId", equalTo(membershipB.toString()));
+    }
+
+    @Test
+    void SEC07_mePermissionsFollowRoleChangesRevokedMembershipsAndSuspension() throws SQLException {
+        UUID membershipB = member(orgB, userA, "accounting");
+        // A role change shows on the next request: nothing is cached.
+        admin("UPDATE fleetops.membership_role SET role = 'support' WHERE membership_id = ?", membershipB);
+        io.restassured.path.json.JsonPath changed = me(ISSUER.accessToken(subjectA), null).then().statusCode(200).extract().jsonPath();
+        assertThat(membership(changed, orgB).get("roles")).isEqualTo(java.util.List.of("support"));
+        assertThat(permissions(changed, orgB)).doesNotContain("billing.read", "charges.approve")
+                .contains("loads.view");
+        // A suspended organization: listed, read only, so only reading permissions.
+        admin("UPDATE fleetops.organization SET status = 'suspended' WHERE id = ?", orgA);
+        io.restassured.path.json.JsonPath suspended = me(ISSUER.accessToken(subjectA), null).then().statusCode(200).extract().jsonPath();
+        assertThat(membership(suspended, orgA).get("organizationStatus")).isEqualTo("suspended");
+        assertThat(membership(suspended, orgA).get("permissions"))
+                .isEqualTo(ca.fleetops.platform.authorization.RolePermissions.effective(java.util.List.of("accounting", "dispatcher"), "suspended"));
+        assertThat(permissions(suspended, orgA)).contains("loads.view", "billing.read")
+                .doesNotContain("loads.dispatch", "charges.approve", "membership.leave");
+        // A revoked membership disappears, with its permissions; asking for that organization is refused.
+        admin("UPDATE fleetops.membership SET status = 'removed' WHERE id = ?", membershipB);
+        io.restassured.path.json.JsonPath revoked = me(ISSUER.accessToken(subjectA), null).then().statusCode(200).extract().jsonPath();
+        assertThat(revoked.getList("memberships.organizationId", String.class)).containsExactly(orgA.toString());
+        assertThat(me(ISSUER.accessToken(subjectA), orgB.toString()).then().extract().statusCode()).isIn(403, 404);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static java.util.List<String> permissions(io.restassured.path.json.JsonPath me, UUID organization) {
+        return (java.util.List<String>) membership(me, organization).get("permissions");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static java.util.Map<String, Object> membership(io.restassured.path.json.JsonPath me, UUID organization) {
+        java.util.List<java.util.Map<String, Object>> list = me.getList("memberships");
+        return list.stream().filter(m -> organization.toString().equals(m.get("organizationId"))).findFirst().orElseThrow();
+    }
+
+    @Test
     void PLT03_missingTokenIsRejected() {
         expect401(given().when().get("/api/v1/me"));
     }

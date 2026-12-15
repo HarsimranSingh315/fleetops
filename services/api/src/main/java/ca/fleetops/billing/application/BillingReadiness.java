@@ -154,12 +154,31 @@ public class BillingReadiness {
 
     /** Readiness for one load, if it is delivered (inside the caller's transaction; #153). */
     public java.util.Optional<Item> forLoad(UUID loadId, Viewer viewer) {
-        return loads.deliveredLoad(loadId).map(d -> evaluate(List.of(d), zone(), new java.util.TreeMap<>(), viewer).getFirst());
+        return factsForLoad(loadId).map(f -> evaluate(f, viewer));
     }
 
-    /** Readiness for one batch of delivered loads; adds their open charges to {@code totals} per currency. */
-    private List<Item> evaluate(List<LoadBoard.DeliveredLoad> delivered, ZoneId zone, java.util.Map<String, BigDecimal[]> pageTotals,
-            Viewer viewer) {
+    /**
+     * Everything readiness reads from the database for some delivered loads (G-5 performance, #94). It doesn't depend
+     * on who is asking, so one read serves any number of people: {@link #evaluate(Facts, Viewer)} then works out each
+     * person's actions without touching the database.
+     */
+    public record Facts(List<LoadBoard.DeliveredLoad> delivered, ZoneId zone, Instant now, Map<UUID, Integer> pods,
+            Map<UUID, CustomerService.CustomerView> payers, Map<UUID, OrderTermsService.Facts> orderTerms,
+            Map<UUID, List<DocumentService.Stored>> stored, Map<UUID, List<OpenCharge>> openCharges,
+            Map<UUID, List<ProblemService.OpenProblem>> openProblems, ChargeEligibility.Policy policy) {
+    }
+
+    /** The facts of one load, if it is delivered (inside the caller's transaction). A fixed number of queries. */
+    public java.util.Optional<Facts> factsForLoad(UUID loadId) {
+        return loads.deliveredLoad(loadId).map(d -> facts(List.of(d), zone()));
+    }
+
+    /** Readiness of the one load in {@code facts}, with actions worked out for {@code viewer}. No database work. */
+    public Item evaluate(Facts facts, Viewer viewer) {
+        return evaluate(facts, new java.util.TreeMap<>(), viewer).getFirst();
+    }
+
+    private Facts facts(List<LoadBoard.DeliveredLoad> delivered, ZoneId zone) {
         Map<UUID, Integer> pods = documents.latestPodVersions(delivered.stream().map(LoadBoard.DeliveredLoad::loadId).toList());
         List<UUID> orders = delivered.stream().map(LoadBoard.DeliveredLoad::orderId).distinct().toList();
         Map<UUID, CustomerService.CustomerView> payers = customers.customersOfOrders(orders);
@@ -168,11 +187,30 @@ public class BillingReadiness {
         Map<UUID, List<DocumentService.Stored>> stored = documents.storedDocuments(loadIds);
         Map<UUID, List<OpenCharge>> openCharges = openCharges(loadIds, stored);
         Map<UUID, List<ProblemService.OpenProblem>> openProblems = problems.openProblems(loadIds);
+        ChargeEligibility.Policy policy = openCharges.isEmpty() ? new ChargeEligibility.Policy(false, null, 0) : charges.eligibilityPolicy(false);
+        return new Facts(delivered, zone, Instant.now(), pods, payers, orderTerms, stored, openCharges, openProblems, policy);
+    }
+
+    /** Readiness for one batch of delivered loads; adds their open charges to {@code totals} per currency. */
+    private List<Item> evaluate(List<LoadBoard.DeliveredLoad> delivered, ZoneId zone, java.util.Map<String, BigDecimal[]> pageTotals,
+            Viewer viewer) {
+        return evaluate(facts(delivered, zone), pageTotals, viewer);
+    }
+
+    /** The same, from facts already read: no database work, so it can run once per person. */
+    private List<Item> evaluate(Facts facts, java.util.Map<String, BigDecimal[]> pageTotals, Viewer viewer) {
+        List<LoadBoard.DeliveredLoad> delivered = facts.delivered();
+        ZoneId zone = facts.zone();
+        Map<UUID, Integer> pods = facts.pods();
+        Map<UUID, CustomerService.CustomerView> payers = facts.payers();
+        Map<UUID, OrderTermsService.Facts> orderTerms = facts.orderTerms();
+        Map<UUID, List<DocumentService.Stored>> stored = facts.stored();
+        Map<UUID, List<OpenCharge>> openCharges = facts.openCharges();
+        Map<UUID, List<ProblemService.OpenProblem>> openProblems = facts.openProblems();
         // Actions are worked out for the viewer (the signed-in member, or a person someone wants to assign work to).
         Caller caller = new Caller(new ChargeEligibility.Actor(viewer.member(), viewer.allow(Permission.CHARGES_PROPOSE),
-                viewer.allow(Permission.CHARGES_APPROVE)),
-                openCharges.isEmpty() ? new ChargeEligibility.Policy(false, null, 0) : charges.eligibilityPolicy(false), viewer);
-        Instant now = Instant.now();
+                viewer.allow(Permission.CHARGES_APPROVE)), facts.policy(), viewer);
+        Instant now = facts.now();
         return delivered.stream().map(d -> {
             Integer pod = pods.get(d.loadId());
             CustomerService.CustomerView c = payers.get(d.orderId());

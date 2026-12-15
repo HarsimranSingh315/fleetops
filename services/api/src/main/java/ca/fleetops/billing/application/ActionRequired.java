@@ -258,8 +258,35 @@ public class ActionRequired {
      * the list would show it.
      */
     public List<Item> itemsOfLoad(UUID load, Viewer viewer) {
-        List<BillingReadiness.Item> delivered = readiness.forLoad(load, viewer).map(List::of).orElse(List.of());
-        return build(delivered, problems.openProblems(List.of(load)).getOrDefault(load, List.of()), viewer).items();
+        LoadFacts facts = factsOfLoad(load);
+        Built built = raw(facts.readiness().map(f -> List.of(readiness.evaluate(f, viewer))).orElse(List.of()), facts.problems(), viewer,
+                facts.references());
+        return new Built(withCustomers(withOwnership(built.items()), viewer), built.loadAmounts(), built.loadCurrencies()).items();
+    }
+
+    /**
+     * What the items of one load are built from (G-5 performance, #94): readiness facts if delivered, open problems,
+     * and the load's reference. Nothing here depends on who is asking.
+     */
+    public record LoadFacts(UUID load, java.util.Optional<BillingReadiness.Facts> readiness, List<ProblemService.OpenProblem> problems,
+            Map<UUID, String> references) {
+    }
+
+    /** The facts of one load, read once (a fixed number of queries, inside the caller's transaction). */
+    public LoadFacts factsOfLoad(UUID load) {
+        List<ProblemService.OpenProblem> open = problems.openProblems(List.of(load)).getOrDefault(load, List.of());
+        return new LoadFacts(load, readiness.factsForLoad(load), open,
+                open.isEmpty() ? Map.of() : loads.orderReferences(List.of(load)));
+    }
+
+    /**
+     * The items of one load as {@code viewer} would see them, with their permittedActions, from facts already read:
+     * the same rules as the list, without ownership or customer names, and without any database work. Used to judge
+     * many people against one load (who can take an item).
+     */
+    public List<Item> actionsOfLoad(LoadFacts facts, Viewer viewer) {
+        return raw(facts.readiness().map(f -> List.of(readiness.evaluate(f, viewer))).orElse(List.of()), facts.problems(), viewer,
+                facts.references()).items();
     }
 
     /** Item codes anyone with {@code loads.view} may see; every other code needs {@code billing.read}. */
@@ -279,6 +306,13 @@ public class ActionRequired {
     }
 
     private Built build(List<BillingReadiness.Item> delivered, List<ProblemService.OpenProblem> open, Viewer viewer) {
+        Built built = raw(delivered, open, viewer, loads.orderReferences(open.stream().map(ProblemService.OpenProblem::loadId).distinct().toList()));
+        return new Built(withCustomers(withOwnership(built.items()), viewer), built.loadAmounts(), built.loadCurrencies());
+    }
+
+    /** The items before ownership and customer names: only computation, given the problems' load references. */
+    private Built raw(List<BillingReadiness.Item> delivered, List<ProblemService.OpenProblem> open, Viewer viewer,
+            Map<UUID, String> references) {
         boolean financial = viewer.allow(Permission.BILLING_READ);
         Instant now = Instant.now();
         List<Item> all = new ArrayList<>();
@@ -314,7 +348,6 @@ public class ActionRequired {
         }
 
         // Problems, on any load (one item each).
-        Map<UUID, String> references = loads.orderReferences(open.stream().map(ProblemService.OpenProblem::loadId).distinct().toList());
         UUID member = viewer.member();
         boolean mayManage = viewer.allow(Permission.PROBLEMS_MANAGE);
         boolean mayRelease = viewer.allow(Permission.BILLING_HOLD_RELEASE);
@@ -329,7 +362,7 @@ public class ActionRequired {
                     member == null ? List.of() : ProblemService.permittedActions(p, member, mayManage, mayRelease), null,
                     new References(p.problemId(), p.status(), null, List.of(), null)));
         }
-        return new Built(withCustomers(withOwnership(all), viewer), loadAmounts, loadCurrencies);
+        return new Built(all, loadAmounts, loadCurrencies);
     }
 
     /**

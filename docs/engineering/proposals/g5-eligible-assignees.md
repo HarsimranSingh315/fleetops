@@ -52,6 +52,15 @@
   and this read doesn't go around it. The screen shows "Former member".
 - No roles, email or contact details.
 
+## Performance (follow-up, Codex review of #169)
+
+The first version judged each candidate with `itemsOfLoad`, which read the load's readiness, problems, ownership and
+customer names again for every person. Now the load's facts are read **once per request**
+(`ActionRequired.factsOfLoad`, `BillingReadiness.factsForLoad`), and each person's actions are worked out from them
+with no database work (`ActionRequired.actionsOfLoad`, `BillingReadiness.evaluate(Facts, Viewer)`), using the same
+rules as before. `DSP11_eligibleAssigneesMakeAFixedNumberOfQueriesWhateverTheStaffSize` counts the SQL statements of
+the request (test-only `QueryCounter`) and requires the same count for a small office and one with 80 more people.
+
 ## Server-side rules
 
 - Both reads run in the caller's organization under row-level security; another organization's item is 404.

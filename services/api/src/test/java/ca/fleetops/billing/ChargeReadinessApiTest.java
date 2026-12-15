@@ -27,6 +27,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import ca.fleetops.billing.application.BillingReadiness;
 import ca.fleetops.documents.application.DocumentService;
 import ca.fleetops.testsupport.PostgresIntegrationTest;
+import ca.fleetops.testsupport.QueryCounter;
 import ca.fleetops.testsupport.TestIssuer;
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
@@ -38,6 +39,7 @@ import io.restassured.response.Response;
  * with real PostgreSQL. Synthetic data only. No load becomes ready here: problems and tax are still unknown.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@org.springframework.context.annotation.Import(QueryCounter.class)
 class ChargeReadinessApiTest extends PostgresIntegrationTest {
 
     private static final TestIssuer ISSUER = new TestIssuer();
@@ -1146,6 +1148,55 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         // A smoke bound for CI, not a benchmark: people who can't see the item or whose roles can't resolve it are
         // answered without working out the list for them.
         assertThat(millis).isLessThan(15_000);
+    }
+
+    @Test
+    void DSP11_eligibleAssigneesMakeAFixedNumberOfQueriesWhateverTheStaffSize() throws SQLException {
+        // G-5 performance: the load's facts are read once per request; each person is judged without database work.
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "G5-Q");
+        propose(dispatcherA, orgA, load, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201);
+        String held = "PROBLEM:" + problem(accountingA, orgA, load, "damaged_freight", "hold").then().statusCode(201)
+                .extract().<String>path("problemId");
+        String pending = "CHARGES_PENDING:" + load;
+        for (int n = 0; n < 2; n++) {
+            member(orgA, person("auth0|g5-q-small-" + n + "-" + shortId()), "accounting");
+        }
+        long[] small = measure(pending, held);
+
+        // Many more people whose roles resolve the items, so every one of them is judged in full.
+        for (int n = 0; n < 60; n++) {
+            member(orgA, person("auth0|g5-q-acc-" + n + "-" + shortId()), "accounting");
+        }
+        for (int n = 0; n < 20; n++) {
+            member(orgA, person("auth0|g5-q-mgr-" + n + "-" + shortId()), "manager");
+        }
+        long[] large = measure(pending, held);
+
+        assertThat(small[0]).as("queries for a small office (charges item)").isPositive().isLessThanOrEqualTo(60);
+        assertThat(large[0]).as("queries with 80 more people (charges item), small office %d", small[0]).isEqualTo(small[0]);
+        assertThat(large[1]).as("queries with 80 more people (problem item), small office %d", small[1]).isEqualTo(small[1]);
+        // A smoke bound for CI, not a benchmark.
+        assertThat(large[2]).as("milliseconds for the large office").isLessThan(5_000);
+        // The large office's accountants were really judged: they can approve the dispatcher's charge.
+        List<Map<String, Object>> people = eligible(adminA, pending).getList("people");
+        assertThat(people.stream().filter(p -> Boolean.TRUE.equals(p.get("eligible")))
+                .filter(p -> ((List<?>) p.get("roles")).contains("accounting")).count()).isGreaterThanOrEqualTo(62);
+    }
+
+    /** Queries for the charges item, queries for the problem item, and the slower of the two in milliseconds. */
+    private long[] measure(String pending, String held) {
+        eligible(adminA, pending); // warm up: first-use work (caches, prepared statements) is not counted
+        QueryCounter.reset();
+        long started = System.nanoTime();
+        eligible(adminA, pending);
+        long charges = QueryCounter.count();
+        long millis = (System.nanoTime() - started) / 1_000_000;
+        QueryCounter.reset();
+        started = System.nanoTime();
+        eligible(adminA, held);
+        long problem = QueryCounter.count();
+        millis = Math.max(millis, (System.nanoTime() - started) / 1_000_000);
+        return new long[] {charges, problem, millis};
     }
 
     private JsonPath eligible(String subject, String itemId) {

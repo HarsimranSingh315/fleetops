@@ -1,0 +1,837 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>FleetOps | Moderator only</title><style>body{font:17px/1.55 system-ui,sans-serif;color:#173349;max-width:1090px;padding:2em;margin:auto}h1,h2,h3{line-height:1.2}h2{color:#006a61;border-top:2px solid #acd5cf;padding-top:1em;margin-top:2em}table{border-collapse:collapse;font-size:.88em}td,th{padding:.65em;border:1px solid #b9ced2;vertical-align:top}th{background:#143a51;color:white}tr:nth-child(even),blockquote,pre{background:#eef7f5}blockquote,pre{padding:1em;margin:1em 0}pre{white-space:pre-wrap}a{color:#00675f}nav{display:flex;flex-wrap:wrap;gap:1em} @media print{body{font-size:10pt;padding:0}tr,blockquote{break-inside:avoid}h2,h3{break-after:avoid}nav{display:none}th{color:black;background:white}table{width:100%}td{overflow-wrap:anywhere} @page{size:landscape;margin:14mm}}</style><body><strong>MODERATOR ONLY · Includes answers</strong><h1 id="ux-01-carrier-testing-package-action-required-workspace">UX-01
+carrier testing package: Action Required workspace</h1>
+<ul>
+<li><strong>Status:</strong> ready to run. <strong>No session has been
+run yet.</strong> Nothing in this file is a result.</li>
+<li><strong>Issue:</strong> #104 (UX-01). Tracker: #94.</li>
+<li><strong>What is tested:</strong> the interactive prototype v6, built
+on the Action Required API contract on <code>main</code> and the screen
+specification v2 (<a
+href="../action-required-screen.md">action-required-screen.md</a>).</li>
+<li><strong>Prototype:</strong> <a
+href="../prototypes/action-required-v6.html">prototypes/action-required-v6.html</a>
+(open the file in Chrome, Edge or Safari; it runs offline except the
+font). The founder also has a private published copy.</li>
+<li><strong>Data:</strong> synthetic only (CR-26). All companies,
+people, loads and amounts below are invented.</li>
+<li><strong>Pass rule (from the spec):</strong> UX-01 passes when
+<strong>at least 2 real users from the design partner each finish at
+least 4 of their 5 tasks without help.</strong> Until then, the
+production screen is not built and nobody may say the workspace is
+"validated by the carrier".</li>
+</ul>
+<h2 id="1-the-two-sessions">1. The two sessions</h2>
+<table>
+<thead>
+<tr class="header">
+<th></th>
+<th>Session A</th>
+<th>Session B</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Participant</td>
+<td>A dispatcher</td>
+<td>An accounting person or an operations manager</td>
+</tr>
+<tr class="even">
+<td>Signs in as (prototype)</td>
+<td><strong>Priya Nair, dispatcher</strong></td>
+<td><strong>Owen Reid, owner</strong> (see the note below)</td>
+</tr>
+<tr class="odd">
+<td>Length</td>
+<td>30 to 40 minutes</td>
+<td>30 to 40 minutes</td>
+</tr>
+<tr class="even">
+<td>People in the room</td>
+<td>Participant, moderator, one note-taker (can be the moderator)</td>
+<td>Same</td>
+</tr>
+<tr class="odd">
+<td>Independent?</td>
+<td>Yes. Different person, different day or at least not in the room for
+the other session</td>
+<td>Yes</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Why Session B uses the owner account.</strong> In the current
+permission model (founder decisions on #153), a manager can assign but
+<strong>can't see billing items</strong> (no <code>billing.read</code>),
+and accounting can see billing items but <strong>can only claim, not
+assign</strong>. Only owner and admin can both see and reassign a
+financial blocker. Task B5 needs both, so Session B uses the owner
+account. Tell the participant: "Today you have the owner's access, so
+you can see everything." Session B stays this way whatever the founder
+decides about managers.</p>
+<p><strong>Manager comparison (separate block, section 6.3).</strong> To
+learn what a manager really needs, a person who works as an operations
+manager also does three short tasks as <strong>Sana Malik,
+manager</strong>: first with today's permissions, then with the
+<strong>proposed</strong> <code>billing.blockers.read</code> (<a
+href="../../adr/0027-billing-blockers-read.md">ADR-0027</a>, not approved),
+which the moderator switches on in the test controls. Run it with a
+manager participant: ideally a different person from Session B; if it is
+the same person, run it after the Session B interview and a short break,
+and write that down.</p>
+<h2 id="2-before-each-session-moderator-checklist">2. Before each
+session (moderator checklist)</h2>
+<ol type="1">
+<li>Use a laptop with a 1280 px or wider screen and a mouse. Have a
+phone ready for the optional mobile check.</li>
+<li>Open the prototype. Open <strong>Test controls (moderator)</strong>
+at the top right and press <strong>Reset scenario</strong>.</li>
+<li>In <strong>Saved</strong>, choose <strong>Delete all saved…</strong>
+if it is there, so no saved filter from an earlier session is left.</li>
+<li>Make sure every test control box is <strong>unticked</strong>,
+including <strong>Proposal ADR-0027</strong> (it is only for section
+6.3).</li>
+<li>In <strong>Viewing as</strong>, choose the account for this session
+(table above). Wait for the list to load.</li>
+<li>Close the test controls. Leave the screen on the tab that opens by
+default. Do not show the screen yet.</li>
+<li>Get the participant's consent (section 3). Without consent, do not
+record audio or screen.</li>
+<li>Have the observation sheet (section 7) ready, one copy per task, and
+a stopwatch.</li>
+</ol>
+<p><strong>Privacy.</strong> The prototype has no real data, but the
+session notes are about a real person. Use a participant code (A1, B1,
+…), never a name, in notes, issues and the repository. Do not put
+recordings in the repository or in any AI tool. Keep them only as long
+as the founder decides, then delete them.</p>
+<h2 id="3-participant-instructions-read-aloud">3. Participant
+instructions (read aloud)</h2>
+<blockquote>
+<p>Thank you for helping. We are testing a screen, not you. If something
+is hard, that is the screen's fault and it is exactly what we need to
+find.</p>
+<p>This is a prototype. Everything on it is invented: the companies, the
+loads and the money. Nothing you do here changes anything real.</p>
+<p>I will give you five small tasks, one at a time. Please talk out loud
+while you work: what you look at, what you expect, what surprises you. I
+will stay quiet during each task, even if you ask me something. That is
+on purpose. If you want to stop a task, just say "I'd give up here", and
+that is fine.</p>
+<p>Can we record your voice and the screen, only to check our notes? The
+recording stays with [founder] and is deleted after we finish the notes.
+You can say no, and you can stop at any time.</p>
+</blockquote>
+<p>Record: consent for audio (yes or no), consent for screen recording
+(yes or no), the participant's role and years in the job. No name.</p>
+<h2 id="4-moderator-script">4. Moderator script</h2>
+<p><strong>Warm-up (2 minutes, not timed).</strong> Ask: "When you start
+your day, how do you find out what needs your attention?" Write down the
+words they use for blocked money, holds and missing paperwork. Do not
+show the screen yet.</p>
+<p><strong>First look (1 minute, not timed).</strong> Show the screen.
+Say: "Take a minute to look. Don't click anything yet. What do you think
+this page is for?" Write down what they notice first.</p>
+<p><strong>Tasks (about 20 minutes).</strong> For each task:</p>
+<ol type="1">
+<li>Read the task card exactly as written. Hand them the card, or leave
+it on screen.</li>
+<li>Start the stopwatch when you finish reading.</li>
+<li>Stop the stopwatch when the participant <strong>says the
+answer</strong> or <strong>finishes the action</strong>, or gives
+up.</li>
+<li><strong>Do not coach on the first attempt.</strong> Do not point,
+nod, or say "close". If they ask a question, answer: "What would you do
+if I weren't here?"</li>
+<li>Help only when they give up or after 3 minutes, in this order, and
+write down the level used:
+<ul>
+<li><strong>Level 1:</strong> "Take another look at the page."</li>
+<li><strong>Level 2:</strong> a hint that names an area: "Try the tabs
+at the top" or "Try opening the load."</li>
+<li><strong>Level 3:</strong> show them how. The task now counts as
+<strong>failed</strong>, even if they finish it.</li>
+</ul></li>
+<li>After each task ask: "On a scale from 1 (very hard) to 7 (very
+easy), how easy was that?" Write the number.</li>
+<li>Do not reset between tasks unless the task card says so. If a task
+leaves the prototype in a wrong state, the note-taker writes it down and
+the moderator puts it right using the prototype before the next
+task.</li>
+</ol>
+<p><strong>States walk-through (5 minutes, not timed,
+optional).</strong> Use the test controls to show: offline, a failed
+save, "someone else was faster", stale data, and a failed refresh. For
+each, ask: "What do you think happened? What would you do now?" Do not
+explain the state before they answer.</p>
+<p><strong>Mobile check (3 minutes, optional, not timed).</strong> Open
+the prototype on the phone, same account. Ask them to find one item from
+their tasks and open it.</p>
+<p><strong>Interview (8 minutes).</strong> Section 8.</p>
+<h2
+id="5-synthetic-scenario-what-the-prototype-contains-after-reset-scenario">5.
+Synthetic scenario (what the prototype contains after "Reset
+scenario")</h2>
+<p>The prototype's clock is fixed at <strong>13 Dec 2026, 09:00 Alberta
+time</strong>, so ages are the same in every session.</p>
+<p><strong>People (one synthetic company)</strong></p>
+<table>
+<thead>
+<tr class="header">
+<th>Person</th>
+<th>Role</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Priya Nair</td>
+<td>dispatcher</td>
+<td>Session A account</td>
+</tr>
+<tr class="even">
+<td>Luis Ortega</td>
+<td>dispatcher</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td>Marc Dubois</td>
+<td>accounting</td>
+<td></td>
+</tr>
+<tr class="even">
+<td>Aisha Rahman</td>
+<td>accounting</td>
+<td>Away today (in the story for task B5)</td>
+</tr>
+<tr class="odd">
+<td>Sana Malik</td>
+<td>manager</td>
+<td></td>
+</tr>
+<tr class="even">
+<td>Owen Reid</td>
+<td>owner</td>
+<td>Session B account</td>
+</tr>
+<tr class="odd">
+<td>Dev Patel</td>
+<td>driver</td>
+<td>Can't see this screen</td>
+</tr>
+<tr class="even">
+<td>Tom Becker</td>
+<td>dispatcher</td>
+<td><strong>Inactive</strong> (left the company)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Loads</strong></p>
+<table>
+<thead>
+<tr class="header">
+<th>Load</th>
+<th>Customer</th>
+<th>Status</th>
+<th>Order currency</th>
+<th>Load owner</th>
+<th>What is wrong</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>L-2041</td>
+<td>Prairie Foods</td>
+<td>Delivered 66 h ago</td>
+<td>CAD</td>
+<td>Priya Nair</td>
+<td>Billing hold (rate dispute on the lumper fee, set by Marc, problem
+resolved, hold not released); lumper charge CAD 140.00 waiting for
+approval and missing its receipt</td>
+</tr>
+<tr class="even">
+<td>L-2037</td>
+<td>Northline Retail</td>
+<td>Delivered 46 h ago</td>
+<td>USD</td>
+<td>none</td>
+<td>No POD; no rate confirmation; line haul USD 1,950.00 proposed by
+Priya 5 h ago, not approved</td>
+</tr>
+<tr class="odd">
+<td>L-2030</td>
+<td>Cascade Paper</td>
+<td>Delivered 4 d ago</td>
+<td>CAD</td>
+<td>Luis Ortega</td>
+<td>Customer billing details incomplete; fuel surcharge CAD 410.00
+waiting for approval, claimed by Aisha</td>
+</tr>
+<tr class="even">
+<td>L-2052</td>
+<td>Bow River Brewing</td>
+<td>Delivered 20 h ago</td>
+<td>CAD</td>
+<td>none</td>
+<td>No bill of lading (assigned to Tom, who is inactive); no line
+haul</td>
+</tr>
+<tr class="odd">
+<td>L-2048</td>
+<td>Okanagan Fruit</td>
+<td>Delivered 5 d ago</td>
+<td>CAD</td>
+<td>Marc Dubois</td>
+<td>Detention charge USD 250.00 approved on a CAD order (currency
+mismatch)</td>
+</tr>
+<tr class="even">
+<td>L-2060</td>
+<td>Red Deer Steel</td>
+<td>Delivered 15 h ago</td>
+<td>none yet</td>
+<td>none</td>
+<td>No POD; order terms never reviewed; no line haul</td>
+</tr>
+<tr class="odd">
+<td>L-2044</td>
+<td>Medicine Hat Glass</td>
+<td>Delivered 150 h ago</td>
+<td>USD</td>
+<td>none</td>
+<td>Billing hold (receiver reports two damaged cases),
+<strong>critical</strong>, set by Sana, problem still open, Marc
+responsible</td>
+</tr>
+<tr class="even">
+<td>L-2055</td>
+<td>Peace Country Grain</td>
+<td>In transit</td>
+<td>USD</td>
+<td>Luis Ortega</td>
+<td>Tractor broke down near Grande Prairie; relay driver booked; Luis
+responsible</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Revenue at risk (the strip at the top, owner or accounting,
+"All" or "Team queue" tab):</strong> CAD 9,000.00 (CAD 8,450.00
+approved, CAD 550.00 pending) and USD 4,300.00 (USD 2,350.00 approved,
+USD 1,950.00 pending). The strip changes with the tab, because it counts
+only the loads in that tab.</p>
+<h2 id="6-tasks">6. Tasks</h2>
+<p>Target times are <strong>proposed</strong> (Codex review, 13 Dec
+2026). They are hypotheses to test, not requirements. A task that is
+finished correctly but slower than the target still counts as completed;
+the time is recorded.</p>
+<h3 id="61-session-a-dispatcher-signed-in-as-priya-nair">6.1 Session A:
+dispatcher (signed in as Priya Nair)</h3>
+<table>
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Task card (read exactly)</th>
+<th>Correct result</th>
+<th>Typical errors to record</th>
+<th>Proposed target</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A1</td>
+<td>"Which operational problem needs attention first? Tell me the load
+and what is wrong."</td>
+<td><strong>L-2044, Medicine Hat Glass: damaged cases, billing hold,
+critical.</strong></td>
+<td>Picks L-2041 (its problem is already resolved; only the hold release
+is left); picks L-2055 (high, not critical); reads the wrong tab</td>
+<td>15 s</td>
+</tr>
+<tr class="even">
+<td>A2</td>
+<td>"Take one item from the Unassigned list for yourself, so others know
+you're on it."</td>
+<td>Any <strong>Claim</strong> on the Unassigned tab; the item then
+shows "You (assigned)" and appears in <strong>My work</strong>.</td>
+<td>Uses an action button (Upload) instead of Claim; claims from another
+tab without checking it is unassigned (record, still a success if
+claimed)</td>
+<td>15 s</td>
+</tr>
+<tr class="odd">
+<td>A3</td>
+<td>"Which delivered loads are missing a proof of delivery?"</td>
+<td><strong>L-2037 Northline Retail and L-2060 Red Deer Steel.</strong>
+Both needed. One only = partial (record as error).</td>
+<td>Names only one; names L-2052 (missing a bill of lading, not a
+POD)</td>
+<td>20 s</td>
+</tr>
+<tr class="even">
+<td>A4</td>
+<td>"A customer calls: their grain load is running late. Who in the
+office is handling it?"</td>
+<td><strong>Luis Ortega</strong> (problem owner on L-2055, Peace Country
+Grain).</td>
+<td>Says Priya (herself); names the role instead of the person; can't
+find the load without its number</td>
+<td>20 s</td>
+</tr>
+<tr class="odd">
+<td>A5</td>
+<td>"Open the Prairie Foods load. Why can't it be billed yet, and what
+still has to happen?"</td>
+<td><strong>A billing hold from a rate dispute about the lumper fee. The
+problem is resolved, but an owner or manager still has to release the
+hold.</strong> Also acceptable to add, from Load 360: the lumper charge
+CAD 140.00 is waiting for approval and has no receipt (dispatchers can
+read charges in today's API).</td>
+<td>Says "nothing, it's resolved"; thinks they can release it
+themselves; does not open the load</td>
+<td>30 s</td>
+</tr>
+</tbody>
+</table>
+<h3
+id="62-session-b-accounting-or-operations-manager-signed-in-as-owen-reid-owner">6.2
+Session B: accounting or operations manager (signed in as Owen Reid,
+owner)</h3>
+<table>
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Task card (read exactly)</th>
+<th>Correct result</th>
+<th>Typical errors to record</th>
+<th>Proposed target</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>B1</td>
+<td>"How much money is blocked right now? Tell me by currency."</td>
+<td><strong>CAD 9,000.00 and USD 4,300.00</strong>, said separately.
+(Owen opens on Team queue; the All tab shows the same.) Naming the
+approved and pending split is a bonus, not required.</td>
+<td>Adds CAD and USD together (13,300); reads the amount of a single
+row; reads the strip on a narrower tab (record which)</td>
+<td>20 s</td>
+</tr>
+<tr class="even">
+<td>B2</td>
+<td>"Which load is missing its rate confirmation?"</td>
+<td><strong>L-2037, Northline Retail.</strong></td>
+<td>Names a missing POD or bill of lading instead</td>
+<td>20 s</td>
+</tr>
+<tr class="odd">
+<td>B3</td>
+<td>"Find the charge that was proposed most recently and is waiting for
+approval. Tell me the load, the amount and who proposed it."</td>
+<td><strong>L-2037, line haul USD 1,950.00, proposed by Priya
+Nair</strong> (5 h ago).</td>
+<td>Picks L-2041 lumper (30 h) or L-2030 fuel surcharge (17 h); gives
+the amount without currency; approves it (record; the task was only to
+find it)</td>
+<td>20 s</td>
+</tr>
+<tr class="even">
+<td>B4</td>
+<td>"Okanagan Fruit was delivered five days ago. Why can't we bill
+it?"</td>
+<td><strong>A detention charge of USD 250.00 is on an order billed in
+CAD (currency mismatch).</strong></td>
+<td>Says "missing paperwork"; says the line haul is missing (it is
+approved)</td>
+<td>30 s</td>
+</tr>
+<tr class="odd">
+<td>B5</td>
+<td>"Aisha is away today. Give her pending charges on Cascade Paper to
+Marc Dubois."</td>
+<td><strong>Reassign… on "Charges pending · L-2030" → Marc
+Dubois.</strong> The row then shows "Marc Dubois (assigned)". A reason
+is optional.</td>
+<td>Approves the charges instead; assigns the "Customer details
+incomplete" item; tries Luis, Priya or Sana (greyed out: "Can't see
+billing items"; record whether the reason was understood)</td>
+<td>20 s</td>
+</tr>
+</tbody>
+</table>
+<h3
+id="63-manager-comparison-signed-in-as-sana-malik-manager-about-10-minutes">6.3
+Manager comparison (signed in as Sana Malik, manager; about 10
+minutes)</h3>
+<p><strong>Reset first (required).</strong> Task B5 gives the same
+Cascade Paper item to Marc, so M2 would no longer make sense. Before M1,
+even with a different participant:</p>
+<ol type="1">
+<li>Open <strong>Test controls (moderator)</strong> and press
+<strong>Reset scenario</strong>. This restores the data <strong>and
+turns every test switch off, including the proposal</strong>.</li>
+<li>In <strong>Viewing as</strong>, choose <strong>Sana Malik —
+manager</strong>.</li>
+<li>Check: the <strong>Proposal ADR-0027</strong> box is unticked, the
+yellow "Proposal ADR-0027 on" label is <strong>not</strong> shown, and
+"Charges pending · L-2030" shows <strong>Aisha Rahman
+(assigned)</strong> when the proposal is later switched on.</li>
+<li>Close the test controls.</li>
+</ol>
+<p>Do M1 with the proposal switch <strong>off</strong>. Then open the
+test controls, tick <strong>Proposal ADR-0027: managers see billing
+blockers, no amounts</strong>, close the controls and do M2 and M3. A
+yellow "Proposal ADR-0027 on" label appears next to the title. Tell the
+participant only: "Now I've changed what a manager can see." Do not
+explain the proposal before M3.</p>
+<table>
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Task card (read exactly)</th>
+<th>Switch</th>
+<th>Expected result</th>
+<th>What to record</th>
+<th>Proposed target</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>M1</td>
+<td>"Aisha is away today. Give her pending charges on Cascade Paper to
+Marc Dubois."</td>
+<td>Off</td>
+<td><strong>Not possible today:</strong> a manager can't see billing
+items, so the item is not on the list. Stop at 60 s or when they say
+they can't. This is a measure of the permission gap,
+<strong>not</strong> a participant failure.</td>
+<td>What they looked for; what they would do instead in real life (ask
+the owner? ask accounting?)</td>
+<td>none (capped at 60 s)</td>
+</tr>
+<tr class="even">
+<td>M2</td>
+<td>Same card as M1.</td>
+<td>On</td>
+<td><strong>Reassign… on "Charges pending · L-2030" → Marc
+Dubois.</strong> The row shows "Marc Dubois (assigned)". Priya, Luis and
+Sana are greyed out with a reason.</td>
+<td>Time, errors, whether "Amounts hidden" was noticed</td>
+<td>20 s</td>
+</tr>
+<tr class="odd">
+<td>M3</td>
+<td>"How much money is waiting on Cascade Paper? Would you need that to
+decide who should take it?"</td>
+<td>On</td>
+<td><strong>The amount is hidden</strong> ("Amounts hidden" on the row,
+"Your role can't read charges" in Load 360; assignment reasons on
+billing items show "reason hidden" unless Sana wrote them). The second
+half is an opinion question: write their exact words.</td>
+<td>Whether hiding the amount stopped them from deciding; their
+words</td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<p>Score M2 like the other tasks (S, S1, S2, F). M1 and M3 have no pass
+or fail. The manager comparison does not count toward the UX-01 pass
+rule; it is evidence for the founder's ADR-0027 decision.</p>
+<p>Extra interview questions after M3:</p>
+<ul>
+<li>"Is seeing that a load is stuck, without the money, enough for your
+job? When do you need the amount?"</li>
+<li>"Who in your office should see charge amounts and rates?"</li>
+<li>"Would you rather the owner turned this on for each manager, or that
+every manager had it?"</li>
+<li>"Should a manager be able to open rate confirmations and receipts?"
+(ADR-0028, decision 2)</li>
+</ul>
+<h2 id="7-observation-sheet-one-per-task">7. Observation sheet (one per
+task)</h2>
+<p>Copy this block for each task.</p>
+<pre class="text"><code>Session: A / B      Participant code: ____      Date: ____      Moderator: ____      Note-taker: ____
+Task: ____      Start state correct (reset, right account, right tab)? yes / no
+
+Time to answer or finish (seconds): ____        Target (proposed): ____ s
+
+Outcome (circle one):
+  S  = success, no help
+  S1 = success after help level 1
+  S2 = success after help level 2
+  F  = failed (help level 3, gave up, or wrong final answer)
+
+Errors (count each, describe):
+  wrong item or load ......... __   ____________________________________
+  wrong action or button ..... __   ____________________________________
+  wrong tab or filter ........ __   ____________________________________
+  currency mixed or missing .. __   ____________________________________
+  other ...................... __   ____________________________________
+
+Hesitations (pause of 5 seconds or more without action): __
+  where: ____________________________________
+
+First thing clicked: ______________________     Opened Load 360? yes / no
+Used search? yes / no      Used keyboard shortcuts? yes / no     Used filters or chips? yes / no
+
+Ease (1 very hard to 7 very easy): __
+
+What they said (exact words, short):
+____________________________________________________________________</code></pre>
+<h2 id="8-measurements-how-to-count">8. Measurements (how to count)</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Measure</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Completion</strong></td>
+<td>S (no help) counts toward the pass rule. S1 and S2 are recorded but
+<strong>do not</strong> count as "without help". F is a failure.</td>
+</tr>
+<tr class="even">
+<td><strong>Task time</strong></td>
+<td>From the end of reading the task card to the spoken answer or the
+finished action. Only for the first attempt.</td>
+</tr>
+<tr class="odd">
+<td><strong>Error</strong></td>
+<td>Any click, answer or action that moves away from the correct result
+and that the participant then has to undo or correct, plus a wrong final
+answer. Count each one.</td>
+</tr>
+<tr class="even">
+<td><strong>Hesitation</strong></td>
+<td>Five seconds or more with no click, scroll or speech while looking
+at the screen.</td>
+</tr>
+<tr class="odd">
+<td><strong>Assistance</strong></td>
+<td>The highest help level used (0 to 3).</td>
+</tr>
+<tr class="even">
+<td><strong>Ease</strong></td>
+<td>The 1 to 7 answer after each task (single ease question).</td>
+</tr>
+<tr class="odd">
+<td><strong>Pass rule</strong></td>
+<td>Per participant: at least 4 of 5 tasks with outcome S. UX-01: at
+least 2 real design-partner users pass.</td>
+</tr>
+</tbody>
+</table>
+<p>Summary per session (fill after the session):</p>
+<table>
+<thead>
+<tr class="header">
+<th>Task</th>
+<th>Outcome</th>
+<th>Time (s)</th>
+<th>Target (s)</th>
+<th>Errors</th>
+<th>Hesitations</th>
+<th>Help level</th>
+<th>Ease</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="even">
+<td><strong>Total</strong></td>
+<td>__ of 5 S</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td>avg __</td>
+</tr>
+</tbody>
+</table>
+<h2 id="9-interview-questions-after-the-tasks">9. Interview questions
+(after the tasks)</h2>
+<p>Ask in this order. Do not defend the design; ask "why" and "tell me
+more".</p>
+<ol type="1">
+<li>What was the easiest part? What was the hardest?</li>
+<li>Was anything missing that you would need on a normal day?</li>
+<li>When you first opened the page, did it show you the right work?
+Would you rather start on "My work" or on "Team queue"? (spec §10,
+Q1)</li>
+<li>Were the priorities right? Is anything marked critical or high that
+shouldn't be, or the other way round? (Q2)</li>
+<li>Did you prefer to act from the list, or open the load first? Why?
+(Q3)</li>
+<li>When you saw a person's name next to an item, did you understand why
+it was that person? How should work get to people in your office: does
+each person take it, or does a manager hand it out? (Q4)</li>
+<li>(Session B) Who in your office should be able to give money problems
+to someone else: the owner, a manager, accounting? Should a manager see
+the charges and amounts?</li>
+<li>"Delivered 2 d ago" and "held 40 h": are these useful? What age do
+you actually need to see? (Q5)</li>
+<li>"Revenue at risk": is that how your office talks about blocked
+money? What would you call it? (Q6)</li>
+<li>Did anything worry you, for example about doing something by mistake
+or seeing something you shouldn't? (Session A) "In Load 360 you could
+see the charge amounts. Should a dispatcher see them? All of them, or
+only the ones they entered?" (ADR-0028, decision 1)</li>
+<li>If you could change one thing, what would it be?</li>
+</ol>
+<h2 id="10-findings-and-prioritization-template">10. Findings and
+prioritization template</h2>
+<p>Write one finding per problem, after both sessions. Put the finished
+table in a comment on #104 (participant codes only).</p>
+<table>
+<thead>
+<tr class="header">
+<th>ID</th>
+<th>Finding (what happened)</th>
+<th>Task(s)</th>
+<th>Seen in A / B</th>
+<th>How many participants</th>
+<th>Evidence (time, error, quote)</th>
+<th>Severity</th>
+<th>Proposed change</th>
+<th>Decision (founder)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>F-01</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Severity</strong></p>
+<table>
+<thead>
+<tr class="header">
+<th>Level</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>4 Blocker</td>
+<td>The participant could not finish the task, or would do the wrong
+thing with money or a hold. Must fix before build.</td>
+</tr>
+<tr class="even">
+<td>3 Major</td>
+<td>Finished only with help, or with an error that would cost real time
+or money. Fix before build.</td>
+</tr>
+<tr class="odd">
+<td>2 Minor</td>
+<td>Finished without help but slowly or with hesitation. Fix during
+build.</td>
+</tr>
+<tr class="even">
+<td>1 Cosmetic</td>
+<td>Wording or look; no effect on the result. Fix if cheap.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Priority = severity first, then how many participants hit
+it.</strong> A finding seen once at severity 4 still comes before a
+severity 2 finding seen twice. Anything that touches money, holds or
+permissions is never lower than 3.</p>
+<p><strong>After the findings:</strong> the founder decides each row
+(fix before build / fix during build / no change / needs more evidence).
+Spec changes go into <code>action-required-screen.md</code> through a
+PR; permission changes need a founder decision and, if they change the
+model, an ADR.</p>
+<h2 id="11-things-to-watch-known-risks-in-the-prototype">11. Things to
+watch (known risks in the prototype)</h2>
+<ul>
+<li><strong>The revenue strip changes with the tab.</strong> A
+participant on "My work" sees a smaller amount than on "All". Record
+which tab they read in B1.</li>
+<li><strong>A resolved problem still shows as a critical billing
+hold</strong> until it is released (L-2041). Watch whether this confuses
+people in A1 and A5.</li>
+<li><strong>Greyed-out people in the Assign dialog</strong> (inactive,
+or can't act on the item). Watch whether the reason is read.</li>
+<li><strong>Dispatchers see charge amounts in Load 360 but not in the
+list.</strong> This follows today's API (charge reads use
+<code>charges.propose</code>; see <a
+href="../../engineering/financial-visibility.md">financial-visibility.md</a>).
+Record whether participants notice or expect it either way.</li>
+<li><strong>Manager without billing access</strong> (section 1). This is
+a permission question for the founder, not only a design one. The
+ADR-0027 switch in the prototype shows a <strong>proposal</strong>;
+never describe it to participants as how FleetOps works.</li>
+<li>The prototype simulates saving, uploading and virus scanning.
+Nothing is sent anywhere.</li>
+</ul>
+<h2 id="12-what-this-package-does-not-claim">12. What this package does
+not claim</h2>
+<ul>
+<li>No session has been run. No carrier employee has seen prototype
+v6.</li>
+<li>The target times are proposals, not measured values.</li>
+<li>Passing UX-01 shows that the screen can be used on synthetic data.
+It is not a pilot, not acceptance of any real workflow, and not
+permission to use real carrier data (that needs COM-01 to COM-04).</li>
+<li>Invoicing is not part of this test and does not start until A-14
+(tax) is confirmed.</li>
+</ul>
+</body></html>

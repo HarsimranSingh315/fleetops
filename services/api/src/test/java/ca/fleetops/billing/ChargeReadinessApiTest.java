@@ -162,8 +162,9 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
         assertThat(chargeActions(adminA, load, haul)).isEmpty();
 
         // Separation of duties: accounting can't approve its own charge (no sole-approver exception); a colleague can.
+        // Rejecting one's own proposal is allowed by the charge rule today (it ends the charge), so it is offered.
         String toll = propose(accountingA, orgA, load, line("toll", "14.20", "CAD", "G7-T")).then().statusCode(201).extract().path("id");
-        assertThat(chargeActions(accountingA, load, toll)).containsExactly("update_charge", "withdraw_charge");
+        assertThat(chargeActions(accountingA, load, toll)).containsExactly("update_charge", "withdraw_charge", "reject_charge");
         assertThat(chargeActions(accounting2A, load, toll)).containsExactly("update_charge", "approve_charge", "reject_charge");
         decide(accountingA, orgA, load, toll, "approve", Map.of("expectedVersion", 1)).then().statusCode(409);
         decide(accounting2A, orgA, load, toll, "approve", Map.of("expectedVersion", 1)).then().statusCode(200);

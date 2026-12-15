@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>FleetOps · Dispatch desk (design preview)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="desk.css">
+<script src="desk.js" defer></script>
+</head>
+<body>
+<!-- Design preview only. Synthetic data; nothing is sent anywhere. Not production code (see dispatch-desk-component-map.md). -->
+<header id="appshell">
+  <div class="logo"><svg viewBox="0 0 36 34" aria-hidden="true"><path fill="#69e5ba" d="M9 3h27l-4 7H6zm-4 11h22l-4 7H2zM2 25h12l-4 7H0z"/></svg>FleetOps</div>
+  <nav id="nav" aria-label="Main"></nav>
+  <div class="user"><span class="org">Prairie West Transport</span><span class="demo">Demo data</span><button type="button" data-action="reset" title="Reset demo" aria-label="Reset demo" id="reset"></button><span class="avatar" aria-hidden="true">PN</span></div>
+</header>
+<main id="main">
+  <div class="heading row"><div><h1 id="heading"></h1><span class="meta">Tuesday, Dec 15 &nbsp; · &nbsp; 10:30 AM MT &nbsp; · &nbsp; Sample shift</span></div><div class="flex" id="commands"></div></div>
+  <div id="workspace" class="layout">
+    <section class="sheet" id="board" aria-labelledby="heading">
+      <div id="pills" class="pills" role="group" aria-label="Show"></div>
+      <div id="summary"></div>
+      <div class="tools">
+        <div class="search" id="searchBox"><input type="search" id="query" aria-label="Search loads" placeholder="Load, customer, driver or city"><kbd aria-hidden="true">/</kbd></div>
+        <button type="button" data-action="filters" id="filter"></button>
+        <button type="button" data-action="density" id="density"></button>
+        <button type="button" data-action="export" id="export" aria-label="Export filtered CSV" title="Export filtered CSV"></button>
+      </div>
+      <div id="list" class="scroll"></div>
+      <div class="foot row"><span id="count" aria-live="polite"></span><span class="hint" aria-hidden="true">↑ ↓ Select load &nbsp; · &nbsp; / Search</span></div>
+    </section>
+    <aside id="detail" aria-label="Selected load"></aside>
+  </div>
+  <section id="log" class="sheet log" aria-labelledby="heading" hidden></section>
+</main>
+<dialog id="modal" aria-labelledby="modal-title"></dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

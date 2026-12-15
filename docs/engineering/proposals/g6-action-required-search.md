@@ -1,6 +1,6 @@
 # Proposal G-6: search on the action-required list
 
-- **Status:** **Proposal** for founder approval (13 Dec 2026). Not started. One small PR to `main` when approved.
+- **Status:** **Approved** (founder, 14 Dec 2026) and **built** in the G-6 PR. Differences from the first draft are marked "As built".
 - **Issue:** #155, #104; plan: [frontend-workspace-implementation.md](../frontend-workspace-implementation.md) §4.
 - **Requirements:** FIN-02, SEC-06 (existing rows in `traceability.csv`).
 
@@ -15,8 +15,11 @@ parameter.
 New optional parameter `q` on `GET /api/v1/work/action-required`:
 
 - Matches, case-insensitive and ignoring accents, anywhere in: the **load reference**, the **customer name**, and the
-  **blocker name** shown on the screen (for example "missing POD").
-- 2 to 100 characters after trimming; otherwise 400 `invalid-query` (problem details).
+  **blocker code** as words (for example "pod missing"). Every word typed must appear (in any order).
+- As built: each item now carries `customerName` (the order's billing customer), **only for callers with
+  `customers.view`** (null otherwise, so support neither sees nor finds it). Two batched queries per request.
+- 2 to 100 characters after trimming, no control characters; otherwise 400 `invalid-filter` (problem details; as
+  built, the list's existing filter error is reused). Blank means no search.
 - Applied with the other filters **before** paging, sorting and the tab counts (`views`), so counts and pages match
   the search. Revenue at risk (`blocked`) follows the filtered list, as for every other filter.
 - Never matches hidden content: only fields the caller already sees on that item. It does not search free text
@@ -31,12 +34,13 @@ New optional parameter `q` on `GET /api/v1/work/action-required`:
 
 ## Tests (to be added to `traceability.csv`)
 
-- `FIN02_searchFindsByLoadReferenceCustomerAndBlockerName`
-- `FIN02_searchAppliesBeforePagingAndCounts`
-- `SEC06_searchNeverMatchesHiddenItemsOrFields` (a dispatcher searching for a billing blocker name gets nothing; no
-  match on amounts or reasons)
-- `SEC06_searchStaysInsideTheCallersOrganization`
-- 400 for 1 character and for 101 characters.
+As built (requirement DSP-08, search):
+
+- `DSP08_searchFindsByLoadReferenceCustomerAndBlocker`
+- `DSP08_searchAppliesBeforePagingAndCounts`
+- `DSP08_searchNeverMatchesHiddenItemsOrFields` (dispatcher and billing blockers; support and customer names; problem
+  free text; amounts; another organization)
+- `DSP08_searchRefusesTooShortOrTooLongText`
 
 ## Size and order
 

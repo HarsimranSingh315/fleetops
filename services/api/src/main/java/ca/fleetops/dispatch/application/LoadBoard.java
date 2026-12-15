@@ -154,6 +154,19 @@ public class LoadBoard {
         return found;
     }
 
+    /** The order of each load (inside the caller's transaction; G-6). Unknown loads are left out. */
+    public java.util.Map<UUID, UUID> ordersOfLoads(java.util.Collection<UUID> loadIds) {
+        java.util.Map<UUID, UUID> found = new java.util.HashMap<>();
+        if (loadIds.isEmpty()) {
+            return found;
+        }
+        String ids = "{" + String.join(",", loadIds.stream().map(UUID::toString).toList()) + "}";
+        jdbc.query("SELECT id, order_id FROM fleetops.freight_load WHERE id = ANY (?::uuid[])",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> found.put(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)),
+                ids);
+        return found;
+    }
+
     /** One load, if it is delivered (inside the caller's transaction; #153). */
     public Optional<DeliveredLoad> deliveredLoad(UUID loadId) {
         return jdbc.query("SELECT l.id, o.id, o.reference, " + DELIVERED_AT + """

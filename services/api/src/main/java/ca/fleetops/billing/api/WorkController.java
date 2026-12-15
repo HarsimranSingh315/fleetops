@@ -40,9 +40,10 @@ public class WorkController {
             @RequestParam(value = "actionable", required = false) String actionable,
             @RequestParam(value = "currency", required = false) String currency,
             @RequestParam(value = "view", required = false) String view,
-            @RequestParam(value = "sort", defaultValue = "priority") String sort) {
+            @RequestParam(value = "sort", defaultValue = "priority") String sort,
+            @RequestParam(value = "q", required = false) String q) {
         return actions.page(number(page), number(size), new ActionRequired.Filter(codes(code), enumOf(ActionRequired.Kind.class, kind),
-                priority(priority), uuid(loadId), bool(actionable), currency(currency), enumOf(ActionRequired.View.class, view)),
+                priority(priority), uuid(loadId), bool(actionable), currency(currency), enumOf(ActionRequired.View.class, view), query(q)),
                 enumOf(ActionRequired.Sort.class, sort));
     }
 
@@ -106,6 +107,18 @@ public class WorkController {
             case "false" -> Boolean.FALSE;
             default -> throw new BillingProblem(BillingProblem.Kind.INVALID_FILTER);
         };
+    }
+
+    /** G-6: 2 to 100 characters after trimming, no control characters; never logged (it may hold a customer name). */
+    private static String query(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String q = value.strip();
+        if (q.length() < 2 || q.length() > 100 || q.chars().anyMatch(Character::isISOControl)) {
+            throw new BillingProblem(BillingProblem.Kind.INVALID_FILTER);
+        }
+        return q;
     }
 
     private static String currency(String value) {

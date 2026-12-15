@@ -95,8 +95,8 @@ class ApiAuthenticationTest extends PostgresIntegrationTest {
                 .isEqualTo(ca.fleetops.platform.authorization.RolePermissions.effective(java.util.List.of("accounting", "dispatcher"), "active"));
         assertThat(membership(all, orgB).get("permissions"))
                 .isEqualTo(ca.fleetops.platform.authorization.RolePermissions.effective(java.util.List.of("manager"), "active"));
-        assertThat((java.util.List<?>) membership(all, orgA).get("permissions")).contains("charges.approve", "loads.dispatch");
-        assertThat((java.util.List<?>) membership(all, orgB).get("permissions")).contains("work.assign").doesNotContain("billing.read",
+        assertThat(permissions(all, orgA)).contains("charges.approve", "loads.dispatch");
+        assertThat(permissions(all, orgB)).contains("work.assign").doesNotContain("billing.read",
                 "charges.approve");
         // Existing fields are unchanged (backward compatible).
         assertThat(membership(all, orgA).get("roles")).isEqualTo(java.util.List.of("accounting", "dispatcher"));
@@ -113,7 +113,7 @@ class ApiAuthenticationTest extends PostgresIntegrationTest {
         admin("UPDATE fleetops.membership_role SET role = 'support' WHERE membership_id = ?", membershipB);
         io.restassured.path.json.JsonPath changed = me(ISSUER.accessToken(subjectA), null).then().statusCode(200).extract().jsonPath();
         assertThat(membership(changed, orgB).get("roles")).isEqualTo(java.util.List.of("support"));
-        assertThat((java.util.List<?>) membership(changed, orgB).get("permissions")).doesNotContain("billing.read", "charges.approve")
+        assertThat(permissions(changed, orgB)).doesNotContain("billing.read", "charges.approve")
                 .contains("loads.view");
         // A suspended organization: listed, read only, so only reading permissions.
         admin("UPDATE fleetops.organization SET status = 'suspended' WHERE id = ?", orgA);
@@ -121,13 +121,18 @@ class ApiAuthenticationTest extends PostgresIntegrationTest {
         assertThat(membership(suspended, orgA).get("organizationStatus")).isEqualTo("suspended");
         assertThat(membership(suspended, orgA).get("permissions"))
                 .isEqualTo(ca.fleetops.platform.authorization.RolePermissions.effective(java.util.List.of("accounting", "dispatcher"), "suspended"));
-        assertThat((java.util.List<?>) membership(suspended, orgA).get("permissions")).contains("loads.view", "billing.read")
+        assertThat(permissions(suspended, orgA)).contains("loads.view", "billing.read")
                 .doesNotContain("loads.dispatch", "charges.approve", "membership.leave");
         // A revoked membership disappears, with its permissions; asking for that organization is refused.
         admin("UPDATE fleetops.membership SET status = 'removed' WHERE id = ?", membershipB);
         io.restassured.path.json.JsonPath revoked = me(ISSUER.accessToken(subjectA), null).then().statusCode(200).extract().jsonPath();
         assertThat(revoked.getList("memberships.organizationId", String.class)).containsExactly(orgA.toString());
         assertThat(me(ISSUER.accessToken(subjectA), orgB.toString()).then().extract().statusCode()).isIn(403, 404);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static java.util.List<String> permissions(io.restassured.path.json.JsonPath me, UUID organization) {
+        return (java.util.List<String>) membership(me, organization).get("permissions");
     }
 
     @SuppressWarnings("unchecked")

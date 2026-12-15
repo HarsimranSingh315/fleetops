@@ -128,6 +128,74 @@ for (const [w, h] of [[1350, 950], [1024, 768], [390, 844]]) {
     await p.context().close();
   });
 }
+// R1 regression (Codex review, 15 Dec): actual delivery times must never come from the ETA.
+await step('R1 actual vs estimated', async () => {
+  const p = await open({ width: 1350, height: 950 });
+  const cell = id => p.locator(`tr[data-load="${id}"] td:nth-child(5)`).textContent();
+  const deliveryTimes = () => p.locator('#detail [data-stop="delivery"] .times').textContent();
+  // Seeded delivered load: arrived 08:28, departed 09:08, appointment 08:45.
+  ok('R1: delivered row shows actual departure', /Delivered · 09:08/.test(await cell(2041)), await cell(2041));
+  await p.locator('tr[data-load="2041"]').click();
+  const t41 = await deliveryTimes();
+  ok('R1: delivered stop shows appointment, arrival, departure separately', /Appointment 08:45 · Arrived 08:28 · Departed 09:08/.test(t41), t41);
+  ok('R1: delivered stop has no estimate', !/Estimated/.test(t41));
+  // Seeded load at the receiver (it also has a billing hold, which takes the notice): stop shows arrival, no estimate.
+  await p.locator('tr[data-load="2044"]').click();
+  const t44 = await deliveryTimes();
+  ok('R1: at-receiver stop shows actual arrival, no estimate', /Appointment 10:15 · Arrived 10:10 MT/.test(t44) && !/Estimated/.test(t44), t44);
+  // L-2055: ETA 13:23. Record arrival 13:40, then departure 14:20; 13:23 must not appear as an actual time.
+  await p.locator('tr[data-load="2055"]').click();
+  await p.locator('#detail .actions .primary').click();
+  await p.getByLabel('Actual arrival time (MT)').fill('13:40');
+  await p.getByRole('button', { name: 'Confirm' }).click();
+  const c1 = await cell(2055);
+  ok('R1: arrived row shows recorded arrival, not ETA', /Delivery · on site/.test(c1) && /Arrived 13:40/.test(c1) && !/13:23/.test(c1), c1);
+  const n55 = (await p.locator('#detail .notice').textContent()).replace(/\s+/g, ' ');
+  ok('R1: at-receiver notice shows actual arrival and appointment', /Arrived 13:40 MT · appointment 12:45 MT/.test(n55) && !/13:23/.test(n55), n55);
+  await p.locator('#detail .actions .primary').click();
+  await p.getByLabel('Actual departure time (MT)').fill('13:30');
+  await p.getByRole('button', { name: 'Confirm' }).click();
+  ok('R1: departure before arrival is refused', await p.locator('#modal').evaluate(d => d.open) && /before the arrival at 13:40/.test(await p.locator('#error').textContent()));
+  await p.getByLabel('Actual departure time (MT)').fill('14:20');
+  await p.getByRole('button', { name: 'Confirm' }).click();
+  const c2 = await cell(2055), t55 = await deliveryTimes();
+  ok('R1: completed row shows actual departure', /Delivered · 14:20/.test(c2) && !/13:23/.test(c2), c2);
+  ok('R1: completed stop keeps all three times apart', /Appointment 12:45 · Arrived 13:40 · Departed 14:20/.test(t55) && !/13:23/.test(t55), t55);
+  await p.locator('#detail .tabs button', { hasText: /^Activity$/ }).click();
+  ok('R1: activity records actual times', /At delivery · Edmonton · 13:40 MT/.test(await p.locator('#detail').textContent()));
+  await p.context().close();
+});
+
+// R2 regression (Codex review, 15 Dec): Next stop follows the lifecycle stage.
+await step('R2 next stop', async () => {
+  const p = await open({ width: 1350, height: 950 });
+  const cell = id => p.locator(`tr[data-load="${id}"] td:nth-child(5)`).textContent();
+  const rows = await p.locator('#list tbody tr').evaluateAll(rs => rs.map(r => [r.dataset.load, r.cells[3].textContent.trim(), r.cells[4].textContent.trim()]));
+  const wrong = rows.filter(([, st, nx]) => (['Planned', 'Dispatched', 'At pickup'].includes(st) && !nx.startsWith('Pickup'))
+    || (['In transit', 'At delivery'].includes(st) && !nx.startsWith('Delivery')) || (st === 'Delivered' && !nx.startsWith('Delivered')));
+  ok('R2: every row matches its stage (' + rows.length + ' rows)', rows.length === 14 && wrong.length === 0, wrong.map(r => r.join(' ')).join('; '));
+  ok('R2: planned load shows pickup appointment', /^Pickup · 09:30/.test(await cell(2063)), await cell(2063));
+  ok('R2: load at pickup shows on site', /^Pickup · on site/.test(await cell(2052)) && /Arrived 07:10/.test(await cell(2052)), await cell(2052));
+  // Walk L-2056 (Dispatched) through pickup.
+  ok('R2: dispatched load shows pickup', /^Pickup · 08:30/.test(await cell(2056)), await cell(2056));
+  await p.locator('tr[data-load="2056"]').click();
+  await p.locator('#detail .actions .primary').click();
+  await p.getByLabel('Actual arrival time (MT)').fill('10:00');
+  await p.getByRole('button', { name: 'Confirm' }).click();
+  ok('R2: after arrival, still pickup (on site)', /^Pickup · on site/.test(await cell(2056)) && /Arrived 10:00/.test(await cell(2056)), await cell(2056));
+  await p.locator('#detail .actions .primary').click();
+  await p.getByLabel('Actual departure time (MT)').fill('10:20');
+  await p.getByRole('button', { name: 'Confirm' }).click();
+  ok('R2: after leaving pickup, next stop is delivery', /^Delivery · 12:30/.test(await cell(2056)) && /ETA 12:10/.test(await cell(2056)), await cell(2056));
+  const pu = await p.locator('#detail [data-stop="pickup"] .times').textContent();
+  ok('R2: pickup keeps its actual times', /Appointment 08:30 · Arrived 10:00 · Departed 10:20/.test(pu), pu);
+  // Sorting "Next stop" orders by the next stop's own time.
+  await p.locator('th button', { hasText: 'Next stop' }).click();
+  const first = await p.locator('#list tbody tr').first().getAttribute('data-load');
+  ok('R2: sort by next stop uses its time', first === '2052', 'first ' + first);
+  await p.context().close();
+});
+
 // a11y markers
 await step('A11y', async () => {
   const p = await open({ width: 1350, height: 950 });

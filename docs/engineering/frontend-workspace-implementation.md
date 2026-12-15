@@ -45,6 +45,8 @@ navigation, page in `<main>`, skip link.
 
 ## 1b. Design tokens and component library
 
+- **Visual reference (founder, 15 Dec 2026):** the Dispatch Desk, recorded in
+  [design-reference.md](../ux/design-reference.md) with its tokens and the proposed mapping to the `@theme` names below.
 - **Tokens:** the existing Tailwind 4 `@theme` tokens in `globals.css` are the source (ink, muted, paper, surface,
   rule, brand, good, bad, warn, nav-current, status colours). The prototype's palette is the same family; the few
   missing values (row stripe, selected row, focus ring, dark-mode set) are added as tokens, never as literal colours

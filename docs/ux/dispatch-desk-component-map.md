@@ -36,6 +36,7 @@ All data is fictional and lives in the page; nothing is sent anywhere. Refresh r
 | No inline event handlers or style attributes (CSP) | **Fail** | Pass |
 | CSP violations or console errors | None | None |
 | **Total** | 34 / 44 | 44 / 44 |
+| After the corrections: R1 actual vs estimated, R2 next stop (18 checks) | Fail | Pass (62 / 62 in total) |
 
 **Visual comparison.** Screenshots of the board and the selected-load panel at all three sizes, the Exceptions,
 Billing and Shift log views at 1350 and 390, and four dialogs (assign, edit times, new load, filters) at 1350 and
@@ -45,6 +46,26 @@ up in a column. That changes a few pixels in that one column and nothing else.
 
 These checks prove the preview behaves and looks like the reference. They prove nothing about whether
 dispatchers can use it. Only UX-01 sessions can show that.
+
+## Corrections after review (15 Dec 2026, Codex)
+
+Both bugs were in the reference too; they are fixed in the preview only (`reference.html` unchanged).
+
+1. **An estimate was shown as the actual delivery time.** Each stop now keeps four separate times: appointment,
+   estimated arrival, actual arrival, actual departure. Recording a stop event asks for the actual time (it cannot be
+   earlier than the previous event); arriving clears the estimate. "Delivered · hh:mm" shows the actual departure.
+   This matches the API, which already stores actual arrival and departure per stop.
+2. **"Next stop" showed the delivery before pickup was done.** It now follows the stage: Planned and Dispatched show
+   the pickup appointment, At pickup shows "Pickup · on site", In transit shows the delivery appointment and ETA,
+   At delivery shows "Delivery · on site", Delivered shows the actual completion time. Sorting that column uses the
+   same time.
+
+Regression checks R1 (10 checks) and R2 (8 checks) in `checks.mjs` cover both; the reference fails them, the preview
+passes. The pickup times of the sample loads are invented (the reference had none) and kept before the 10:30 sample
+clock. The demo assumes no load crosses midnight.
+
+Because of these fixes the "Next stop" column and the Stops tab now look different from the reference; the pixel
+comparison in the results table above was taken before them.
 
 ## Behaviour differences from the reference (on purpose)
 
@@ -67,7 +88,7 @@ dispatchers can use it. Only UX-01 sessions can show that.
 | --- | --- | --- | --- |
 | **AppShell** | Organization, navigation, user, page commands | `GET /api/v1/me` (membership ID and effective permissions, G-8) | Which nav items each permission set sees needs a decision. Permissions only hide UI; the API still authorizes every call. |
 | **DispatchBoard** | Tabs with counts, search, filters, density, export, footer | `GET /api/v1/loads` (all loads, no paging) | No server-side search, filter, sort, paging or tab counts for loads (only the action-required list has `q`). No currency on a load. |
-| **LoadTable** | Load, customer, origin and destination, driver and truck, status, next stop | `LoadView`: status, order reference, stops with location labels, assignment (driver name, truck unit, window), next event | **Customer name is not on the load** (only `GET /orders/{id}/customer`, one call per order). **No delivery appointment and no ETA** on stops; the assignment window is not an appointment. No "late by" or "at risk". |
+| **LoadTable** | Load, customer, origin and destination, driver and truck, status, next stop | `LoadView`: status, order reference, stops with location labels and **actual** `arrivedAt` / `departedAt` (plus outside-window flags), assignment (driver name, truck unit, window), next event. Next stop = first stop not yet departed. | **Customer name is not on the load** (only `GET /orders/{id}/customer`, one call per order). **No delivery appointment and no ETA** on stops; the assignment window is not an appointment. No "late by" or "at risk". |
 | **LoadDetail** | Header, route sketch, tabs, follow-up, shift notes | `GET /api/v1/loads/{id}` | **Route sketch has no data source.** Positions are pretend. Needs INT-01/INT-02 (provider location) or must be left out. |
 | **StopTimeline** | Status notice, stops, driver and truck, next action, edit times | Assign: `POST /loads/{id}/assignment`, dispatch: `POST /loads/{id}/dispatch`, stop events: `POST /loads/{id}/stops/{stopId}/events`; driver and truck picker: `GET /resources/availability`. Website routes exist (`assignments/create`, `loads/dispatch`, `loads/event`). | **"Edit times" (appointment and ETA with a reason): no endpoint and no data model.** "Border paperwork reviewed": none (waits for XB-01). |
 | **Documents** | BOL, rate confirmation, POD status | `GET /loads/{id}/documents`, multipart upload, download; website routes `documents/upload`, `documents/download` | The demo's "Mark received" without a file must not exist in production; receipt means an uploaded, scanned file. Which documents are required comes from order terms (`GET /orders/{id}/terms`), not a fixed list. |

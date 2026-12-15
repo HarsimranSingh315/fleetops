@@ -15,3 +15,5 @@ input[type=checkbox]{width:auto}td svg.i{width:14px;height:14px}aside,dialog,.lo
 .sidehead h2:focus{outline:none}
 .sidehead h2:focus-visible{outline:3px solid #4595d2;outline-offset:2px}
 th[aria-sort] button{color:var(--green)}
+
+.stop .times{margin-top:2px}

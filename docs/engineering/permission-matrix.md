@@ -44,11 +44,19 @@ Canonical table of who may do what in FleetOps (ID-4, issue #19; SEC-07). Founde
 | `work.load_owner` | ✓ | ✓ | ✓ | ✓ | | | |
 | `work.assign` | ✓ | ✓ | ✓ | | | | |
 | `work.claim` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| `charges.read` | ✓ | ✓ | | ✓ | | ✓ | |
+| `documents.financial.read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 
 **`billing.read`** (WF-04 A1, #103; founder decision, 12 Dec 2026). Owner, admin and accounting see the
 read-only "ready to bill" queue. Approving charges, issuing invoices and overriding readiness will be separate
 permissions, added with those features. Dispatchers will later see operational blockers only; manager, support
 and driver get nothing for now.
+
+**`charges.read`, `documents.financial.read`** (ADR-0028 step 1; founder approval, 14 Dec 2026). Reading money is
+separate from proposing a charge, and reading a financial document's file is separate from seeing the board. Both
+are granted to **exactly** the roles that could read the same data before (`charges.propose` and `loads.view`), so
+nobody's access changed; a test checks that. Who keeps them is a later founder decision after carrier testing
+(ADR-0028 step 2).
 
 **`customers.view`, `customers.manage`, `orders.customer`** (WF-04 A2, #113; proposed with the founder's
 12 Dec 2026 directive for "dedicated customer permissions", to confirm). Owner, admin and accounting keep the
@@ -103,8 +111,8 @@ download it. A separate document permission can come later if a carrier wants ot
 | `POST /api/v1/loads/{id}/stops/{stopId}/events` | `loads.dispatch` (idempotent; another organization's load: 404) |
 | `POST /api/v1/loads/{id}/receipts` | `documents.upload_receipts` (A4.2, #147; idempotent; a delivered load only; documentType rate_confirmation (#152; never changes the order's terms), lumper_receipt, scale_ticket or other_receipt; same scan and storage as other documents; another organization's load: 404) |
 | `POST /api/v1/loads/{id}/documents` | `loads.dispatch` (idempotent; a delivered load only; documentType pod, bol, rate_confirmation, lumper_receipt, scale_ticket or other_receipt (#138); virus-scanned before it is stored; another organization's load: 404) |
-| `GET /api/v1/loads/{id}/documents` | `loads.view` (another organization's load: 404) |
-| `GET /api/v1/loads/{id}/documents/{documentId}/content` | `loads.view` (always a download; another organization's document: 404) |
+| `GET /api/v1/loads/{id}/documents` | `loads.view` (another organization's load: 404; without `documents.financial.read`, rate confirmations and receipts are listed without file name, size or fingerprint, ADR-0028) |
+| `GET /api/v1/loads/{id}/documents/{documentId}/content` | `loads.view`; a rate confirmation or receipt also needs `documents.financial.read` (403 without it, ADR-0028) (always a download; another organization's document: 404) |
 | `GET /api/v1/documents/pods` | `loads.view` |
 | `GET /api/v1/billing/readiness` | `billing.read` (read-only; paged; the selected organization's delivered loads only) |
 | `PUT /api/v1/loads/{id}/owner` | `work.load_owner` (#153; idempotent; expected version, 0 when never set; an active member of this organization or none) |
@@ -126,8 +134,8 @@ download it. A separate document permission can come later if a carrier wants ot
 | `POST /api/v1/loads/{id}/charges/{chargeId}/reject` | `charges.approve` (idempotent) |
 | `POST /api/v1/loads/{id}/charges/{chargeId}/void` | `charges.approve` (idempotent) |
 | `POST /api/v1/loads/{id}/charges/{chargeId}/withdraw` | `charges.propose` (idempotent) |
-| `GET /api/v1/loads/{id}/charges` | `charges.propose` (totals per currency; rejected, withdrawn and voided count nowhere) |
-| `GET /api/v1/loads/{id}/charges/{chargeId}` | `charges.propose` (with its history) |
+| `GET /api/v1/loads/{id}/charges` | `charges.read` (ADR-0028: same roles as `charges.propose`; totals per currency; rejected, withdrawn and voided count nowhere) |
+| `GET /api/v1/loads/{id}/charges/{chargeId}` | `charges.read` (ADR-0028; with its history) |
 | `GET /api/v1/billing/policy` | `charges.approve` |
 | `PUT /api/v1/billing/policy` | `billing.policy` (idempotent; turning it on needs a reason and exactly one possible approver: the owner) |
 

@@ -299,7 +299,7 @@ public class ChargeService {
     }
 
     private LoadCharges listIn(UUID load) {
-        require(Permission.CHARGES_PROPOSE);
+        require(Permission.CHARGES_READ);
         loads.orderOf(load).orElseThrow(ChargeService::missing);
         // Oldest proposal first: the first history entry's time, which no later decision changes.
         List<ChargeView> items = jdbc.query("SELECT " + VIEW_COLUMNS + " FROM fleetops.charge c WHERE load_id = ? ORDER BY "
@@ -325,7 +325,7 @@ public class ChargeService {
     }
 
     private Detail detailIn(UUID load, UUID id) {
-        require(Permission.CHARGES_PROPOSE);
+        require(Permission.CHARGES_READ);
         ChargeView charge = jdbc.query("SELECT " + VIEW_COLUMNS + " FROM fleetops.charge WHERE load_id = ? AND id = ?",
                 (rs, n) -> view(rs), load, id).stream().findFirst().orElseThrow(ChargeService::missing);
         List<HistoryEntry> history = jdbc.query("""

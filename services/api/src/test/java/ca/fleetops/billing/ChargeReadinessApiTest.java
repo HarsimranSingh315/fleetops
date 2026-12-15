@@ -119,6 +119,40 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void SEC07_chargeAndFinancialDocumentReadsAnswerEveryRoleExactlyAsBefore() throws SQLException {
+        // ADR-0028 step 1: the reads moved to charges.read and documents.financial.read, granted as before.
+        UUID load = deliveredLoadWithTerms(orgA, "CAD", "FV-1");
+        String id = propose(dispatcherA, orgA, load, line("line_haul", "2100.00", "CAD", null)).then().statusCode(201).extract().path("id");
+        storedDocument(orgA, load, "rate_confirmation", membershipA);
+        String managerA = "auth0|fv-mgr-" + shortId();
+        String supportA = "auth0|fv-sup-" + shortId();
+        member(orgA, person(managerA), "manager");
+        member(orgA, person(supportA), "support");
+
+        // Charges: the proposers' roles read them (the dispatcher too, as before); manager and support don't.
+        for (String reader : List.of(accountingA, adminA, dispatcherA)) {
+            given().auth().oauth2(ISSUER.accessToken(reader)).header(HEADER, orgA.toString())
+                    .get("/api/v1/loads/" + load + "/charges").then().statusCode(200);
+            given().auth().oauth2(ISSUER.accessToken(reader)).header(HEADER, orgA.toString())
+                    .get("/api/v1/loads/" + load + "/charges/" + id).then().statusCode(200);
+        }
+        for (String other : List.of(managerA, supportA)) {
+            given().auth().oauth2(ISSUER.accessToken(other)).header(HEADER, orgA.toString())
+                    .get("/api/v1/loads/" + load + "/charges").then().statusCode(403);
+        }
+        // Financial documents: every role that sees the board still sees the rate confirmation's file name.
+        for (String viewer : List.of(accountingA, adminA, dispatcherA, managerA, supportA)) {
+            JsonPath docs = given().auth().oauth2(ISSUER.accessToken(viewer)).header(HEADER, orgA.toString())
+                    .get("/api/v1/loads/" + load + "/documents").then().statusCode(200).extract().jsonPath();
+            assertThat(docs.getList("documentType", String.class)).contains("rate_confirmation");
+            assertThat(docs.getList("fileName", String.class)).contains("synthetic.pdf");
+        }
+        // Another organization still gets nothing.
+        given().auth().oauth2(ISSUER.accessToken(accountingB)).header(HEADER, orgB.toString())
+                .get("/api/v1/loads/" + load + "/charges").then().statusCode(404);
+    }
+
+    @Test
     void FIN02_rejectedWithdrawnAndVoidedChargesAreLeftOutOfReadinessAndTotals() throws SQLException {
         UUID load = deliveredLoadWithTerms(orgA, "CAD", "RDY-2");
         String kept = propose(dispatcherA, orgA, load, line("line_haul", "1900.00", "CAD", null)).then().statusCode(201).extract().path("id");

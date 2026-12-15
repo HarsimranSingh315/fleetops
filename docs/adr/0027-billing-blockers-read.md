@@ -1,7 +1,7 @@
 # ADR-0027: `billing.blockers.read` — managers see billing blockers without the money
 
-- **Status:** **Proposed** (13 Dec 2026). Codex recommends approval in principle for prototype testing, with
-  production approval after carrier feedback. **Not approved by the founder. Not implemented.** To be compared with
+- **Status:** **Approved for prototype testing only** (founder, 14 Dec 2026). **Not approved for production. Not
+  implemented in the API.** Production approval follows carrier feedback. To be compared with
   real managers in UX-01 ([testing package](../ux/ux-01-testing-package.md), manager comparison).
 - **Depends on:** [ADR-0028](0028-financial-read-authorization.md) for charge reads and financial documents (see
   "Limits" below).

@@ -59,6 +59,15 @@ public class DocumentService {
     public static final java.util.Set<String> RECEIPT_TYPES = java.util.Set.of("rate_confirmation", "lumper_receipt", "scale_ticket",
             "other_receipt");
 
+    /**
+     * ADR-0028 step 1: a financial document's file (rate confirmation or receipt) needs {@code documents.financial.read};
+     * other documents need only {@code loads.view}. Without it, the list still shows that the document exists (type,
+     * version, time) so readiness makes sense, but not its file name, fingerprint or content.
+     */
+    public static boolean mayReadFile(String documentType, boolean financialRead) {
+        return financialRead || !RECEIPT_TYPES.contains(documentType);
+    }
+
     /** DOC-01: at most 20 MB per file. */
     public static final long MAX_BYTES = 20L * 1024 * 1024;
 
@@ -254,7 +263,10 @@ public class DocumentService {
             if (loads.currentStatus(loadId).isEmpty()) {
                 throw new DocumentProblem(DocumentProblem.Kind.NOT_FOUND);
             }
-            return list(loadId);
+            boolean financialRead = permissions.allow(Permission.DOCUMENTS_FINANCIAL_READ);
+            return list(loadId).stream().map(d -> mayReadFile(d.documentType(), financialRead) ? d
+                    : new DocumentView(d.documentId(), d.loadId(), d.documentType(), d.version(), null, null, 0, null,
+                            d.uploadedAt(), d.uploaded())).toList();
         });
     }
 
@@ -312,10 +324,13 @@ public class DocumentService {
         String[] found = transactions.execute(status -> {
             requireMayView();
             List<String[]> rows = jdbc.query(
-                    "SELECT file_name, content_type, storage_key FROM fleetops.document WHERE id = ? AND load_id = ?",
-                    (rs, n) -> new String[] {rs.getString(1), rs.getString(2), rs.getString(3)}, documentId, loadId);
+                    "SELECT file_name, content_type, storage_key, document_type FROM fleetops.document WHERE id = ? AND load_id = ?",
+                    (rs, n) -> new String[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)}, documentId, loadId);
             if (rows.isEmpty()) {
                 throw new DocumentProblem(DocumentProblem.Kind.NOT_FOUND);
+            }
+            if (!mayReadFile(rows.get(0)[3], permissions.allow(Permission.DOCUMENTS_FINANCIAL_READ))) {
+                throw new DocumentProblem(DocumentProblem.Kind.NOT_ALLOWED);
             }
             return rows.get(0);
         });

@@ -43,7 +43,17 @@ public enum Permission {
     /** #153: assign, reassign or unassign work to other people (owner, admin, manager). */
     WORK_ASSIGN("work.assign"),
     /** #153: claim unassigned work you can act on, or give back your own (every office role). Grants nothing else. */
-    WORK_CLAIM("work.claim");
+    WORK_CLAIM("work.claim"),
+    /**
+     * ADR-0028 step 1 (founder, 14 Dec 2026): read a load's charges (amounts, totals, history). Split from
+     * {@code charges.propose} with exactly the same roles, so nobody's access changed.
+     */
+    CHARGES_READ("charges.read"),
+    /**
+     * ADR-0028 step 1: read the files of financial documents (rate confirmations and receipts). Granted to exactly the
+     * roles that hold {@code loads.view}, so nobody's access changed.
+     */
+    DOCUMENTS_FINANCIAL_READ("documents.financial.read");
 
     private final String key;
 

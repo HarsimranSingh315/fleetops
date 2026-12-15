@@ -126,6 +126,8 @@ download it. A separate document permission can come later if a carrier wants ot
 | `POST /api/v1/work/items/{itemId}/claim` | `work.claim` (#153; idempotent; only items the caller can act on now and nobody active holds) |
 | `POST /api/v1/work/items/{itemId}/release` | `work.claim` (#153; idempotent; only your own) |
 | `GET /api/v1/work/items/{itemId}/assignment` | `loads.view` (current assignment and history) |
+| `GET /api/v1/work/items/{itemId}/eligible-assignees` | `work.assign` (G-5; the item must be visible to the caller, else 404; every active office member with `eligible` and a reason: cannot-see, cannot-act, set-this-hold; names and roles only) |
+| `GET /api/v1/work/people` | `loads.view` (G-5; names and active status of office members and of anyone named in assignments, load owners or problems; a person no longer active is listed without a name; no contact details) |
 | `GET /api/v1/work/action-required` | `loads.view` (G-1, #155; amounts and financial blockers only with `billing.read`; paged, filtered and sorted on the server) |
 | `GET /api/v1/customers` | `customers.view` (paged, searchable) |
 | `GET /api/v1/customers/{id}` | `customers.view` (another organization's customer: 404) |

@@ -120,6 +120,8 @@ public class SecurityConfiguration {
                 // #153: load owners and work assignments.
                 .requestMatchers(HttpMethod.PUT, "/api/v1/loads/*/owner").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/loads/*/owner", "/api/v1/work/items/*/assignment").authenticated()
+                // G-5 (#94): who can take an item, and names for the work list.
+                .requestMatchers(HttpMethod.GET, "/api/v1/work/items/*/eligible-assignees", "/api/v1/work/people").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/work/items/*/assign", "/api/v1/work/items/*/claim",
                         "/api/v1/work/items/*/release").authenticated()
                 // G-1 (#155): the action-required list.

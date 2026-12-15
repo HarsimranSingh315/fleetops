@@ -244,6 +244,72 @@ public class WorkOwnership {
                 .orElseThrow(() -> new Refusal(404, "not-found"));
     }
 
+    /** At most this many office members are judged for one item (G-5); no carrier is near it. */
+    static final int MAX_MEMBERS = 500;
+
+    /** One person in the assign dialog: whether they can take the item now, and if not, why. */
+    public record Candidate(UUID membershipId, String displayName, List<String> roles, boolean eligible, String reason,
+            boolean current) {
+    }
+
+    public record EligibleAssignees(String itemId, int assignmentVersion, List<Candidate> people) {
+    }
+
+    /**
+     * G-5: every active office member, with whether {@link #assign} would accept them for this item, by the same rule
+     * ({@link #canAct}). {@code reason} when not: {@code cannot-see} (the item is hidden from them), {@code set-this-hold}
+     * (they set the hold, so can't release it), {@code cannot-act} (anything else). A charge's proposer is never refused
+     * for proposing it: they can always withdraw it, so they can act. The caller needs {@code work.assign} and must see the
+     * item, as for assign; otherwise 404. Advice for the screen: assign checks again.
+     */
+    public EligibleAssignees eligibleAssignees(String itemId) {
+        return transactions.execute(status -> {
+            require(Permission.WORK_ASSIGN);
+            UUID load = loadOf(itemId);
+            ActionRequired.Item item = item(load, itemId, store.viewer());
+            WorkOwnershipStore.Assignment current = store.assignmentsOfLoads(List.of(load)).get(itemId);
+            List<WorkOwnershipStore.Person> members = store.officeMembers(MAX_MEMBERS + 1);
+            if (members.size() > MAX_MEMBERS) {
+                throw new Refusal(422, "too-many-members");
+            }
+            UUID holdSetter = item.references().problemId() == null ? null
+                    : problems.openProblems(List.of(load)).getOrDefault(load, List.of()).stream()
+                            .filter(p -> p.problemId().equals(item.references().problemId())).map(ProblemService.OpenProblem::holdSetBy)
+                            .filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            List<Candidate> people = new java.util.ArrayList<>();
+            for (WorkOwnershipStore.Person m : members) {
+                Viewer person = new Viewer(m.membershipId(), m.roles());
+                String reason;
+                if (!ActionRequired.visible(itemId, person)) {
+                    reason = "cannot-see";
+                } else if (item.responsibleRoles().stream().noneMatch(m.roles()::contains)) {
+                    reason = "cannot-act"; // no role of theirs resolves it: no need to work out the list for them
+                } else if (canAct(load, itemId, person)) {
+                    reason = null;
+                } else if (m.membershipId().equals(holdSetter)) {
+                    reason = "set-this-hold";
+                } else {
+                    reason = "cannot-act";
+                }
+                people.add(new Candidate(m.membershipId(), m.displayName(), m.roles().stream().sorted().toList(), reason == null, reason,
+                        current != null && m.membershipId().equals(current.assignee())));
+            }
+            return new EligibleAssignees(itemId, current == null ? 0 : current.version(), List.copyOf(people));
+        });
+    }
+
+    /** A name for a membership ID, for the work list and its history (G-5). */
+    public record PersonName(UUID membershipId, String displayName, boolean active) {
+    }
+
+    /** G-5: names of the people the work list can name; needs {@code loads.view}. */
+    public List<PersonName> people() {
+        return transactions.execute(status -> {
+            require(Permission.LOADS_VIEW);
+            return store.people(2 * MAX_MEMBERS).stream().map(p -> new PersonName(p.membershipId(), p.displayName(), p.active())).toList();
+        });
+    }
+
     /** Whether this person could take at least one action on this item now (worked out for them, not for the caller). */
     private boolean canAct(UUID load, String itemId, Viewer person) {
         return person.member() != null && actions.itemsOfLoad(load, person).stream()

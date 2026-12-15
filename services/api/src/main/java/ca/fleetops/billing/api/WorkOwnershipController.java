@@ -1,6 +1,7 @@
 package ca.fleetops.billing.api;
 
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -72,6 +73,20 @@ public class WorkOwnershipController {
                 () -> ownership.require(Permission.WORK_CLAIM), () -> ownership.release(item, request));
     }
 
+    /** G-5: who can take this item now, and why not; for the assign dialog (assign still decides). */
+    @GetMapping("/api/v1/work/items/{itemId}/eligible-assignees")
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.WORK_ASSIGN)
+    public WorkOwnership.EligibleAssignees eligibleAssignees(@PathVariable("itemId") String item) {
+        return ownership.eligibleAssignees(item);
+    }
+
+    /** G-5: names for the membership IDs the work list returns (names and status only). */
+    @GetMapping("/api/v1/work/people")
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.LOADS_VIEW)
+    public List<WorkOwnership.PersonName> people() {
+        return ownership.people();
+    }
+
     @GetMapping("/api/v1/work/items/{itemId}/assignment")
     @Access(value = AccessLevel.PERMISSION, permission = Permission.LOADS_VIEW)
     public WorkOwnership.Ownership assignment(@PathVariable("itemId") String item) {
@@ -95,6 +110,7 @@ public class WorkOwnershipController {
             case "change-problem-responsible" -> "You're responsible through the problem itself. Change the problem's responsible person instead.";
             case "not-assigned" -> "Nobody has this item.";
             case "invalid-reason" -> "Write a short reason (up to 300 characters).";
+            case "too-many-members" -> "This organization has too many members to list here.";
             default -> "The request was refused.";
         };
         Refusals.code(request, code);

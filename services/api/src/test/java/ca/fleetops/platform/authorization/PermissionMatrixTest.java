@@ -129,6 +129,9 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
         EXPECTED.put("POST /api/v1/work/items/{itemId}/claim", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
         EXPECTED.put("POST /api/v1/work/items/{itemId}/release", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
         EXPECTED.put("GET /api/v1/work/items/{itemId}/assignment", new int[] {404, 404, 404, 404, 404, 404, 403, 404, 403, 401});
+        // G-5: who can take an item (assigners only; an unknown item is 404) and names for the work list (office roles).
+        EXPECTED.put("GET /api/v1/work/items/{itemId}/eligible-assignees", new int[] {404, 404, 404, 403, 403, 403, 403, 404, 403, 401});
+        EXPECTED.put("GET /api/v1/work/people",                new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
         // G-1 (#155): the action-required list for every office role (financial details only with billing.read).
         EXPECTED.put("GET /api/v1/work/action-required",       new int[] {200, 200, 200, 200, 200, 200, 403, 404, 403, 401});
         // WF-04 A1 (#103): billing readiness, read-only, for owner, admin and accounting (founder, 12 Dec 2026).
@@ -297,6 +300,9 @@ class PermissionMatrixTest extends PostgresIntegrationTest {
                     .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                     .body(Map.of("expectedVersion", 0)).post("/api/v1/work/items/POD_MISSING:" + UUID.randomUUID() + "/release").statusCode();
             case "GET /api/v1/work/items/{itemId}/assignment" -> request.header(HEADER, inOrganization).get("/api/v1/work/items/POD_MISSING:" + UUID.randomUUID() + "/assignment").statusCode();
+            case "GET /api/v1/work/items/{itemId}/eligible-assignees" -> request.header(HEADER, inOrganization)
+                    .get("/api/v1/work/items/POD_MISSING:" + UUID.randomUUID() + "/eligible-assignees").statusCode();
+            case "GET /api/v1/work/people" -> request.header(HEADER, inOrganization).get("/api/v1/work/people").statusCode();
             case "GET /api/v1/work/action-required" -> request.header(HEADER, inOrganization)
                     .get("/api/v1/work/action-required").statusCode();
             case "GET /api/v1/documents/pods" -> request.header(HEADER, inOrganization).get("/api/v1/documents/pods").statusCode();

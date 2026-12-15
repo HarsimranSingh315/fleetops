@@ -1,6 +1,6 @@
 # Proposal G-5: eligible assignees and people names for the work list
 
-- **Status:** **Proposal** for founder approval (13 Dec 2026). Not started. One small PR to `main` when approved.
+- **Status:** **Approved** (founder, 14 Dec 2026) and **built** in the G-5 PR. Differences from the first draft are marked "As built".
 - **Issue:** #153 (work ownership), #104; plan: [frontend-workspace-implementation.md](../frontend-workspace-implementation.md) §4.
 - **Requirements:** FIN-02, SEC-06, DSP-11 (existing rows in `traceability.csv`).
 
@@ -34,9 +34,10 @@
 ```
 
 - **`reason`** (when `eligible` is false): `cannot-see` (the item is hidden from them), `cannot-act` (they see it but
-  have no action on it), `set-this-hold` (they set the hold; separation of duties), `proposed-this-charge` (they
-  proposed the only pending charge). Computed by **the same `canAct` used by assign** (`WorkOwnership`), so the
-  dialog and the command can't disagree.
+  have no action on it), `set-this-hold` (they set the hold; separation of duties). Computed by **the same `canAct`
+  used by assign** (`WorkOwnership`), so the dialog and the command can't disagree.
+- As built: **`proposed-this-charge` was dropped.** A charge's proposer can always withdraw it, so they can act on the
+  item and are eligible; the reason could never apply.
 - No email, phone or other personal data. Inactive members are not listed (the row already says when a named person
   became inactive).
 - Size: at most 500 members; above that, 422 `too-many-members` (no carrier is near this; revisit with real data).
@@ -44,8 +45,11 @@
 ### `GET /api/v1/work/people`
 
 - **Access:** `loads.view`.
-- **Answer:** `[{ "membershipId", "displayName", "active" }]` for the members named anywhere in the caller's work
-  list (responsible people, load owners, history authors). Inactive people are included so history stays readable.
+- **Answer:** `[{ "membershipId", "displayName", "active" }]`. As built: every active office member, plus anyone,
+  active or not, named in the organization's assignments, load-owner history or problems (a superset of the work
+  list's names, in one query). Inactive people are included so history stays readable, **without a name**: the
+  database shows an account to an organization only through an active membership (existing `user_account` policy),
+  and this read doesn't go around it. The screen shows "Former member".
 - No roles, email or contact details.
 
 ## Server-side rules
@@ -54,15 +58,14 @@
 - Eligibility is recomputed on every assign (the lookup is advice for the screen; the command still decides).
 - Audit: reads are not audited (same as other reads).
 
-## Tests (to be added to `traceability.csv`)
+## Tests (as built, requirement DSP-11)
 
-- `FIN02_eligibleAssigneesMatchWhatAssignAccepts` (for each person listed as eligible, assign succeeds; for each
-  ineligible one, assign returns 409).
-- `FIN02_eligibleAssigneesExplainWhyEachPersonCannotTakeTheItem` (cannot-see, cannot-act, set-this-hold,
-  proposed-this-charge).
-- `SEC06_eligibleAssigneesNeedWorkAssignAndAVisibleItem` (403 without `work.assign`; 404 for a hidden item).
-- `SEC06_peopleListsOnlyNamesFromTheCallersOrganization`.
-- Permission matrix, cross-tenant and audit catalogues.
+- `DSP11_eligibleAssigneesMatchWhatAssignAcceptsAndSayWhy` (every person: eligible means assign answers 200,
+  otherwise 409; the reasons; the current holder)
+- `DSP11_eligibleAssigneesAndPeopleNeedTheRightAccessAndStayInTheOrganization` (403 without `work.assign`; 404 for
+  an item the assigner can't see and for another organization; names only; an inactive person stays named)
+- `DSP11_eligibleAssigneesStayQuickForALargeOffice` (85 members)
+- Permission matrix and cross-tenant catalogues (reads are not audited).
 
 ## Size and order
 

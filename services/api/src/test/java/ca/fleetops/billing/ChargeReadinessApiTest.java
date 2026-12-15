@@ -1033,6 +1033,141 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void DSP11_eligibleAssigneesMatchWhatAssignAcceptsAndSayWhy() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "G5-1");
+        String owner = "auth0|g5-own-" + shortId();
+        member(orgA, person(owner), "owner");
+        member(orgA, person("auth0|g5-drv-" + shortId()), "driver");
+        propose(dispatcherA, orgA, load, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201);
+        String pending = "CHARGES_PENDING:" + load;
+
+        // Every person the lookup calls eligible is accepted by assign; everyone else is refused with assignee-cannot-act.
+        List<Map<String, Object>> people = eligible(owner, pending).getList("people");
+        assertThat(people).isNotEmpty();
+        assertThat(people).extracting(p -> p.get("roles")).noneMatch(r -> r.equals(List.of("driver")));
+        for (Map<String, Object> p : people) {
+            int version = eligible(owner, pending).getInt("assignmentVersion");
+            Response answer = ownership(owner, orgA, "POST", "/api/v1/work/items/" + pending + "/assign",
+                    Map.of("expectedVersion", version, "assigneeMembershipId", p.get("membershipId")));
+            if (Boolean.TRUE.equals(p.get("eligible"))) {
+                answer.then().statusCode(200);
+            } else {
+                assertThat(answer.then().statusCode(409).extract().<String>path("code")).as("%s", p).isEqualTo("assignee-cannot-act");
+            }
+        }
+        // Reasons: a dispatcher who didn't propose it can't see billing items; a colleague accountant can take it.
+        Map<String, Object> afterLoop = byName(eligible(owner, pending), accounting2A);
+        assertThat(afterLoop.get("eligible")).isEqualTo(true);
+        UUID otherDispatcher = member(orgA, person("auth0|g5-d2-" + shortId()), "dispatcher");
+        assertThat(byId(eligible(owner, pending), otherDispatcher).get("reason")).isEqualTo("cannot-see");
+        // The current holder is marked.
+        int version = eligible(owner, pending).getInt("assignmentVersion");
+        UUID approver = membershipOf(accounting2A);
+        ownership(owner, orgA, "POST", "/api/v1/work/items/" + pending + "/assign", Map.of("expectedVersion", version,
+                "assigneeMembershipId", approver.toString())).then().statusCode(200);
+        assertThat(byId(eligible(owner, pending), approver).get("current")).isEqualTo(true);
+
+        // Separation of duties: the manager who set a hold can't be given its release, and the lookup says why.
+        String m1 = "auth0|g5-m1-" + shortId();
+        UUID m1Member = member(orgA, person(m1), "manager");
+        UUID m2Member = member(orgA, person("auth0|g5-m2-" + shortId()), "manager");
+        String hold = given().auth().oauth2(ISSUER.accessToken(m1)).header(HEADER, orgA.toString())
+                .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
+                .body(Map.of("type", "rate_dispute", "priority", "high", "billingImpact", "hold", "responsibleMembershipId", m1Member.toString(),
+                        "summary", "Rate dispute")).post("/api/v1/loads/" + load + "/problems").then().statusCode(201).extract().path("problemId");
+        given().auth().oauth2(ISSUER.accessToken(m1)).header(HEADER, orgA.toString()).header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(ContentType.JSON).body(Map.of("expectedVersion", 1, "text", "Customer agreed"))
+                .post("/api/v1/loads/" + load + "/problems/" + hold + "/resolve").then().statusCode(200);
+        JsonPath held = eligible(owner, "PROBLEM:" + hold);
+        assertThat(byId(held, m1Member).get("reason")).isEqualTo("set-this-hold");
+        assertThat(byId(held, m2Member).get("eligible")).isEqualTo(true);
+        // Accounting sees the hold (operational) but can't release it.
+        assertThat(byId(held, membershipA).get("reason")).isEqualTo("cannot-act");
+    }
+
+    @Test
+    void DSP11_eligibleAssigneesAndPeopleNeedTheRightAccessAndStayInTheOrganization() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "G5-2");
+        propose(dispatcherA, orgA, load, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201);
+        String pending = "CHARGES_PENDING:" + load;
+        String manager = "auth0|g5-mgr-" + shortId();
+        member(orgA, person(manager), "manager");
+        String supportA = "auth0|g5-sup-" + shortId();
+        member(orgA, person(supportA), "support");
+
+        // Only assigners may ask; an assigner who can't see the item gets 404, as for assign.
+        given().auth().oauth2(ISSUER.accessToken(dispatcherA)).header(HEADER, orgA.toString())
+                .get("/api/v1/work/items/" + pending + "/eligible-assignees").then().statusCode(403);
+        given().auth().oauth2(ISSUER.accessToken(manager)).header(HEADER, orgA.toString())
+                .get("/api/v1/work/items/" + pending + "/eligible-assignees").then().statusCode(404);
+        // Another organization's assigner gets 404 for this organization's item.
+        String ownerB = "auth0|g5-ownb-" + shortId();
+        member(orgB, person(ownerB), "owner");
+        given().auth().oauth2(ISSUER.accessToken(ownerB)).header(HEADER, orgB.toString())
+                .get("/api/v1/work/items/" + pending + "/eligible-assignees").then().statusCode(404);
+
+        // People: names and status for every office role, no contact details; a person named in history stays listed
+        // after leaving, marked inactive and without a name (the database shows an account only through an active
+        // membership).
+        UUID gone = member(orgA, person("auth0|g5-gone-" + shortId()), "dispatcher");
+        ownership(adminA, orgA, "POST", "/api/v1/work/items/POD_MISSING:" + load + "/assign", Map.of("expectedVersion", 0,
+                "assigneeMembershipId", gone.toString())).then().statusCode(200);
+        admin("UPDATE fleetops.membership SET status = 'suspended' WHERE id = ?", gone);
+        JsonPath people = given().auth().oauth2(ISSUER.accessToken(supportA)).header(HEADER, orgA.toString())
+                .get("/api/v1/work/people").then().statusCode(200).extract().jsonPath();
+        List<Map<String, Object>> list = people.getList("$");
+        assertThat(list).allSatisfy(p -> assertThat(p.keySet()).containsExactlyInAnyOrder("membershipId", "displayName", "active"));
+        assertThat(list).anySatisfy(p -> {
+            assertThat(p.get("membershipId")).isEqualTo(gone.toString());
+            assertThat(p.get("active")).isEqualTo(false);
+            assertThat(p.get("displayName")).isNull();
+        });
+        assertThat(people.getList("membershipId", String.class)).contains(membershipA.toString());
+        // Organization B sees none of A's people.
+        assertThat(given().auth().oauth2(ISSUER.accessToken(accountingB)).header(HEADER, orgB.toString()).get("/api/v1/work/people")
+                .then().statusCode(200).extract().jsonPath().getList("membershipId", String.class))
+                .doesNotContain(membershipA.toString(), gone.toString()).contains(membershipB.toString());
+    }
+
+    @Test
+    void DSP11_eligibleAssigneesStayQuickForALargeOffice() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "G5-3");
+        propose(dispatcherA, orgA, load, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201);
+        for (int n = 0; n < 60; n++) {
+            member(orgA, person("auth0|g5-many-d" + n + "-" + shortId()), "dispatcher");
+        }
+        for (int n = 0; n < 20; n++) {
+            member(orgA, person("auth0|g5-many-a" + n + "-" + shortId()), "accounting");
+        }
+        long started = System.nanoTime();
+        JsonPath answer = eligible(adminA, "CHARGES_PENDING:" + load);
+        long millis = (System.nanoTime() - started) / 1_000_000;
+        assertThat(answer.getList("people")).hasSizeGreaterThanOrEqualTo(85);
+        // A smoke bound for CI, not a benchmark: people who can't see the item or whose roles can't resolve it are
+        // answered without working out the list for them.
+        assertThat(millis).isLessThan(15_000);
+    }
+
+    private JsonPath eligible(String subject, String itemId) {
+        return given().auth().oauth2(ISSUER.accessToken(subject)).header(HEADER, orgA.toString())
+                .get("/api/v1/work/items/" + itemId + "/eligible-assignees").then().statusCode(200).extract().jsonPath();
+    }
+
+    private static Map<String, Object> byId(JsonPath answer, UUID member) {
+        List<Map<String, Object>> people = answer.getList("people");
+        return people.stream().filter(p -> member.toString().equals(p.get("membershipId"))).findFirst().orElseThrow();
+    }
+
+    private static Map<String, Object> byName(JsonPath answer, String subject) throws SQLException {
+        return byId(answer, membershipOf(subject));
+    }
+
+    private static UUID membershipOf(String subject) throws SQLException {
+        return UUID.fromString(texts("SELECT m.id::text FROM fleetops.membership m JOIN fleetops.external_identity x ON x.user_id = m.user_id "
+                + "WHERE x.subject = ?", subject).getFirst());
+    }
+
+    @Test
     void FIN02_actionRequiredReadsManyLoadsInBatchesNotOneQueryPerLoad() throws SQLException {
         // 230 delivered loads, more than one batch of 200; each has no POD, no customer and no line haul.
         UUID maker = member(orgA, person("auth0|perf-" + shortId()), "dispatcher");

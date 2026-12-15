@@ -94,6 +94,8 @@ class CrossTenantTest extends PostgresIntegrationTest {
         CATALOGUE.put("POST /api/v1/work/items/{itemId}/claim", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("POST /api/v1/work/items/{itemId}/release", Scope.ORGANIZATION_RECORD);
         CATALOGUE.put("GET /api/v1/work/items/{itemId}/assignment", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/work/items/{itemId}/eligible-assignees", Scope.ORGANIZATION_RECORD);
+        CATALOGUE.put("GET /api/v1/work/people", Scope.ORGANIZATION);
         CATALOGUE.put("GET /api/v1/billing/readiness", Scope.ORGANIZATION);
         CATALOGUE.put("GET /api/v1/customers", Scope.ORGANIZATION);
         CATALOGUE.put("POST /api/v1/customers", Scope.ORGANIZATION);
@@ -229,6 +231,9 @@ class CrossTenantTest extends PostgresIntegrationTest {
             case "POST /api/v1/work/items/{itemId}/release" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)
                     .body(Map.of("expectedVersion", 0)).post("/api/v1/work/items/POD_MISSING:" + loadA + "/release").statusCode();
             case "GET /api/v1/work/items/{itemId}/assignment" -> request.get("/api/v1/work/items/POD_MISSING:" + loadA + "/assignment").statusCode();
+            case "GET /api/v1/work/items/{itemId}/eligible-assignees" -> request.get("/api/v1/work/items/POD_MISSING:" + loadA
+                    + "/eligible-assignees").statusCode();
+            case "GET /api/v1/work/people" -> request.get("/api/v1/work/people").statusCode();
             case "GET /api/v1/billing/readiness" -> request.get("/api/v1/billing/readiness").statusCode();
             case "GET /api/v1/customers" -> request.get("/api/v1/customers").statusCode();
             case "POST /api/v1/customers" -> request.header("Idempotency-Key", UUID.randomUUID().toString()).contentType(ContentType.JSON)

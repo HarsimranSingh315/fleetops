@@ -490,6 +490,101 @@ class ChargeReadinessApiTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void DSP08_searchFindsByLoadReferenceCustomerAndBlocker() throws SQLException {
+        UUID alpha = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "SRCH-ALPHA-1");
+        UUID beta = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "SRCH-BETA-2");
+        String customer = customerOf(beta);
+        String suffix = customer.substring("Synthetic Customer ".length());
+
+        // Load reference, any case, accents ignored.
+        JsonPath byReference = search(accountingA, orgA, "srch-alphá").extract().jsonPath();
+        assertThat(byReference.getList("items.loadId", String.class)).isNotEmpty().containsOnly(alpha.toString());
+        // Customer name, words in any order; the item carries the name for a caller who may see customers.
+        JsonPath byCustomer = search(accountingA, orgA, suffix.toUpperCase(java.util.Locale.ROOT) + " customer").extract().jsonPath();
+        assertThat(byCustomer.getList("items.loadId", String.class)).isNotEmpty().containsOnly(beta.toString());
+        assertThat(byCustomer.getList("items.customerName", String.class)).containsOnly(customer);
+        // Blocker code words.
+        JsonPath byBlocker = search(accountingA, orgA, "pod missing").extract().jsonPath();
+        assertThat(byBlocker.getList("items.code", String.class)).isNotEmpty().containsOnly("POD_MISSING");
+        assertThat(byBlocker.getList("items.loadId", String.class)).contains(alpha.toString(), beta.toString());
+    }
+
+    @Test
+    void DSP08_searchAppliesBeforePagingAndCounts() throws SQLException {
+        for (int n = 1; n <= 3; n++) {
+            deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "SRCH-PAGE-" + n);
+        }
+        deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "OTHER-1");
+        JsonPath all = work(accountingA, orgA, "?size=200").then().statusCode(200).extract().jsonPath();
+        long expected = all.getList("items.loadReference", String.class).stream().filter(r -> r.startsWith("SRCH-PAGE-")).count();
+        assertThat(expected).isGreaterThanOrEqualTo(3);
+
+        JsonPath first = search(accountingA, orgA, "srch-page", "size", "2").extract().jsonPath();
+        JsonPath second = search(accountingA, orgA, "srch-page", "size", "2", "page", "1").extract().jsonPath();
+        assertThat(first.getLong("total")).isEqualTo(expected);
+        assertThat(first.getInt("views.all")).isEqualTo((int) expected);
+        assertThat(first.getMap("counts", String.class, Integer.class).values().stream().mapToInt(Integer::intValue).sum())
+                .isEqualTo((int) expected);
+        assertThat(first.getList("items")).hasSize(2);
+        assertThat(second.getList("items.id", String.class)).doesNotContainAnyElementsOf(first.getList("items.id", String.class));
+        assertThat(first.getList("items.loadReference", String.class)).allMatch(r -> r.startsWith("SRCH-PAGE-"));
+    }
+
+    @Test
+    void DSP08_searchNeverMatchesHiddenItemsOrFields() throws SQLException {
+        UUID load = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "SRCH-HIDE-1");
+        propose(dispatcherA, orgA, load, line("line_haul", "2600.00", "CAD", null)).then().statusCode(201);
+        problem(accountingA, orgA, load, "damaged_freight", "hold").then().statusCode(201);
+        String supportA = "auth0|srch-sup-" + shortId();
+        member(orgA, person(supportA), "support");
+
+        // A billing blocker is found by accounting, never by the dispatcher who can't see billing items.
+        assertThat(search(accountingA, orgA, "line haul").extract().jsonPath().getInt("total")).isPositive();
+        assertThat(search(dispatcherA, orgA, "line haul").extract().jsonPath().getInt("total")).isZero();
+        // Support can't see customers: no customer name on items, and the name finds nothing.
+        String suffix = customerOf(load).substring("Synthetic Customer ".length());
+        assertThat(search(accountingA, orgA, suffix).extract().jsonPath().getInt("total")).isPositive();
+        JsonPath support = search(supportA, orgA, suffix).extract().jsonPath();
+        assertThat(support.getInt("total")).isZero();
+        assertThat(work(supportA, orgA, "").then().statusCode(200).extract().jsonPath().getList("items.customerName")).containsOnlyNulls();
+        // Free text ("Synthetic damaged_freight" in the problem summary) and amounts are never searched.
+        assertThat(search(supportA, orgA, "synthetic").extract().jsonPath().getInt("total")).isZero();
+        assertThat(search(accountingA, orgA, "2600").extract().jsonPath().getInt("total")).isZero();
+        // Another organization finds nothing of this one.
+        assertThat(search(accountingB, orgB, "srch-hide").extract().jsonPath().getInt("total")).isZero();
+    }
+
+    @Test
+    void DSP08_searchRefusesTooShortOrTooLongText() {
+        given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString()).queryParam("q", "a")
+                .get("/api/v1/work/action-required").then().statusCode(400);
+        given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString()).queryParam("q", "x".repeat(101))
+                .get("/api/v1/work/action-required").then().statusCode(400);
+        // Blank means no search.
+        given().auth().oauth2(ISSUER.accessToken(accountingA)).header(HEADER, orgA.toString()).queryParam("q", "   ")
+                .get("/api/v1/work/action-required").then().statusCode(200);
+    }
+
+    /** The action-required list searched for {@code q}, with optional extra parameters as name, value pairs. */
+    private static io.restassured.response.ValidatableResponse search(String subject, UUID org, String q, String... more) {
+        io.restassured.specification.RequestSpecification request = given().auth().oauth2(ISSUER.accessToken(subject))
+                .header(HEADER, org.toString()).queryParam("q", q);
+        for (int i = 0; i + 1 < more.length; i += 2) {
+            request = request.queryParam(more[i], more[i + 1]);
+        }
+        return request.get("/api/v1/work/action-required").then().statusCode(200);
+    }
+
+    /** The billing customer's legal name of a load's order. */
+    private static String customerOf(UUID load) throws SQLException {
+        return texts("""
+                SELECT c.legal_name FROM fleetops.freight_load l
+                JOIN fleetops.order_customer oc ON oc.organization_id = l.organization_id AND oc.order_id = l.order_id
+                JOIN fleetops.customer c ON c.organization_id = oc.organization_id AND c.id = oc.customer_id
+                WHERE l.id = ?::uuid""", load.toString()).getFirst();
+    }
+
+    @Test
     void FIN02_blockedRevenueCountsOnlyLoadsWithAFinancialBlocker() throws SQLException {
         // A delivered CAD load with nothing left to fix: full profile, POD stored, line haul approved.
         UUID clean = deliveredLoadWithTermsIn(orgA, accountingA, "CAD", "REV-CLEAN");

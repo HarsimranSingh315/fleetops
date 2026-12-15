@@ -73,10 +73,20 @@ public class ActionRequired {
     }
 
     /** Filters; null means "any". {@code actionable}: only items the caller can act on now. */
-    public record Filter(Set<String> codes, Kind kind, String priority, UUID loadId, Boolean actionable, String currency, View view) {
+    /**
+     * {@code query} (G-6): text the caller typed, already checked (2 to 100 characters). Every word must appear, ignoring
+     * case and accents, in the load reference, the blocker code, or the customer name when the caller may see customers.
+     * It never matches free text (problem summaries, reasons), amounts or anything the caller can't see.
+     */
+    public record Filter(Set<String> codes, Kind kind, String priority, UUID loadId, Boolean actionable, String currency, View view,
+            String query) {
 
         public Filter(Set<String> codes, Kind kind, String priority, UUID loadId, Boolean actionable, String currency) {
-            this(codes, kind, priority, loadId, actionable, currency, null);
+            this(codes, kind, priority, loadId, actionable, currency, null, null);
+        }
+
+        public Filter(Set<String> codes, Kind kind, String priority, UUID loadId, Boolean actionable, String currency, View view) {
+            this(codes, kind, priority, loadId, actionable, currency, view, null);
         }
     }
 
@@ -93,23 +103,31 @@ public class ActionRequired {
      * a named person who is no longer active is skipped with {@code namedPersonInactive}; one whose role no longer
      * resolves it (permissions changed) is skipped with {@code namedPersonCannotAct}. {@code assignmentVersion} (0 when
      * never assigned) is the expected version for assign, claim and give-back.
+     * <p>{@code customerName} (G-6): the order's billing customer, only for callers with {@code customers.view}; else null.
      */
     public record Item(String id, Kind kind, String code, String explanation, String priority, Instant deliveredAt, Instant blockerSince,
             String blockerSinceSource, String ageBasis, long ageHours, UUID loadId, String loadReference, List<String> responsibleRoles,
             UUID assignedMembershipId, List<String> permittedActions, List<BillingReadiness.Amount> amounts, References references,
             UUID loadOwnerMembershipId, UUID responsibleMembershipId, String responsibleBasis, boolean namedPersonInactive,
-            boolean namedPersonCannotAct, int assignmentVersion) {
+            boolean namedPersonCannotAct, int assignmentVersion, String customerName) {
 
         Item withOwnership(UUID assigned, UUID loadOwner, UUID responsible, String basis, boolean inactive, boolean cannotAct, int version) {
             return new Item(id, kind, code, explanation, priority, deliveredAt, blockerSince, blockerSinceSource, ageBasis, ageHours, loadId,
                     loadReference, responsibleRoles, assigned, permittedActions, amounts, references, loadOwner, responsible, basis, inactive,
-                    cannotAct, version);
+                    cannotAct, version, customerName);
+        }
+
+        /** G-6: the billing customer's name, only for callers who may see customers ({@code customers.view}); else null. */
+        Item withCustomer(String name) {
+            return new Item(id, kind, code, explanation, priority, deliveredAt, blockerSince, blockerSinceSource, ageBasis, ageHours, loadId,
+                    loadReference, responsibleRoles, assignedMembershipId, permittedActions, amounts, references, loadOwnerMembershipId,
+                    responsibleMembershipId, responsibleBasis, namedPersonInactive, namedPersonCannotAct, assignmentVersion, name);
         }
 
         Item withAmounts(List<BillingReadiness.Amount> only) {
             return new Item(id, kind, code, explanation, priority, deliveredAt, blockerSince, blockerSinceSource, ageBasis, ageHours, loadId,
                     loadReference, responsibleRoles, assignedMembershipId, permittedActions, only, references, loadOwnerMembershipId,
-                    responsibleMembershipId, responsibleBasis, namedPersonInactive, namedPersonCannotAct, assignmentVersion);
+                    responsibleMembershipId, responsibleBasis, namedPersonInactive, namedPersonCannotAct, assignmentVersion, customerName);
         }
 
         /** The instant the age is measured from: when the blocker began if known, else delivery. */
@@ -182,10 +200,12 @@ public class ActionRequired {
     private final ProblemService problems;
     private final LoadBoard loads;
     private final WorkOwnershipStore ownership;
+    private final CustomerService customers;
 
     public ActionRequired(TransactionTemplate transactions, CurrentPermissions permissions, BillingReadiness readiness,
-            ProblemService problems, LoadBoard loads, WorkOwnershipStore ownership) {
+            ProblemService problems, LoadBoard loads, WorkOwnershipStore ownership, CustomerService customers) {
         this.ownership = ownership;
+        this.customers = customers;
         this.transactions = transactions;
         this.permissions = permissions;
         this.readiness = readiness;
@@ -309,7 +329,7 @@ public class ActionRequired {
                     member == null ? List.of() : ProblemService.permittedActions(p, member, mayManage, mayRelease), null,
                     new References(p.problemId(), p.status(), null, List.of(), null)));
         }
-        return new Built(withOwnership(all), loadAmounts, loadCurrencies);
+        return new Built(withCustomers(withOwnership(all), viewer), loadAmounts, loadCurrencies);
     }
 
     /**
@@ -432,9 +452,39 @@ public class ActionRequired {
                 .map(e -> new BillingReadiness.Amount(e.getKey(), e.getValue()[0].toPlainString(), e.getValue()[1].toPlainString())).toList();
     }
 
+    /**
+     * G-6: the billing customer's name on every item, for callers with {@code customers.view} (two queries for the whole
+     * list); null for everyone else, so search can't find what the caller can't see.
+     */
+    private List<Item> withCustomers(List<Item> items, Viewer viewer) {
+        if (items.isEmpty() || !viewer.allow(Permission.CUSTOMERS_VIEW)) {
+            return items;
+        }
+        Map<UUID, UUID> orders = loads.ordersOfLoads(items.stream().map(Item::loadId).distinct().toList());
+        Map<UUID, CustomerService.CustomerView> payers = customers.customersOfOrders(new HashSet<>(orders.values()));
+        return items.stream().map(i -> {
+            CustomerService.CustomerView c = payers.get(orders.get(i.loadId()));
+            return c == null ? i : i.withCustomer(c.legalName());
+        }).toList();
+    }
+
+    /** Lower case without accents, so "Fréight" and "FREIGHT" match the same text. */
+    static String folded(String text) {
+        return java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static boolean found(Item i, String query) {
+        String haystack = folded(String.join(" ", i.loadReference() == null ? "" : i.loadReference(), i.code().replace('_', ' '),
+                i.customerName() == null ? "" : i.customerName()));
+        return java.util.Arrays.stream(folded(query).split("\\s+")).filter(w -> !w.isEmpty()).allMatch(haystack::contains);
+    }
+
     private static boolean matches(Item i, Filter f, Map<UUID, Set<String>> loadCurrencies) {
         if (f == null) {
             return true;
+        }
+        if (f.query() != null && !found(i, f.query())) {
+            return false;
         }
         return (f.codes() == null || f.codes().contains(i.code()))
                 && (f.kind() == null || f.kind() == i.kind())
@@ -489,7 +539,7 @@ public class ActionRequired {
         Instant from = known ? since.at() : deliveredAt;
         return new Item(id, kind, code, explanation, priority, deliveredAt, since.at(), since.source(),
                 known ? "blocker" : deliveredAt != null ? "delivery" : null, hours(from, now), loadId, loadReference, roles, assigned,
-                actions, amounts, references, null, null, "roles", false, false, 0);
+                actions, amounts, references, null, null, "roles", false, false, 0, null);
     }
 
     /** Deterministic: every order ends with the item ID, which is unique. */

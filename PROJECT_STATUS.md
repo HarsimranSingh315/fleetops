@@ -5,9 +5,9 @@ _Update this file at the end of every session that changes something. Keep it sh
 **Execution tracker: issue #94.** Its latest tracker comment lists completed, in-progress, blocked and deferred
 work, pending founder decisions, child issues, PRs, CI evidence and the next task. Start there.
 
-**Last updated:** 2026-12-15 by Claude (cloud workspace)
+**Last updated:** 2026-12-15 by Claude (cloud workspace), after #170
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
-WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4.2, rate confirmations, the action-required list and work ownership on main; review fixes (#163), the UX-01 testing package (#164) and the permission and workspace proposals (#165) on main; financial read permissions (#166), per-charge actions (G-7, #167), search (G-6, #168) and eligible assignees (G-5, #169) in review; no UX-01 session run yet. Platform foundation (B1–B5) items still open are listed below.
+WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4.2, rate confirmations, the action-required list and work ownership on main; review fixes (#163), the UX-01 testing package (#164) and the permission and workspace proposals (#165) on main; financial read permissions (#166), per-charge actions (G-7, #167), search (G-6, #168) and eligible assignees (G-5, #169) on main; CI fix (#171), G-5 performance (#172) and the frontend architecture in review; no UX-01 session run yet. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
 
 ## Gates
@@ -121,13 +121,13 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    versions (ADR-0020). The founder ran the whole journey on the Mac on 12 Dec 2026 with a synthetic load. Not
    yet: HEIC and the 30-page PDF limit (DOC-03), other document types, the driver's camera (DOC-06). Partner
    feedback on WF-02 and WF-03 is still pending; no partner acceptance is implied.
-4. **Operations → billing (tracker #94).** On main (checked 15 Dec 2026; main 6cb1998; push CI run 49228189447
-   passed on attempt 2, after attempt 1's end-to-end job hit a runner port conflict): A1 to A4.2, the A4.1 migration fix
-   (#150), rate confirmations for accounting (#152), the action-required list (G-1, #155) with its correctness fixes
-   (#160), named load owner and per-item assignment (#153: #161 and the review fixes in #163), the workspace plan
-   (#149), the Action Required screen spec v2 (#162), the UX-01 testing package with prototype v6 (#164), and #165
-   (ADR-0027 and ADR-0028 proposals, financial visibility inventory, manager comparison, frontend plan, G-5 and G-6
-   proposals).
+4. **Operations → billing (tracker #94).** On main (checked 15 Dec 2026; main 75a56408; push CI run 49481630398
+   passed on the first attempt: 8/8 jobs, 1,007 backend tests, 46 + 2 end-to-end tests): A1 to A4.2, the A4.1
+   migration fix (#150), rate confirmations for accounting (#152), the action-required list (G-1, #155, #160), named load
+   owner and per-item assignment (#153: #161, #163), the workspace plan (#149), screen spec v2 (#162), the UX-01 testing
+   package with prototype v6 (#164), the permission and workspace proposals (#165), financial read permissions
+   (ADR-0028 step 1, #166), per-charge actions (G-7, #167), search (G-6, #168), eligible assignees and names (G-5,
+   #169), status (#170).
    **Migration exception:** the in-place correction of V202612122000 is a one-time pre-main exception, accepted by
    the founder (no persistent database applied the old version). Never edit a migration that reached main or any
    persistent database (recorded in ADR-0025).
@@ -135,17 +135,14 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    on main yet, and says so at the top. After each merge, check the files on main.
    **Founder decisions, 14 Dec 2026:** ADR-0028 step 1 approved with **zero change** to anyone's access; ADR-0027
    approved **for prototype testing only**; G-5, G-6 and G-7 approved to build.
-   Open (each targets `main`, not stacked, CI green, not merged by Claude; checked locally that all four merge
-   together without conflicts):
-   - #166 ADR-0028 step 1: `charges.read` and `documents.financial.read`, granted exactly as before (CI run
-     49474461498: 8/8, 976 tests).
-   - #167 G-7: per-charge `permittedActions` and `selfApproval` on the existing charge list and detail (CI run
-     49476949187: 8/8, 974 tests).
-   - #168 G-6: `q` search on the action-required list; items gain `customerName` for callers with `customers.view`
-     (CI run 49475413089: 8/8, 977 tests).
-   - #169 G-5: `GET /work/items/{id}/eligible-assignees` and `GET /work/people` (CI run 49477808565 attempt 2:
-     8/8, 999 tests; attempt 1's end-to-end job hit the runner port conflict).
-   - this status update.
+   Open (each targets `main`, not stacked; not merged by Claude):
+   - #171 CI reliability: the end-to-end sign-in server no longer binds port 443 (own loopback address and a NAT rule
+     to 127.0.0.1:9443; same issuer, certificate and TLS checks). CI run 49482611830 passed; re-runs for more evidence.
+   - #172 G-5 performance: a load's facts are read once per request and every candidate is judged against them; a new
+     query-count test requires the same count for a small office and one with 80 more people (CI run 49483154041:
+     8/8, 1,008 tests).
+   - this documents PR: ADR-0029 (frontend architecture, Proposed), the frontend plan as the final Private Beta
+     architecture (shell, tokens and components, API contracts as built, G-8 proposal), this status.
    **Known today (written down, not changed):** dispatchers can read every charge amount through the charge reads
    (now `charges.read`, same roles), and every office role, including manager and support, can download rate
    confirmations and receipts (now `documents.financial.read`, same roles). Who keeps them is ADR-0028 step 2.
@@ -155,15 +152,16 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    and per-item assignment with role fallback (#153); assigners are owner, admin and manager, and other office roles
    claim; load owner set by owner, admin, manager and dispatcher; a returning blocker keeps its person while they are
    active; due dates and reminders later, after carrier testing.
-   **Decisions open:** ADR-0028 step 2 (who may read charge amounts and financial documents; carrier input from
+   **Decisions open:** ADR-0029 (frontend architecture) and G-8 (`/me` gives the caller's membership ID and
+   permissions); ADR-0028 step 2 (who may read charge amounts and financial documents; carrier input from
    UX-01); ADR-0027 for production (after the manager comparison); the frontend plan's architecture (server-first, URL
    state, route handlers); default action-required priorities and problem types (carrier validation); a sole-manager
    release exception (only if a carrier needs it).
    **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms,
    which charges need which documents (#117, #121, #135, #140), problem types (#142), the workspace and Action
    Required screen (UX-01, #104). **No UX-01 session has been run.**
-   **Next task:** founder: review and merge #166 to #169; run the two UX-01 sessions and the manager comparison with
-   design-partner employees. The production Action Required screen waits for UX-01 (2 real users, 4 of 5 tasks without
+   **Next task:** founder: review and merge #171, #172 and this PR; run the two UX-01 sessions and the manager
+   comparison with design-partner employees. The production Action Required screen waits for UX-01 (2 real users, 4 of 5 tasks without
    help) and approval of the frontend plan. No invoicing before A-14 (tax) is confirmed.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,

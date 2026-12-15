@@ -266,14 +266,18 @@ public class WorkOwnership {
         return transactions.execute(status -> {
             require(Permission.WORK_ASSIGN);
             UUID load = loadOf(itemId);
-            ActionRequired.Item item = item(load, itemId, store.viewer());
+            // The load's facts are read once; every person below is judged against them without database work
+            // (G-5 performance), by the same rules as the list and as assign.
+            ActionRequired.LoadFacts facts = actions.factsOfLoad(load);
+            ActionRequired.Item item = actions.actionsOfLoad(facts, store.viewer()).stream().filter(i -> i.id().equals(itemId))
+                    .findFirst().orElseThrow(() -> new Refusal(404, "not-found")); // the assigner must see it, as for assign
             WorkOwnershipStore.Assignment current = store.assignmentsOfLoads(List.of(load)).get(itemId);
             List<WorkOwnershipStore.Person> members = store.officeMembers(MAX_MEMBERS + 1);
             if (members.size() > MAX_MEMBERS) {
                 throw new Refusal(422, "too-many-members");
             }
             UUID holdSetter = item.references().problemId() == null ? null
-                    : problems.openProblems(List.of(load)).getOrDefault(load, List.of()).stream()
+                    : facts.problems().stream()
                             .filter(p -> p.problemId().equals(item.references().problemId())).map(ProblemService.OpenProblem::holdSetBy)
                             .filter(java.util.Objects::nonNull).findFirst().orElse(null);
             List<Candidate> people = new java.util.ArrayList<>();
@@ -284,7 +288,7 @@ public class WorkOwnership {
                     reason = "cannot-see";
                 } else if (item.responsibleRoles().stream().noneMatch(m.roles()::contains)) {
                     reason = "cannot-act"; // no role of theirs resolves it: no need to work out the list for them
-                } else if (canAct(load, itemId, person)) {
+                } else if (canAct(facts, itemId, person)) {
                     reason = null;
                 } else if (m.membershipId().equals(holdSetter)) {
                     reason = "set-this-hold";
@@ -312,7 +316,12 @@ public class WorkOwnership {
 
     /** Whether this person could take at least one action on this item now (worked out for them, not for the caller). */
     private boolean canAct(UUID load, String itemId, Viewer person) {
-        return person.member() != null && actions.itemsOfLoad(load, person).stream()
+        return person.member() != null && canAct(actions.factsOfLoad(load), itemId, person);
+    }
+
+    /** The same, against facts already read: no database work, so it can run for many people. */
+    private boolean canAct(ActionRequired.LoadFacts facts, String itemId, Viewer person) {
+        return person.member() != null && actions.actionsOfLoad(facts, person).stream()
                 .anyMatch(i -> i.id().equals(itemId) && !i.permittedActions().isEmpty());
     }
 

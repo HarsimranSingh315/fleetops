@@ -127,7 +127,7 @@ download it. A separate document permission can come later if a carrier wants ot
 | `POST /api/v1/loads/{id}/charges/{chargeId}/void` | `charges.approve` (idempotent) |
 | `POST /api/v1/loads/{id}/charges/{chargeId}/withdraw` | `charges.propose` (idempotent) |
 | `GET /api/v1/loads/{id}/charges` | `charges.propose` (totals per currency; rejected, withdrawn and voided count nowhere) |
-| `GET /api/v1/loads/{id}/charges/{chargeId}` | `charges.propose` (with its history) |
+| `GET /api/v1/loads/{id}/charges/{chargeId}` | `charges.propose` (with its history; each charge in this answer and in the list carries `permittedActions` and `selfApproval` for the caller, from the commands' own rule, G-7) |
 | `GET /api/v1/billing/policy` | `charges.approve` |
 | `PUT /api/v1/billing/policy` | `billing.policy` (idempotent; turning it on needs a reason and exactly one possible approver: the owner) |
 

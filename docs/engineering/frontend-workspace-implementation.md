@@ -99,7 +99,7 @@ src/lib/api-messages.ts     API error code -> plain sentence and next step (one 
 | --- | --- | --- |
 | G-5 | The assign dialog needs the people who can act on an item, and rows need names for membership IDs; listing members needs `members.manage` (owner, admin) | [Proposal G-5](proposals/g5-eligible-assignees.md): `GET /work/items/{id}/eligible-assignees` (same rule as assign, with a reason per person) and `GET /work/people` (names only) |
 | G-6 | No text search on the list | [Proposal G-6](proposals/g6-action-required-search.md): `q` on action-required, applied before paging and counts, never matching hidden fields |
-| G-7 | Load 360 needs to know which buttons to show per charge | **Extend the existing** `GET /loads/{id}/charges` and `/charges/{chargeId}` answers with per-charge `permittedActions`, computed by the readiness rules (`ChargeEligibility`). **No new endpoint.** (Corrected after Codex review: an earlier draft said the list didn't exist.) |
+| G-7 | Load 360 needs to know which buttons to show per charge | **Built (G-7 PR):** extend the existing `GET /loads/{id}/charges` and `/charges/{chargeId}` answers with per-charge `permittedActions`, computed by the readiness rules (`ChargeEligibility`). **No new endpoint.** (Corrected after Codex review: an earlier draft said the list didn't exist.) |
 
 ADR-0027 (`billing.blockers.read`) and ADR-0028 (financial read authorization) are separate and need their own
 founder decisions. The Load 360 charges section is shown to whoever the API lets read charges; it never hides money

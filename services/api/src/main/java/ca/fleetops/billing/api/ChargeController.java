@@ -99,14 +99,14 @@ public class ChargeController {
 
     /** A load's charges with totals per currency (WF-04 A3a follow-up). */
     @org.springframework.web.bind.annotation.GetMapping("/api/v1/loads/{id}/charges")
-    @Access(value = AccessLevel.PERMISSION, permission = Permission.CHARGES_PROPOSE)
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.CHARGES_READ)
     public ChargeService.LoadCharges list(@PathVariable("id") UUID load) {
         return charges.list(load);
     }
 
     /** One charge with its history. */
     @org.springframework.web.bind.annotation.GetMapping("/api/v1/loads/{id}/charges/{chargeId}")
-    @Access(value = AccessLevel.PERMISSION, permission = Permission.CHARGES_PROPOSE)
+    @Access(value = AccessLevel.PERMISSION, permission = Permission.CHARGES_READ)
     public ChargeService.Detail detail(@PathVariable("id") UUID load, @PathVariable("chargeId") UUID charge) {
         return charges.detail(load, charge);
     }

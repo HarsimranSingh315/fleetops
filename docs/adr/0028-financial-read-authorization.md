@@ -1,7 +1,8 @@
 # ADR-0028: Financial read authorization — separate "read money" from "propose a charge"
 
-- **Status:** **Proposed** (13 Dec 2026). Not approved. Not implemented. **No permission changes** until the founder
-  decides, with carrier input from UX-01.
+- **Status:** **Step 1 accepted** (founder, 14 Dec 2026: "approve ADR-0028 Step 1 with zero changes to existing access
+  rights"), implemented in the PR that adds `charges.read` and `documents.financial.read`. **Step 2 is still proposed**:
+  no access changes until the founder decides, with carrier input from UX-01.
 - **Issue:** #104, #94. Inventory and findings: [financial-visibility.md](../engineering/financial-visibility.md).
 - **Related:** ADR-0023 (charges), ADR-0027 (managers and billing blockers).
 

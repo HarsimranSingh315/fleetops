@@ -5,7 +5,7 @@ _Update this file at the end of every session that changes something. Keep it sh
 **Execution tracker: issue #94.** Its latest tracker comment lists completed, in-progress, blocked and deferred
 work, pending founder decisions, child issues, PRs, CI evidence and the next task. Start there.
 
-**Last updated:** 2026-12-15 by Claude (cloud workspace), Dispatch Desk design preview
+**Last updated:** 2026-12-15 by Claude (cloud workspace), preview fixes, design reference and backlog
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
 WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4.2, rate confirmations, the action-required list and work ownership on main; review fixes (#163), the UX-01 testing package (#164) and the permission and workspace proposals (#165) on main; financial read permissions (#166), per-charge actions (G-7, #167), search (G-6, #168) and eligible assignees (G-5, #169) on main; CI fix (#171), G-5 performance (#172) and the proposed frontend architecture (#173) on main; no UX-01 session run yet. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
@@ -161,9 +161,12 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    **Pending carrier validation:** release rule (#100), corrections (#101), charge types, approvers, detention terms,
    which charges need which documents (#117, #121, #135, #140), problem types (#142), the workspace and Action
    Required screen (UX-01, #104). **No UX-01 session has been run.**
-   **Design preview (not production):** the founder's Dispatch Desk reference was ported to a CSP-safe preview
-   with a component map and API gap list ([dispatch-desk-component-map.md](docs/ux/dispatch-desk-component-map.md),
-   PR for #104). Synthetic data only; v6 stays the tested prototype; no production screen until UX-01 passes.
+   **Design (not production):** the UX-01 kit (#176) and the Dispatch Desk preview (#177) are on main. The Dispatch
+   Desk is the visual reference for every module ([design-reference.md](docs/ux/design-reference.md)). Two preview
+   bugs found by Codex (estimate shown as actual delivery time; next stop before pickup) are fixed in the preview with
+   regression checks ([component map](docs/ux/dispatch-desk-component-map.md)). The post-UX-01 backlog PB-01 to PB-10
+   is a proposal ([production-ui-backlog.md](docs/engineering/production-ui-backlog.md)). v6 stays the tested
+   prototype; no production screen or backend feature until UX-01 passes.
    **Next task:** Run the two [UX-01 sessions](docs/ux/ux-01-testing-package.md) on synthetic data and the manager
    comparison with design-partner employees. The production Action Required screen waits for UX-01 (2 real users, 4 of 5 tasks without
    help) and approval of the frontend plan. No invoicing before A-14 (tax) is confirmed.

@@ -33,8 +33,21 @@
     [2060, 'Red Deer Steel', 2, 0, 5, 595, 580, 1650, 'CAD', 1], [2056, 'Aspen Industrial', 0, 3, 1, 750, 730, 1340, 'CAD', 0],
     [2030, 'Cascade Paper', 1, 0, 5, 540, 535, 2210, 'CAD', 1], [2051, 'Prairie Milling', 7, 6, 3, 760, 721, 1260, 'CAD', .45],
     [2064, 'Mountain Supply', 13, 11, 0, 960, 930, 1890, 'CAD', 0], [2059, 'Ridgeway Ag', 3, 9, 3, 850, 820, 1320, 'USD', .4]];
+  // Times are minutes after midnight MT on the sample day (no overnight loads in the demo). Each stop keeps four
+  // separate timestamps: appointment, estimated arrival, actual arrival, actual departure. A seed's second time is
+  // the delivery estimate while the truck is on the way, and the recorded arrival once it has reached delivery.
+  // Pickup times are invented for the demo and kept before the 10:30 sample clock.
+  const NOW = 630;
+  const stopTimes = (s, due, eta) => {
+    const puDep = s >= 3 ? Math.min(due - 215, NOW - 20) : null;
+    const puArr = s >= 3 ? puDep - 35 : s === 2 ? Math.min(due - 250, NOW - 15) : null;
+    return {
+      pickup: { appt: Math.max(0, due - 240), eta: null, arr: puArr, dep: puDep },
+      delivery: { appt: due, eta: s < 4 ? eta : null, arr: s >= 4 ? eta : null, dep: s === 5 ? eta + 40 : null }
+    };
+  };
   const fresh = () => seed.map(([id, customer, a, b, s, due, eta, rate, cur, pos], i) => ({
-    id, customer, a, b, s, due, eta, rate, cur, pos, driver: s ? i : -1,
+    id, customer, a, b, s, stops: stopTimes(s, due, eta), rate, cur, pos, driver: s ? i : -1,
     docs: ['BOL', ...(s === 5 && ![2037, 2060].includes(id) ? ['POD'] : []), ...(id === 2041 ? [] : ['Rate confirmation'])],
     hold: id === 2044 ? 'Damaged cases · inspect with receiver' : '', assigned: '',
     notes: id === 2055 ? ['Driver reports slow traffic near Red Deer. Confirm the receiving window.'] : [],
@@ -48,16 +61,27 @@
   const current = () => st.data.find(d => d.id === st.selected);
   const driver = d => d.driver < 0 ? 'Unassigned' : drivers[d.driver];
   const unit = d => d.driver < 0 ? 'No truck' : 'Unit ' + (412 + d.driver * 3);
-  const time = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  const time = m => m == null ? '' : String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
   const mins = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(-2));
   const money = n => n.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   // ---- DEMO rules (production: from the API — billing readiness, action-required, problems) ----------------
   const missing = d => ['BOL', 'Rate confirmation', ...(d.s === 5 ? ['POD'] : [])].filter(k => !d.docs.includes(k));
-  const late = d => d.s > 0 && d.s < 4 && d.eta > d.due;
-  const issues = d => [d.hold ? 'Billing hold' : '', late(d) ? 'Late by ' + (d.eta - d.due) + ' min' : '', !d.s ? 'Needs driver' : '',
+  const due = d => d.stops.delivery.appt, eta = d => d.stops.delivery.eta;
+  const late = d => d.s > 0 && d.s < 4 && eta(d) > due(d);
+  const issues = d => [d.hold ? 'Billing hold' : '', late(d) ? 'Late by ' + (eta(d) - due(d)) + ' min' : '', !d.s ? 'Needs driver' : '',
     d.border && !d.checked ? 'Border review' : '', ...missing(d).map(m => 'Missing ' + m)].filter(Boolean);
   const red = d => late(d) || d.hold;
+  // Lifecycle: Planned and Dispatched → pickup next; At pickup → at pickup; In transit → delivery next;
+  // At delivery → at delivery; Delivered → no next stop, show the actual completion (departure) time.
+  function nextStop(d) {
+    const p = d.stops.pickup, q = d.stops.delivery;
+    if (d.s < 2) return { text: 'Pickup · ' + time(p.appt), sub: 'Appointment · not arrived', at: p.appt };
+    if (d.s === 2) return { text: 'Pickup · on site', sub: 'Arrived ' + time(p.arr), at: p.arr };
+    if (d.s === 3) return { text: 'Delivery · ' + time(q.appt), sub: 'ETA ' + time(q.eta), at: q.appt };
+    if (d.s === 4) return { text: 'Delivery · on site', sub: 'Arrived ' + time(q.arr), at: q.arr };
+    return { text: 'Delivered · ' + time(q.dep), sub: 'Docs received', at: q.dep };
+  }
   const tag = d => '<span class="tag ' + (d.s === 5 ? 'green' : d.s === 0 ? 'grey' : d.s === 2 || d.s === 4 ? 'amber' : '') + '">' + states[d.s] + '</span>';
 
   // ---- AppShell: navigation, page heading, page commands ---------------------------------------------------
@@ -89,9 +113,9 @@
     const sortAttr = k => st.sortKey === k ? ' aria-sort="' + (st.asc > 0 ? 'ascending' : 'descending') + '"' : '';
     const head = '<thead><tr role="row"><th role="columnheader"' + sortAttr('id') + '><button type="button" data-action="sort" data-key="id">Load / Customer ' + icon('sort') + '</button></th><th role="columnheader">Origin / Destination</th><th role="columnheader">Driver / Truck</th><th role="columnheader">' + (st.view === 2 ? 'Line haul' : 'Status') + '</th><th role="columnheader"' + sortAttr('due') + '><button type="button" data-action="sort" data-key="due">' + (st.view === 2 ? 'Review' : st.view === 1 ? 'Issue' : 'Next stop') + ' ' + icon('sort') + '</button></th></tr></thead>';
     const body = rows.map(d => {
-      const issue = issues(d)[0], what = d.s < 4 ? 'Delivery' : d.s === 4 ? 'Unload' : 'Delivered';
-      const msg = st.view === 0 ? what + ' · ' + time(d.s >= 4 ? d.eta : d.due) : issue || 'No known issues';
-      const sub = st.view === 0 ? issue || (d.s === 5 ? 'Docs received' : d.s === 4 ? 'On site' : 'ETA ' + time(d.eta)) : d.assigned || (!issue ? 'Tax pending' : 'Unclaimed');
+      const issue = issues(d)[0], next = nextStop(d);
+      const msg = st.view === 0 ? next.text : issue || 'No known issues';
+      const sub = st.view === 0 ? issue || next.sub : d.assigned || (!issue ? 'Tax pending' : 'Unclaimed');
       const sel = d.id === st.selected;
       return '<tr role="row" tabindex="' + (sel ? 0 : -1) + '" aria-selected="' + sel + '" data-load="' + d.id + '" class="' + (sel ? 'sel' : '') + '">'
         + '<td role="gridcell"><span class="id">L-' + d.id + '</span><small>' + esc(d.customer) + '</small></td>'
@@ -110,7 +134,7 @@
     const q = $('query').value.trim().toLowerCase();
     const rows = base.filter(tabs[st.tab][1]).filter(d => (!st.currency || st.currency === d.cur) && (!st.border || d.border) && (!st.meOnly || d.assigned)
       && ['L-' + d.id, d.customer, driver(d), unit(d), city[d.a], city[d.b], ...issues(d)].join(' ').toLowerCase().includes(q));
-    if (st.sortKey) rows.sort((a, b) => st.asc * (st.sortKey === 'id' ? a.id - b.id : a.due - b.due));
+    if (st.sortKey) rows.sort((a, b) => st.asc * (st.sortKey === 'id' ? a.id - b.id : st.view === 0 ? nextStop(a).at - nextStop(b).at : due(a) - due(b)));
     st.rows = rows;
     if (!rows.some(d => d.id === st.selected)) { st.selected = rows[0]?.id; st.section = 0; st.show = false; }
     $('summary').innerHTML = BillingReview(rows);
@@ -147,13 +171,15 @@ ${d.s === 3 ? `<g transform="translate(${x} ${y})"><circle r="21" fill="#12508b2
   }
 
   // StopTimeline: status notice, pickup and delivery, driver and truck, border, next action.
+  const stopTimesHtml = t => '<small class="times">' + [['Appointment', t.appt], ['Estimated', t.eta], ['Arrived', t.arr], ['Departed', t.dep]]
+    .filter(([, v]) => v != null).map(([k, v]) => k + ' ' + time(v)).join(' · ') + ' MT</small>';
   function StopTimeline(d) {
     const s = d.s, buttons = ['Assign & dispatch', 'Arrive at pickup', 'Leave pickup', 'Arrive at delivery', 'Finish delivery', 'Review documents'];
-    const title = late(d) ? `Estimated ${d.eta - d.due} min late` : d.hold ? 'Billing hold' : s === 5 ? 'Delivery complete' : !s ? 'Driver needed' : s === 4 ? 'At receiver' : 'On schedule';
-    const detail = d.hold || (s === 5 ? (missing(d).join(', ') + ' missing').replace(/^ missing$/, 'Documents received · Tax pending') : `Delivery window ${time(d.due)} MT · ${s === 4 ? 'Arrived' : 'ETA'} ${time(d.eta)} MT`);
+    const title = late(d) ? `Estimated ${eta(d) - due(d)} min late` : d.hold ? 'Billing hold' : s === 5 ? 'Delivery complete' : !s ? 'Driver needed' : s === 4 ? 'At receiver' : 'On schedule';
+    const detail = d.hold || (s === 5 ? (missing(d).join(', ') + ' missing').replace(/^ missing$/, 'Documents received · Tax pending') : s === 4 ? `Arrived ${time(d.stops.delivery.arr)} MT · appointment ${time(due(d))} MT` : `Delivery window ${time(due(d))} MT · ETA ${time(eta(d))} MT`);
     return `<div class="notice ${late(d) || d.hold ? '' : 'ok'}" role="status"><b>${title}</b><small>${esc(detail)}</small></div>
-<div class="stop first ${s >= 2 ? 'done' : ''}"><b>${city[d.a]}</b><small>Pickup · ${s >= 3 ? 'Departed' : s === 2 ? 'On site' : 'Upcoming'}</small></div>
-<div class="stop ${s >= 4 ? 'done' : ''}"><b>${city[d.b]}</b><small>Delivery · ${s === 5 ? 'Completed' : s === 4 ? 'On site' : time(d.due) + ' MT'}</small></div>
+<div class="stop first ${s >= 2 ? 'done' : ''}" data-stop="pickup"><b>${city[d.a]}</b><small>Pickup · ${s >= 3 ? 'Departed' : s === 2 ? 'On site' : 'Upcoming'}</small>${stopTimesHtml(d.stops.pickup)}</div>
+<div class="stop ${s >= 4 ? 'done' : ''}" data-stop="delivery"><b>${city[d.b]}</b><small>Delivery · ${s === 5 ? 'Completed' : s === 4 ? 'On site' : 'Upcoming'}</small>${stopTimesHtml(d.stops.delivery)}</div>
 <div class="unit row"><b>${driver(d)}</b>${unit(d)}</div>
 ${d.border ? `<div class="entry row">Border paperwork ${d.checked ? 'reviewed' : '<button type="button" data-action="review">Mark reviewed</button>'}</div>` : ''}
 <div class="actions">${s < 4 ? '<button type="button" data-action="timing">Edit times</button>' : ''}<button type="button" class="primary" data-action="advance">${buttons[s]}</button></div>`;
@@ -230,27 +256,33 @@ ${issues(d).length ? `<div class="entry row followup"><div><b>Follow-up</b><smal
     note: () => { const d = current(); dialog('Handoff · L-' + d.id, '<label for="n">What should the next shift do?</label><textarea required maxlength="300" rows="4" id="n" placeholder="Use sample details only"></textarea>', 'Save note', () => { const v = $('n').value.trim(); if (!v) return 'Enter a note'; d.notes.unshift(v); change(d, 'Shift note added'); }); },
     timing: () => {
       const d = current();
-      dialog('Delivery timing · L-' + d.id, times(d) + '<label>Reason<input required id="reason" maxlength="75"></label>', 'Update times', () => {
+      dialog('Delivery timing · L-' + d.id, times(d.stops.delivery) + '<label>Reason<input required id="reason" maxlength="75"></label>', 'Update times', () => {
         if (!$('reason').value.trim()) return 'Enter a reason';
         if (!$('due').value || !$('eta').value) return 'Enter both times';
-        const old = time(d.due) + ' / ' + time(d.eta); d.due = mins($('due').value); d.eta = mins($('eta').value);
-        change(d, `Appointment / ETA ${old} → ${time(d.due)} / ${time(d.eta)} · ${$('reason').value.trim()}`);
+        const q = d.stops.delivery, old = time(q.appt) + ' / ' + time(q.eta); q.appt = mins($('due').value); q.eta = mins($('eta').value);
+        change(d, `Appointment / ETA ${old} → ${time(q.appt)} / ${time(q.eta)} · ${$('reason').value.trim()}`);
       });
     },
     advance: () => {
       const d = current(); if (d.s === 5) { st.section = 1; LoadDetail(); $('dtab-1')?.focus(); return; }
       const choices = drivers.map((n, i) => st.data.some(l => l.driver === i && l.s < 5) ? '' : `<option value="${i}">${n} · Unit ${412 + 3 * i}</option>`).join('');
-      dialog('L-' + d.id + ' · ' + states[d.s + 1], d.s ? '<p>Advance this sample load one step. This simulates a stop event.</p>' : '<label>Available driver and truck<select required id="who">' + choices + '</select></label>', 'Confirm', () => {
-        if (!d.s) { if (!$('who').value) return 'No driver is available'; d.driver = +$('who').value; }
-        d.s++; d.pos = d.s >= 4 ? 1 : 0; change(d, states[d.s]);
+      const ev = [null, ['pickup', 'arr'], ['pickup', 'dep'], ['delivery', 'arr'], ['delivery', 'dep']][d.s];
+      const prev = [null, null, ['pickup', 'arr'], ['pickup', 'dep'], ['delivery', 'arr']][d.s];
+      dialog('L-' + d.id + ' · ' + states[d.s + 1], d.s ? `<p>Record this sample stop event.</p><label>Actual ${ev[1] === 'arr' ? 'arrival' : 'departure'} time (MT)<input type="time" id="at" required value="${time(NOW)}"></label>` : '<label>Available driver and truck<select required id="who">' + choices + '</select></label>', 'Confirm', () => {
+        if (!d.s) { if (!$('who').value) return 'No driver is available'; d.driver = +$('who').value; d.s++; d.pos = 0; change(d, states[d.s]); return; }
+        if (!$('at').value) return 'Enter the actual time';
+        const at = mins($('at').value), before = prev && d.stops[prev[0]][prev[1]];
+        if (before != null && at < before) return 'This time is before the ' + (prev[1] === 'arr' ? 'arrival' : 'departure') + ' at ' + time(before) + ' MT.';
+        d.stops[ev[0]][ev[1]] = at; if (ev[1] === 'arr') d.stops[ev[0]].eta = null;
+        d.s++; d.pos = d.s >= 4 ? 1 : 0; change(d, states[d.s] + ' · ' + city[ev[0] === 'pickup' ? d.a : d.b] + ' · ' + time(at) + ' MT');
       });
     },
     'new-load': () => {
-      dialog('New sample load', `<p>Use fictional details. Refreshing clears all edits.</p><label>Customer<input id="c" maxlength="35" required></label><label>Pickup<select id="a">${options(city)}</select></label><label>Delivery<select id="b">${options(city)}</select></label>${times({ due: 960, eta: 930 })}<label>Line haul<input type="number" id="rate" min="1" max="999999" step=".01" required></label><label>Currency<select id="cur"><option>CAD</option><option>USD</option></select></label>`, 'Create load', () => {
+      dialog('New sample load', `<p>Use fictional details. Refreshing clears all edits.</p><label>Customer<input id="c" maxlength="35" required></label><label>Pickup<select id="a">${options(city)}</select></label><label>Delivery<select id="b">${options(city)}</select></label>${times({ appt: 960, eta: 930 })}<label>Line haul<input type="number" id="rate" min="1" max="999999" step=".01" required></label><label>Currency<select id="cur"><option>CAD</option><option>USD</option></select></label>`, 'Create load', () => {
         const a = +$('a').value, b = +$('b').value, customer = $('c').value.trim(), rate = +$('rate').value, id = Math.max(...st.data.map(d => d.id)) + 1;
         if (a === b || !customer) return 'Enter a customer and choose two different cities.';
         if (!(rate >= 1 && rate <= 999999)) return 'Enter a line haul between 1 and 999,999.';
-        st.data.unshift({ id, a, b, customer, s: 0, eta: mins($('eta').value), due: mins($('due').value), driver: -1, rate, cur: $('cur').value, docs: [], notes: [], events: ['Load created'], pos: 0, border: [a, b].includes(9), assigned: '' });
+        st.data.unshift({ id, a, b, customer, s: 0, stops: { pickup: { appt: Math.max(0, mins($('due').value) - 240), eta: null, arr: null, dep: null }, delivery: { appt: mins($('due').value), eta: mins($('eta').value), arr: null, dep: null } }, driver: -1, rate, cur: $('cur').value, docs: [], notes: [], events: ['Load created'], pos: 0, border: [a, b].includes(9), assigned: '' });
         opener = null; jump(id);
       });
       $('b').value = 1;
@@ -263,18 +295,19 @@ ${issues(d).length ? `<div class="entry row followup"><div><b>Follow-up</b><smal
     handoff: ShiftHandoff, export: exportList,
     reset: () => dialog('Reset sample shift?', '<p>This clears all your edits, new loads and notes.</p>', 'Reset', () => { st.data = fresh(); st.compact = false; opener = null; jump(2055); st.show = false; render(); })
   };
-  const times = d => `<label>Delivery appointment (MT)<input type="time" id="due" required value="${time(d.due)}"></label><label>Estimated arrival (MT)<input type="time" id="eta" required value="${time(d.eta)}"></label>`;
+  const times = d => `<label>Delivery appointment (MT)<input type="time" id="due" required value="${time(d.appt)}"></label><label>Estimated arrival (MT)<input type="time" id="eta" required value="${time(d.eta)}"></label>`;
   const options = list => list.map((n, i) => `<option value="${i}">${n}</option>`).join('');
 
   function saveFile(name, content) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
   // ShiftHandoff: every unresolved load, whatever the filters; timing risks and holds first.
   function ShiftHandoff() {
-    const pending = st.data.filter(d => issues(d).length).sort((a, b) => Number(!!red(b)) - Number(!!red(a)) || a.due - b.due);
+    const pending = st.data.filter(d => issues(d).length).sort((a, b) => Number(!!red(b)) - Number(!!red(a)) || due(a) - due(b));
     const report = 'FleetOps · Sample shift · Dec 15 · MT\n' + pending.length + ' open loads\n\n' + pending.map(d => `L-${d.id} · ${d.customer} · ${city[d.a]} → ${city[d.b]}\n${issues(d).join(' / ')} · ${d.assigned ? 'Claimed by PN' : 'Unclaimed'}\n${d.notes.join('\n')}`).join('\n\n');
     dialog('Shift summary', '<p>All unresolved loads, including those outside your filters. Timing risks and holds come first.</p><textarea aria-label="Shift summary" rows="12" readonly>' + esc(report) + '</textarea>', 'Download text', () => saveFile('FleetOps-shift.txt', report));
   }
   function exportList() {
-    const list = [['Load', 'Customer', 'From', 'To', 'Driver', 'Status', 'Delivery MT', 'Issues'], ...st.rows.map(d => ['L-' + d.id, d.customer, city[d.a], city[d.b], driver(d), states[d.s], time(d.due), issues(d).join(' / ')])];
+    const list = [['Load', 'Customer', 'From', 'To', 'Driver', 'Status', 'Next stop', 'Delivery appointment MT', 'Delivery ETA MT', 'Delivery arrived MT', 'Delivery departed MT', 'Issues'],
+      ...st.rows.map(d => { const q = d.stops.delivery; return ['L-' + d.id, d.customer, city[d.a], city[d.b], driver(d), states[d.s], nextStop(d).text, time(q.appt), time(q.eta), time(q.arr), time(q.dep), issues(d).join(' / ')]; })];
     saveFile('FleetOps-loads.csv', list.map(r => r.map(v => '"' + (/^\s*[+=@-]/.test(v) ? "'" : '') + String(v).replaceAll('"', '""') + '"').join(',')).join('\r\n'));
   }
 

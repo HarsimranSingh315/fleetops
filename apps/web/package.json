@@ -33,7 +33,7 @@
     "@types/react-dom": "19.3.0",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.1",
-    "oidc-provider": "9.16.0",
+    "oidc-provider": "9.16.1",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3"
   }

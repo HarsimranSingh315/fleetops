@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { mainNavigation } from "../src/lib/navigation.ts";
+import { landingAfterSwitch, mainNavigation } from "../src/lib/navigation.ts";
 
 const labels = (permissions: string[] | null) => mainNavigation(permissions).map((item) => item.label);
 
@@ -22,5 +22,18 @@ describe("main navigation", () => {
 
   it("UX04_navigationLinksStayOnThisSite", () => {
     for (const item of mainNavigation(null)) assert.match(item.href, /^\/[a-z]/);
+  });
+});
+
+describe("landing after an organization switch", () => {
+  it("UX04_switchingToAMembershipWithoutDispatchLandsOnAccount", () => {
+    assert.equal(landingAfterSwitch("/dispatch", ["profile.read", "membership.leave"]), "/account");
+    assert.equal(landingAfterSwitch("/dispatch", ["profile.read", "loads.view"]), "/dispatch");
+    assert.equal(landingAfterSwitch("/account", []), "/account");
+  });
+
+  it("UX04_switchLandingIsAlwaysANavigationPage", () => {
+    assert.equal(landingAfterSwitch("https://attacker.example/", ["loads.view"]), "/account");
+    assert.equal(landingAfterSwitch("/dispatch/../admin", ["loads.view"]), "/account");
   });
 });

@@ -1,0 +1,12 @@
+# Screenshots the end-to-end suite must leave in E2E_EVIDENCE_DIR (PB-01). One file name per line.
+# CI fails if a listed file is missing, is not a PNG, or has the wrong width (the number in the name).
+shell-1350.png
+shell-1024.png
+shell-390.png
+shell-long-names-320.png
+shell-long-names-390.png
+shell-long-names-640.png
+shell-long-names-768.png
+shell-long-names-1024.png
+shell-long-names-1350.png
+shell-long-names-1920.png

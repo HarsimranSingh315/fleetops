@@ -7,7 +7,11 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  // Each CI suite sets its own folders so one run never overwrites another's report or screenshots (PB-01).
+  outputDir: process.env.E2E_RESULTS_DIR ?? "test-results",
+  reporter: process.env.CI
+    ? [["list"], ["html", { open: "never", outputFolder: process.env.E2E_REPORT_DIR ?? "playwright-report" }]]
+    : "list",
   use: {
     baseURL: webUrl,
     trace: "retain-on-failure",

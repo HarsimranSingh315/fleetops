@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { fleetopsOf, getAuth } from "@/lib/auth";
 import { isSameOriginPost } from "@/lib/csrf";
 import { callApi, NotSignedIn, type Me } from "@/lib/fleetops-api";
+import { landingAfterSwitch } from "@/lib/navigation";
 import { isPrivileged } from "@/lib/session/policy.ts";
 
 /** Where the switch may send the person back to: fixed paths only, never a URL from the form (open redirect). */
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
   const form = await request.formData();
   const organizationId = String(form.get("organizationId") ?? "");
   const requested = String(form.get("returnTo") ?? "");
-  const returnTo = RETURN_PATHS.has(requested) ? requested : "/account";
+  let returnTo = RETURN_PATHS.has(requested) ? requested : "/account";
   const back = (error?: string) =>
     NextResponse.redirect(new URL(error ? `/account?error=${error}` : returnTo, process.env.APP_BASE_URL), 303);
   if (!UUID.test(organizationId)) {
@@ -38,6 +39,9 @@ export async function POST(request: Request) {
     if (check.kind !== "ok" || check.data.selectedOrganizationId !== organizationId) {
       return back("organization");
     }
+    // PB-01: never land on a page the new membership cannot open (e.g. a driver sent to the dispatch board).
+    const chosen = check.data.memberships.find((m) => m.organizationId === organizationId);
+    returnTo = landingAfterSwitch(returnTo, chosen?.permissions ?? []);
     const all = await callApi<Me>("/api/v1/me", { organizationId: null });
     const privileged =
       fleetopsOf(session).privileged === true ||

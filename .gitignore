@@ -18,6 +18,8 @@ out/
 coverage/
 playwright-report/
 test-results/
+e2e-main/
+e2e-rate-limit/
 
 # Python
 __pycache__/

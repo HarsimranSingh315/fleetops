@@ -6,6 +6,7 @@
 export type NavItem = { href: string; label: string };
 
 const ITEMS: ReadonlyArray<NavItem & { needs?: string }> = [
+  { href: "/work", label: "Action required", needs: "loads.view" },
   { href: "/dispatch", label: "Dispatch", needs: "loads.view" },
   { href: "/account", label: "Account" },
 ];

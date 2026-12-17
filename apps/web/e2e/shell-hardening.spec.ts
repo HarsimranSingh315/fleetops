@@ -35,13 +35,24 @@ async function signedIn(browser: Browser, viewport = { width: 1350, height: 900 
   return page;
 }
 
+/** At 760 px and below the organization and profile controls sit behind one button (PB-02). */
+async function openAccountMenu(page: Page) {
+  const toggle = page.getByTestId("account-toggle");
+  if (await toggle.isVisible()) {
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  }
+}
+
 /** Switches with the shell's own control and returns the path the switch landed on. */
 async function switchTo(page: Page, organization: string): Promise<string> {
+  await openAccountMenu(page);
   const select = page.getByLabel("Organization");
   const option = select.locator("option", { hasText: organization });
   await select.selectOption({ label: (await option.textContent())!.trim() });
   await page.getByRole("button", { name: "Change organization" }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/api/"));
+  await openAccountMenu(page);
   await expect(page.getByTestId("shell-organization")).toBeVisible();
   return new URL(page.url()).pathname;
 }
@@ -55,6 +66,8 @@ async function layoutProblems(page: Page): Promise<string[]> {
     const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
     if (overflow > 0) found.push(`page scrolls sideways by ${overflow}px`);
     for (const el of document.querySelectorAll<HTMLElement>("header a, header button, header select, header label, header .org-name, header .person")) {
+      // The account-menu button exists only at 760 px and below; wider, the CSS hides it on purpose.
+      if (el.dataset.testid === "account-toggle" && getComputedStyle(el).display === "none") continue;
       const box = el.getBoundingClientRect();
       const name = `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 24)}"`;
       if (box.width === 0 || box.height === 0) found.push(`${name} is hidden`);
@@ -74,6 +87,11 @@ test("UX09_longNamesFitTheShellFrom320To1920PxIncludingReflowAt200PercentZoom", 
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/dispatch");
     await expect(page.getByRole("heading", { level: 1, name: "Dispatch board" })).toBeVisible();
+    if (width <= 760) {
+      // The folded menu names the full organization for screen readers, then shows every control when opened.
+      await expect(page.getByTestId("account-toggle")).toHaveAttribute("aria-label", `Account menu, ${LONG_ORG}`);
+      await openAccountMenu(page);
+    }
     expect(await layoutProblems(page), `${width}px`).toEqual([]);
     await expect(page.getByTestId("shell-person"), `${width}px`).toHaveText(PERSON);
     await expect(page.getByLabel("Organization").locator("option:checked"), `${width}px`).toHaveText(LONG_ORG);
@@ -101,13 +119,17 @@ test("UX04_switchingOrganizationsShowsEachRolesNavigationAndNeverLandsOnAPageItC
   await page.goto("/dispatch");
   await expect(page.getByTestId("board-not-allowed").or(page.getByTestId("no-access"))).toBeVisible();
 
+  // The work list needs loads.view too: the driver gets its own no-permission state there.
+  await page.goto("/work");
+  await expect(page.getByTestId("work-not-allowed")).toBeVisible();
+
   for (const [organization, landing] of [
     [ACCOUNTING_ORG, "/dispatch"],
     [DISPATCHER_ORG, "/dispatch"],
     [LONG_ORG, "/dispatch"],
   ] as const) {
     expect(await switchTo(page, organization), organization).toBe(landing);
-    expect(await navLabels(page), organization).toEqual(["Dispatch", "Account"]);
+    expect(await navLabels(page), organization).toEqual(["Action required", "Dispatch", "Account"]);
     await expect(page.getByTestId("shell-organization")).toContainText(organization);
   }
 
@@ -116,7 +138,7 @@ test("UX04_switchingOrganizationsShowsEachRolesNavigationAndNeverLandsOnAPageItC
     `${SUSPENDED_ORG} (suspended)`,
   );
   expect(await switchTo(page, SUSPENDED_ORG)).toBe("/dispatch");
-  expect(await navLabels(page)).toEqual(["Dispatch", "Account"]);
+  expect(await navLabels(page)).toEqual(["Action required", "Dispatch", "Account"]);
 
   // And back to the driver: Dispatch disappears again (no stale navigation from the previous organization).
   expect(await switchTo(page, DRIVER_ORG)).toBe("/account");
@@ -128,27 +150,44 @@ test("UX03_keyboardReachesEveryShellControlWithVisibleFocusOnAPhone", async ({ b
   const page = await signedIn(browser, { width: 390, height: 844 });
   await switchTo(page, LONG_ORG);
   await page.goto("/dispatch");
-  const wanted = ["Skip to content", "Dispatch", "Account", "Organization select", "Change organization", "Sign out"];
-  const reached: string[] = [];
-  for (let step = 0; step < 15 && reached.length < wanted.length; step++) {
-    await page.keyboard.press("Tab");
-    const focused = await page.evaluate(() => {
+  const focusedNow = () =>
+    page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
       if (!el || el === document.body) return null;
       const box = el.getBoundingClientRect();
       const style = getComputedStyle(el);
       return {
-        name: el.tagName === "SELECT" ? "Organization select" : (el.textContent ?? "").trim(),
+        name: el.tagName === "SELECT" ? "Organization select" : el.dataset.testid === "account-toggle" ? "Account menu" : (el.textContent ?? "").trim(),
         inHeaderOrSkip: !!el.closest("header") || el.classList.contains("skip-link"),
         outline: style.outlineStyle,
         onScreen: box.right <= window.innerWidth + 0.5 && box.left >= -0.5,
       };
     });
-    if (!focused || !focused.inHeaderOrSkip) continue;
-    expect(focused.outline, `${focused.name} focus is visible`).toBe("solid");
-    expect(focused.onScreen, `${focused.name} is on screen`).toBe(true);
-    if (wanted.includes(focused.name) && !reached.includes(focused.name)) reached.push(focused.name);
-  }
-  expect([...reached].sort()).toEqual([...wanted].sort());
+  const reached: string[] = [];
+  const walk = async (wanted: string[]) => {
+    for (let step = 0; step < 15 && !wanted.every((w) => reached.includes(w)); step++) {
+      await page.keyboard.press("Tab");
+      const focused = await focusedNow();
+      if (!focused || !focused.inHeaderOrSkip) continue;
+      expect(focused.outline, `${focused.name} focus is visible`).toBe("solid");
+      expect(focused.onScreen, `${focused.name} is on screen`).toBe(true);
+      if (!reached.includes(focused.name)) reached.push(focused.name);
+      if (focused.name === "Account menu" && wanted.includes("Account menu") && !wanted.includes("Sign out")) return;
+    }
+  };
+  // First pass: skip link, navigation, then the folded menu's button.
+  await walk(["Skip to content", "Action required", "Dispatch", "Account", "Account menu"]);
+  expect(reached).toEqual(expect.arrayContaining(["Skip to content", "Action required", "Dispatch", "Account", "Account menu"]));
+  // Enter opens it; Tab then reaches the organization switch and Sign out; Esc closes it and keeps focus on the button.
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("account-toggle")).toHaveAttribute("aria-expanded", "true");
+  await walk(["Organization select", "Change organization", "Sign out"]);
+  expect(reached).toEqual(expect.arrayContaining(["Organization select", "Change organization", "Sign out"]));
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("account-toggle")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("account-toggle")).toBeFocused();
+  await page.screenshot({ path: evidencePath("shell-menu-closed-390.png") });
+  await page.getByTestId("account-toggle").click();
+  await page.screenshot({ path: evidencePath("shell-menu-open-390.png") });
   await page.context().close();
 });

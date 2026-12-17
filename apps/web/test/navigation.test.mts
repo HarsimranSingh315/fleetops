@@ -9,7 +9,7 @@ const labels = (permissions: string[] | null) => mainNavigation(permissions).map
 
 describe("main navigation", () => {
   it("UX04_navigationListsOnlyPagesTheMembershipCanOpen", () => {
-    assert.deepEqual(labels(["profile.read", "loads.view"]), ["Dispatch", "Account"]);
+    assert.deepEqual(labels(["profile.read", "loads.view"]), ["Action required", "Dispatch", "Account"]);
     // A driver (profile and leave only) and a suspended organization without loads.view get no Dispatch link.
     assert.deepEqual(labels(["profile.read", "membership.leave"]), ["Account"]);
     assert.deepEqual(labels([]), ["Account"]);
@@ -17,7 +17,7 @@ describe("main navigation", () => {
 
   it("UX04_withoutASelectedOrganizationEveryPageIsListed", () => {
     // Each page shows its own "choose an organization" state, so nothing is hidden before the choice.
-    assert.deepEqual(labels(null), ["Dispatch", "Account"]);
+    assert.deepEqual(labels(null), ["Action required", "Dispatch", "Account"]);
   });
 
   it("UX04_navigationLinksStayOnThisSite", () => {
@@ -29,6 +29,8 @@ describe("landing after an organization switch", () => {
   it("UX04_switchingToAMembershipWithoutDispatchLandsOnAccount", () => {
     assert.equal(landingAfterSwitch("/dispatch", ["profile.read", "membership.leave"]), "/account");
     assert.equal(landingAfterSwitch("/dispatch", ["profile.read", "loads.view"]), "/dispatch");
+    assert.equal(landingAfterSwitch("/work", ["profile.read", "loads.view"]), "/work");
+    assert.equal(landingAfterSwitch("/work", ["profile.read"]), "/account");
     assert.equal(landingAfterSwitch("/account", []), "/account");
   });
 

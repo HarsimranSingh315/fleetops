@@ -7,7 +7,7 @@ import { landingAfterSwitch } from "@/lib/navigation";
 import { isPrivileged } from "@/lib/session/policy.ts";
 
 /** Where the switch may send the person back to: fixed paths only, never a URL from the form (open redirect). */
-const RETURN_PATHS = new Set(["/account", "/dispatch"]);
+const RETURN_PATHS = new Set(["/account", "/dispatch", "/work"]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

@@ -3,6 +3,7 @@ import { NotSignedIn } from "@/lib/fleetops-api";
 import { getMe } from "@/lib/me";
 import { mainNavigation } from "@/lib/navigation";
 
+import { AccountMenu } from "./account-menu";
 import { NavLink } from "./nav-link";
 
 // Personal data: never cached.
@@ -52,7 +53,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
           </nav>
         ) : null}
         {session ? (
-          <div className="app-user">
+          <AccountMenu organization={selected?.organizationName ?? null}>
             <div className="flex flex-wrap items-center gap-2" data-testid="shell-organization">
               {memberships.length > 1 || (memberships.length === 1 && !selected) ? (
                 <form method="post" action="/api/session/organization" className="flex flex-wrap items-center gap-2">
@@ -95,7 +96,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
             <a href="/auth/logout" className="font-medium underline underline-offset-4">
               Sign out
             </a>
-          </div>
+          </AccountMenu>
         ) : null}
       </header>
       <main id="main" tabIndex={-1} className="app-main w-full min-w-0 flex-1">

@@ -16,8 +16,8 @@ test.beforeEach(({}, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Signed-in shell tests run on desktop (desktop first, UX-09)");
 });
 
-async function signedIn(browser: Browser, path: string): Promise<Page> {
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+async function signedIn(browser: Browser, path: string, viewport?: { width: number; height: number }): Promise<Page> {
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, ...(viewport ? { viewport } : {}) });
   const page = await context.newPage();
   await page.goto(path);
   await expect.poll(() => new URL(page.url()).hostname).toBe(SIGN_IN_HOST);
@@ -114,7 +114,36 @@ test("UX03_keyboardOnlyUseSkipsToContentAndMovesThroughTheNavigation", async ({ 
     "page",
   );
   await expect(
-    page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Dispatch board" }),
+    page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Dispatch", exact: true }),
   ).not.toHaveAttribute("aria-current", "page");
   await page.context().close();
+});
+
+// PB-01: the Dispatch Desk shell fits at the three reference sizes: no sideways page scrolling, navigation and
+// the person reachable, the current page marked. Screenshots are kept in the CI e2e report for review.
+test("UX09_shellFitsWithoutSideScrollingAtDesktopTabletAndPhoneWidths", async ({ browser }, testInfo) => {
+  for (const viewport of [
+    { width: 1350, height: 950 },
+    { width: 1024, height: 768 },
+    { width: 390, height: 844 },
+  ]) {
+    const page = await signedIn(browser, "/dispatch", viewport);
+    await expect(page.getByRole("heading", { level: 1, name: "Dispatch board" })).toBeVisible();
+    const where = `${viewport.width}px`;
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `${where}: page scrolls sideways`).toBeLessThanOrEqual(0);
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await expect(nav.getByRole("link", { name: "Dispatch", exact: true }), where).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: "Account" }), where).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign out" }), where).toBeVisible();
+    // The navy frame and the green current-page bar come from the tokens, not inline styles (CSP).
+    const header = await page.locator("header.app-header").evaluate((e) => getComputedStyle(e).backgroundColor);
+    expect(header, where).toBe("rgb(16, 39, 58)");
+    const bar = await nav
+      .getByRole("link", { name: "Dispatch", exact: true })
+      .evaluate((e) => getComputedStyle(e, "::after").backgroundColor);
+    expect(bar, where).toBe("rgb(104, 225, 191)");
+    await page.screenshot({ path: testInfo.outputPath(`shell-${viewport.width}.png`), fullPage: true });
+    await page.context().close();
+  }
 });

@@ -10,3 +10,16 @@ shell-long-names-768.png
 shell-long-names-1024.png
 shell-long-names-1350.png
 shell-long-names-1920.png
+shell-menu-closed-390.png
+shell-menu-open-390.png
+work-desktop-1350.png
+work-tablet-1024.png
+work-mobile-390.png
+work-accounting-1350.png
+work-dispatcher-1350.png
+work-panel-1350.png
+work-assign-1350.png
+work-failed-save-1350.png
+work-stale-1350.png
+work-empty-1350.png
+work-offline-390.png

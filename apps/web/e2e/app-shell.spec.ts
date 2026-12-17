@@ -136,6 +136,9 @@ test("UX09_shellFitsWithoutSideScrollingAtDesktopTabletAndPhoneWidths", async ({
     const nav = page.getByRole("navigation", { name: "Main" });
     await expect(nav.getByRole("link", { name: "Dispatch", exact: true }), where).toHaveAttribute("aria-current", "page");
     await expect(nav.getByRole("link", { name: "Account" }), where).toBeVisible();
+    // At 760 px and below Sign out sits in the account menu (PB-02).
+    const toggle = page.getByTestId("account-toggle");
+    if (await toggle.isVisible()) await toggle.click();
     await expect(page.getByRole("link", { name: "Sign out" }), where).toBeVisible();
     // The navy frame and the green current-page bar come from the tokens, not inline styles (CSP).
     const header = await page.locator("header.app-header").evaluate((e) => getComputedStyle(e).backgroundColor);

@@ -167,6 +167,9 @@ jobs:
       # its own loopback address and a NAT rule lead to the server on 127.0.0.1:9443. Same name, certificate and issuer.
       - name: Start the test sign-in server (https://oidc.fleetops.test/)
         working-directory: apps/web
+        env:
+          # PB-02: lets the synthetic seed below get tokens on the local HTTP port (test-only, CI only).
+          TEST_OIDC_MINT: "1"
         run: |
           npm ci
           cd "$GITHUB_WORKSPACE"
@@ -222,9 +225,27 @@ jobs:
           SQL
           done
           bash scripts/organization-status.sh e2e-shell-suspended suspended "Synthetic: PB-01 shell test of a suspended organization"
+          # PB-02: the Action Required workspace's synthetic carrier: owner, dispatcher, two accounting people, a manager.
+          bash scripts/provision-organization.sh e2e-work "E2E Work Carrier" https://oidc.fleetops.test/ "auth0|e2e-work-owner" owner-work@example.test "E2E Work Owner"
+          for member in dispatcher:dispatcher accounting:accounting accounting-2:accounting manager:manager; do
+            who="${member%%:*}"; role="${member##*:}"
+            psql -h localhost -U fleetops -d fleetops -v ON_ERROR_STOP=1 -q -v subject="auth0|e2e-work-$who" -v email="$who-work@example.test" -v name="E2E Work ${who^}" -v role="$role" <<'SQL'
+          WITH u AS (INSERT INTO fleetops.user_account (email, display_name) VALUES (:'email', :'name') RETURNING id),
+               i AS (INSERT INTO fleetops.external_identity (issuer, subject, user_id)
+                     SELECT 'https://oidc.fleetops.test/', :'subject', id FROM u),
+               m AS (INSERT INTO fleetops.membership (organization_id, user_id)
+                     SELECT o.id, u.id FROM u, fleetops.organization o WHERE o.slug = 'e2e-work'
+                     RETURNING organization_id, id)
+          INSERT INTO fleetops.membership_role (organization_id, membership_id, role) SELECT organization_id, id, :'role' FROM m;
+          SQL
+          done
+          FLEETOPS_DB_ADMIN_PSQL="psql -h localhost -U fleetops -d fleetops" bash scripts/seed-synthetic-fleet.sh e2e-work 2027-06-30
           # WF-02 (#87): company D's synthetic fleet; truck S-103 out of service 2027-03-02 08:00-12:00.
           FLEETOPS_DB_ADMIN_PSQL="psql -h localhost -U fleetops -d fleetops" bash scripts/seed-synthetic-fleet.sh e2e-carrier-d 2027-03-02
           echo "E2E_FOREIGN_ORG_ID=$(psql -h localhost -U fleetops -d fleetops -tAc "select id from fleetops.organization where slug = 'e2e-carrier-b'")" >> "$GITHUB_ENV"
+      # PB-02: synthetic loads, charges, problems and a claim, created through the API's real commands.
+      - name: Seed synthetic work for the Action Required tests
+        run: node apps/web/e2e/seed-work.mjs
       - name: Session store and session audit tests against PostgreSQL as fleetops_web (ID-2, FND-16)
         working-directory: apps/web
         env:

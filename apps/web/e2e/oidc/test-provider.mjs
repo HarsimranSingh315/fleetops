@@ -18,11 +18,14 @@
 //   HTTPS (/__test/set-password) and /__test/userinfo for the API's email check (ID-3b).
 // - GET /__test/events on the HTTP port only: counts of token events, so tests can prove that no stale
 //   refresh token was reused and that sign-out revoked tokens.
+// - POST /__test/access-token on the HTTP port only, and only when TEST_OIDC_MINT=1 (CI seeding, PB-02): an access
+//   token for a synthetic subject, signed like the real ones, so a seed script can create synthetic loads, charges
+//   and problems through the API's real commands (validation, idempotency, audit) instead of database inserts.
 // - Sign-in page: oidc-provider's development login form; the "login" typed in becomes the subject.
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
-import { generateKeyPairSync } from "node:crypto";
+import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 
 import Provider from "oidc-provider";
 
@@ -215,11 +218,45 @@ https
   })
   .listen(httpsPort, httpsHost, () =>
     console.log(`[test-oidc] issuer ${ISSUER} on https ${httpsHost ?? "*"}:${httpsPort}, access tokens ${ACCESS_TOKEN_TTL} s`));
+/** RFC 9068 access token for a synthetic subject, signed with the provider's own key (test-only seeding). */
+function mintAccessToken(sub) {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const header = encode({ alg: "RS256", typ: "at+jwt", kid: signingKey.kid });
+  const payload = encode({
+    iss: ISSUER,
+    sub,
+    aud: AUDIENCE,
+    iat: now,
+    exp: now + 600,
+    jti: randomUUID(),
+    client_id: "fleetops-seed-e2e",
+    scope: "api",
+  });
+  const signature = createSign("RSA-SHA256").update(`${header}.${payload}`).sign(privateKey).toString("base64url");
+  return `${header}.${payload}.${signature}`;
+}
+
 http
   .createServer((req, res) => {
     const url = new URL(req.url, `http://localhost:${httpPort}`);
     if (url.pathname === "/__test/events") {
       return json(res, 200, events);
+    }
+    if (url.pathname === "/__test/access-token" && req.method === "POST" && process.env.TEST_OIDC_MINT === "1") {
+      let body = "";
+      req.on("data", (chunk) => (body += chunk));
+      req.on("end", () => {
+        let sub;
+        try {
+          sub = JSON.parse(body).sub;
+        } catch {
+          sub = undefined;
+        }
+        if (typeof sub !== "string" || !/^auth0\|e2e-[a-z0-9-]{1,60}$/.test(sub)) return json(res, 400, {});
+        return json(res, 200, { access_token: mintAccessToken(sub) });
+      });
+      return;
     }
     if (url.pathname === "/__test/userinfo") {
       // Like Auth0's /userinfo for the API's email check: the invitee's subject is their email.

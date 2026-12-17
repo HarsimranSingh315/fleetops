@@ -10,6 +10,9 @@ const ITEMS: ReadonlyArray<NavItem & { needs?: string }> = [
   { href: "/account", label: "Account" },
 ];
 
+/** The page everyone with a membership can open (the fallback after an organization switch). */
+export const HOME_FOR_EVERYONE = "/account";
+
 /**
  * @param permissions the selected membership's permissions, or null when no organization is selected yet (then
  *   every page is listed, because each page shows its own "choose an organization" state).
@@ -18,4 +21,12 @@ export function mainNavigation(permissions: readonly string[] | null): NavItem[]
   return ITEMS.filter((item) => !item.needs || permissions === null || permissions.includes(item.needs)).map(
     ({ href, label }) => ({ href, label }),
   );
+}
+
+/**
+ * Where to land after switching organization: the requested page if the new membership's navigation lists it,
+ * otherwise the page everyone can open. Only paths from the navigation are ever returned (no open redirect).
+ */
+export function landingAfterSwitch(requested: string, permissions: readonly string[]): string {
+  return mainNavigation(permissions).some((item) => item.href === requested) ? requested : HOME_FOR_EVERYONE;
 }

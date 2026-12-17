@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "@playwright/test";
 
+import { evidencePath } from "./evidence";
 import { expect, test } from "./fixtures";
 
 // FND-18 (#22): the signed-in app shell. Its own synthetic organization and owner (provisioned in CI), so
@@ -121,7 +122,7 @@ test("UX03_keyboardOnlyUseSkipsToContentAndMovesThroughTheNavigation", async ({ 
 
 // PB-01: the Dispatch Desk shell fits at the three reference sizes: no sideways page scrolling, navigation and
 // the person reachable, the current page marked. Screenshots are kept in the CI e2e report for review.
-test("UX09_shellFitsWithoutSideScrollingAtDesktopTabletAndPhoneWidths", async ({ browser }, testInfo) => {
+test("UX09_shellFitsWithoutSideScrollingAtDesktopTabletAndPhoneWidths", async ({ browser }) => {
   for (const viewport of [
     { width: 1350, height: 950 },
     { width: 1024, height: 768 },
@@ -143,7 +144,7 @@ test("UX09_shellFitsWithoutSideScrollingAtDesktopTabletAndPhoneWidths", async ({
       .getByRole("link", { name: "Dispatch", exact: true })
       .evaluate((e) => getComputedStyle(e, "::after").backgroundColor);
     expect(bar, where).toBe("rgb(104, 225, 191)");
-    await page.screenshot({ path: testInfo.outputPath(`shell-${viewport.width}.png`), fullPage: true });
+    await page.screenshot({ path: evidencePath(`shell-${viewport.width}.png`), fullPage: true });
     await page.context().close();
   }
 });

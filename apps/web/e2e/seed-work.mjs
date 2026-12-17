@@ -55,8 +55,8 @@ async function main() {
     return;
   }
 
-  const customer = async (name, currency, email) =>
-    (await api(OWNER, "POST", "/api/v1/customers", {
+  const customer = async (name, currency, email) => {
+    const created = await api(OWNER, "POST", "/api/v1/customers", {
       legalName: name,
       billingEmail: email,
       addressLine1: "1 Synthetic Way",
@@ -67,7 +67,10 @@ async function main() {
       billingCurrency: currency,
       paymentTermsDays: 30,
       requiredDocuments: ["pod"],
-    })).id;
+    });
+    if (!created?.customerId) throw new Error(`customer ${name}: no customerId in the answer`);
+    return created.customerId;
+  };
   const cadCustomer = await customer("Synthetic Prairie Grain Co.", "CAD", "billing@prairie-grain.example.test");
   const usdCustomer = await customer("Synthetic Summit Lumber Inc.", "USD", "ap@summit-lumber.example.test");
 

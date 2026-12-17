@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useFormStatus } from "react-dom";
 
 /** Moves keyboard focus to the element with this id once, when it appears (the opened panel or form). */
@@ -41,5 +41,30 @@ export function OfflineNotice() {
     <p role="status" className="work-banner" data-tone="bad" hidden={!offline} data-testid="offline-notice">
       You&apos;re offline. You can read this list, but nothing can be saved until you&apos;re back online.
     </p>
+  );
+}
+
+/**
+ * PB-02 corrections: at 760 px and below the advanced filters fold behind one button that says how many are active;
+ * search stays visible. Wider screens always show them (the button is hidden there).
+ */
+export function FilterDrawer({ active, children }: { active: number; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="button-secondary filters-toggle"
+        aria-expanded={open}
+        aria-controls="work-filters"
+        onClick={() => setOpen((value) => !value)}
+        data-testid="filters-toggle"
+      >
+        Filters{active > 0 ? ` (${active} active)` : ""}
+      </button>
+      <div id="work-filters" className="filters-more" data-open={open ? "true" : "false"} role="group" aria-label="More filters">
+        {children}
+      </div>
+    </>
   );
 }

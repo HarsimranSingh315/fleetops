@@ -161,7 +161,7 @@ test("UX05_aClaimRacedBySomeoneElseShowsWhoHasItNow", async ({ browser }) => {
   await first.getByTestId("work-panel").getByRole("button", { name: "Claim" }).click();
   await expect(first.getByTestId("work-error-message")).toContainText(/took this item|changed this item/);
   await expect(first.getByTestId("work-panel")).toContainText("E2E Work Accounting-2 has this item.");
-  await expect(first.getByTestId("work-why-not")).toContainText("A manager can reassign it");
+  await expect(first.getByTestId("work-why-not")).toContainText("Someone who assigns work and can see this item can reassign it");
   await first.screenshot({ path: evidencePath("work-stale-1350.png"), fullPage: true });
   await first.context().close();
 });
@@ -179,5 +179,62 @@ test("UX04_emptyAndOfflineStatesSayWhatToDo", async ({ browser }) => {
   await page.screenshot({ path: evidencePath("work-offline-390.png"), fullPage: true });
   await page.context().setOffline(false);
   await expect(page.getByTestId("offline-notice")).toBeHidden();
+  await page.context().close();
+});
+
+// PB-02 corrections (Codex review of #187): the panel at five widths with the largest amounts the API accepts.
+// "Clipped" means any element inside the panel whose content is wider than its own box, or that leaves the panel.
+test("UX09_thePanelShowsLargeAmountsWithoutClippingFrom320To1350Px", async ({ browser }) => {
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W107");
+  await row(page, "SYN-W107", "Charges waiting for approval").getByRole("link").click();
+  const panel = page.getByTestId("work-panel");
+  await expect(panel).toBeVisible();
+  for (const width of [320, 390, 768, 1024, 1350]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.reload();
+    await expect(panel).toBeVisible();
+    const amounts = panel.getByTestId("work-amounts");
+    await expect(amounts, `${width}px`).toContainText("Pending");
+    await expect(amounts, `${width}px`).toContainText("USD 1,111,111,110,111.10");
+    const clipped = await panel.evaluate((root) => {
+      const edge = root.getBoundingClientRect();
+      return [...root.querySelectorAll<HTMLElement>("*")]
+        .filter((el) => {
+          const box = el.getBoundingClientRect();
+          if (box.width === 0 || getComputedStyle(el).overflowX === "auto") return false;
+          return el.scrollWidth > el.clientWidth + 1 || box.right > edge.right + 0.5 || box.left < edge.left - 0.5;
+        })
+        .map((el) => `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 30)}"`);
+    });
+    expect(clipped, `${width}px`).toEqual([]);
+    expect(await overflow(page), `${width}px`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: evidencePath(`work-panel-large-${width}.png`), fullPage: false });
+  }
+  await page.context().close();
+});
+
+test("UX09_onAPhoneSearchAndEveryViewStayVisibleAndFiltersFoldBehindOneButton", async ({ browser }) => {
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&priority=high");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(page.locator("#work-q")).toBeVisible();
+  const views = page.getByRole("navigation", { name: "Work views" }).getByRole("link");
+  expect(await views.count()).toBe(5);
+  for (const view of await views.all()) {
+    const box = (await view.boundingBox())!;
+    expect(box.x >= 0 && box.x + box.width <= 390, `${await view.textContent()} is on screen`).toBe(true);
+  }
+  const toggle = page.getByTestId("filters-toggle");
+  await expect(toggle).toHaveText("Filters (1 active)");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("combobox", { name: "Priority" })).toBeHidden();
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("combobox", { name: "Priority" })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("combobox", { name: "Blocker" })).toBeFocused();
+  await page.screenshot({ path: evidencePath("work-filters-open-390.png"), fullPage: true });
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
   await page.context().close();
 });

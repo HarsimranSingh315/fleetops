@@ -96,6 +96,13 @@ describe("what a person can do, and why not", () => {
     );
   });
 
+  it("FIN02_explanationsNeverNameARoleThatMightNotSeeTheItem", () => {
+    // Owners, admins and managers assign work, but financial items need billing.read too: no role is named.
+    const taken = ownershipChoices({ ...open, assignedMembershipId: "m-2" }, me, "Ana").claim as { why: string };
+    const noAssign = ownershipChoices(open, me, null).assign as { why: string };
+    for (const why of [taken.why, noAssign.why]) assert.doesNotMatch(why, /manager|owner|admin/i);
+  });
+
   it("FIN02_assignNeedsWorkAssignAndASuspendedOrganizationChangesNothing", () => {
     assert.equal(ownershipChoices(open, me, null).assign.allowed, false);
     assert.equal(ownershipChoices(open, { ...me, permissions: ["work.assign"] }, null).assign.allowed, true);

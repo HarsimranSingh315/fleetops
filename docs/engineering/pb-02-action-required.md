@@ -6,7 +6,7 @@ no participant scores or notes are stored. Still pending: ADR-0027 production ac
 
 ## What a person can do at `/work`
 
-- See every delivered load that can't be billed yet: the blocker, the API's explanation, priority, age (since the
+- See open problems on any load (also before delivery) and every delivered load that can't be billed yet: the blocker, the API's explanation, priority, age (since the
   blocker began, or since delivery when that isn't known), who has it or which roles can fix it.
 - Switch views: My work, Team queue, Unassigned, Waiting on others, All, with the API's counts.
 - Search (load, blocker, customer when allowed), filter (blocker, kind, priority, currency, only what I can fix),
@@ -17,6 +17,14 @@ no participant scores or notes are stored. Still pending: ADR-0027 production ac
   idempotency key, so a change someone else made first is refused, never overwritten. The API writes the history,
   which the panel shows.
 - See the money waiting per currency, CAD and USD apart, **only** when the API includes it (`billing.read`).
+
+## Corrections after review (Codex, 17 Dec 2026)
+
+- Panel amounts: approved and pending on their own lines; long amounts wrap inside the panel. Tested at 320, 390,
+  768, 1024 and 1350 px with the largest amounts the API accepts (14 digits), checking every element in the panel.
+- Explanations no longer name roles ("a manager can reassign it" was wrong for financial items managers can't see).
+- The subtitle now says the list includes open problems on any load, not only delivered loads.
+- Phones: search stays visible, the other filters fold behind "Filters (n active)", and every view tab stays on screen.
 
 ## Permissions (never decided in the browser)
 

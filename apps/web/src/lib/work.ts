@@ -293,7 +293,7 @@ export function ownershipChoices(
       : mine
         ? { allowed: false, why: "You already have this item." }
         : someoneElse
-          ? { allowed: false, why: `${assigneeName ?? "Someone else"} has this item. A manager can reassign it.` }
+          ? { allowed: false, why: `${assigneeName ?? "Someone else"} has this item. Someone who assigns work and can see this item can reassign it.` }
           : item.permittedActions.length === 0
             ? { allowed: false, why: "Your role can't resolve this blocker, so you can't claim it." }
             : { allowed: true };
@@ -308,7 +308,7 @@ export function ownershipChoices(
     ? { allowed: false, why: readOnly }
     : me.permissions.includes("work.assign")
       ? { allowed: true }
-      : { allowed: false, why: "Only owners and managers assign work to other people." };
+      : { allowed: false, why: "Your role can't assign work to other people." };
   return { claim, giveBack, assign };
 }
 

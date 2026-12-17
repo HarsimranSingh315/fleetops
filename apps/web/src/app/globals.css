@@ -1,22 +1,35 @@
 @import "tailwindcss";
 
-/* Tokens (UX-02). FND-18 adds only what the app shell needs; more arrive with the features that use them. Light theme only. */
+/* Tokens (UX-02). Values from the Dispatch Desk, the visual reference for every module (docs/ux/design-reference.md,
+   founder 15 Dec 2026). Contrast is checked in test/design-tokens.test.mts. Light theme only. */
 @theme {
-  --color-ink: #13212e;
-  --color-muted: #536273;
-  --color-paper: #f5f7f9;
+  --color-ink: #172c40;
+  --color-muted: #596b7b;
+  --color-paper: #f3f5f7;
   --color-surface: #ffffff;
-  --color-rule: #d8dee5;
-  --color-brand: #1b3a5c;
-  --color-good: #1f6f43;
-  --color-bad: #a32a1f;
-  /* #95: warnings (amber, 6:1 on white). */
-  --color-warn: #8a5300;
-  /* Navigation: the current page. */
-  --color-nav-current: #e6edf4;
-  /* Load status "planned" (WF-01); more statuses arrive with their workflows. */
-  --color-status-planned: #1b4f8a;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-rule: #dae1e6;
+  /* The frame: the navy header. Brand marks on white use it too. */
+  --color-brand: #10273a;
+  --color-frame: #10273a;
+  --color-frame-hover: #203c50;
+  --color-frame-text: #c6d5de;
+  /* The current place (navigation bar under the current page). */
+  --color-accent: #68e1bf;
+  /* The primary action and done/received states. */
+  --color-good: #006d58;
+  --color-good-hover: #005443;
+  --color-bad: #ae3823;
+  /* #95: warnings (amber). */
+  --color-warn: #855000;
+  --color-link: #16507b;
+  --color-select: #eaf6f2;
+  --color-focus: #4595d2;
+  /* Borders that show a field or button is there: 3:1 against white (WCAG 2.2, 1.4.11). */
+  --color-field-border: #7d8d9a;
+  /* Kept for pages that still use it (WF-01 board). */
+  --color-nav-current: #203c50;
+  --color-status-planned: #245d93;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
 }
 
 :root {
@@ -29,7 +42,7 @@ body {
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-brand);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -54,50 +67,193 @@ main:focus {
 
 @layer components {
   .page-title {
-    font-size: 1.5rem;
-    line-height: 2rem;
-    font-weight: 600;
-    letter-spacing: -0.01em;
+    font-size: 1.71rem;
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -0.05rem;
+  }
+  /* App shell (FND-18, Dispatch Desk): navy header with the main navigation in it. */
+  .app-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 2rem;
+    min-height: 62px;
+    padding: 0 2.1%;
+    background: var(--color-frame);
+    color: #ffffff;
+  }
+  .app-logo {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 1.33rem;
+    font-weight: 750;
+    letter-spacing: -0.05rem;
+  }
+  .app-logo svg {
+    width: 33px;
+  }
+  .app-nav ul {
+    display: flex;
+    gap: 3px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
   .nav-link {
-    display: block;
-    border-radius: 0.25rem;
-    border-left: 3px solid transparent;
-    padding: 0.5rem 0.75rem;
-    font-size: 0.875rem;
-    font-weight: 500;
-    color: var(--color-ink);
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 62px;
+    padding: 0 15px;
+    font-size: 0.89rem;
+    font-weight: 550;
+    color: var(--color-frame-text);
+    white-space: nowrap;
   }
   .nav-link:hover {
-    background: var(--color-surface);
+    background: var(--color-frame-hover);
+    color: #ffffff;
   }
-  /* Current page: not colour alone; a bar and bold text too. */
+  /* Current page: a bar and white text, not colour alone; aria-current for screen readers. */
   .nav-link[aria-current="page"] {
-    border-left-color: var(--color-brand);
-    background: var(--color-nav-current);
-    font-weight: 700;
-    color: var(--color-brand);
+    background: var(--color-frame-hover);
+    color: #ffffff;
   }
-  .button-secondary {
-    border-radius: 0.25rem;
-    border: 1px solid var(--color-rule);
+  .nav-link[aria-current="page"]::after {
+    content: "";
+    position: absolute;
+    left: 9px;
+    right: 9px;
+    bottom: 0;
+    height: 3px;
+    background: var(--color-accent);
+  }
+  .nav-link:focus-visible {
+    outline-offset: -3px;
+  }
+  .app-user {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-left: auto;
+    padding: 0.5rem 0;
+    font-size: 0.84rem;
+    color: var(--color-frame-text);
+  }
+  .app-user a,
+  .app-user .org-name,
+  .app-user .person {
+    color: #ffffff;
+  }
+  .app-user select {
+    border: 1px solid var(--color-field-border);
+    border-radius: 6px;
     background: var(--color-surface);
-    padding: 0.25rem 0.75rem;
-    font-size: 0.875rem;
-    font-weight: 500;
+    color: var(--color-ink);
+    padding: 0.3rem 0.5rem;
+  }
+  .app-user .button-secondary {
+    border-color: var(--color-frame-text);
+    background: transparent;
+    color: #ffffff;
+  }
+  .app-user .button-secondary:hover {
+    background: var(--color-frame-hover);
+  }
+  .app-main {
+    max-width: 1880px;
+    margin: 0 auto;
+    padding: 22px 2.1%;
+  }
+  @media (max-width: 760px) {
+    .app-header {
+      gap: 0 0.75rem;
+      padding: 0.6rem 0.8rem 0;
+    }
+    .app-nav {
+      order: 4;
+      width: 100%;
+      overflow-x: auto;
+    }
+    .nav-link {
+      height: 46px;
+      padding: 0 9px;
+      font-size: 0.83rem;
+    }
+    .app-main {
+      padding: 14px 10px;
+    }
+  }
+  /* Buttons (Dispatch Desk): one green primary action; secondary is white with a visible border. */
+  .button-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border-radius: 6px;
+    border: 1px solid var(--color-field-border);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    padding: 0.4rem 0.8rem;
+    font-size: 0.89rem;
+    font-weight: 550;
+    white-space: nowrap;
+  }
+  .button-secondary:hover {
+    background: #edf3f4;
   }
   .button-primary {
-    display: inline-block;
-    border-radius: 0.25rem;
-    border: 1px solid var(--color-brand);
-    background: var(--color-brand);
-    color: var(--color-surface);
-    padding: 0.375rem 0.875rem;
-    font-size: 0.875rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border-radius: 6px;
+    border: 1px solid var(--color-good);
+    background: var(--color-good);
+    color: #ffffff;
+    padding: 0.4rem 0.8rem;
+    font-size: 0.89rem;
     font-weight: 600;
+    white-space: nowrap;
   }
-  .button-secondary {
-    display: inline-block;
+  .button-primary:hover {
+    background: var(--color-good-hover);
+  }
+  /* Status tags: the word first, then a colour (never colour alone). Text/background pairs >= 5.3:1. */
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border-radius: 4px;
+    padding: 3px 7px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: #245d93;
+    background: #e9f2fd;
+  }
+  .tag[data-tone="good"] {
+    color: #00644f;
+    background: #def4eb;
+  }
+  .tag[data-tone="warn"] {
+    color: #855000;
+    background: #fff2d5;
+  }
+  .tag[data-tone="bad"] {
+    color: #ae3823;
+    background: #ffebe6;
+  }
+  .tag[data-tone="neutral"] {
+    color: #516274;
+    background: #eef1f4;
+  }
+  .money {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .notice {
     max-width: 40rem;

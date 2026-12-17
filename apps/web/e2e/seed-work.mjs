@@ -55,10 +55,10 @@ async function main() {
     return;
   }
 
-  const customer = async (name, currency) =>
+  const customer = async (name, currency, email) =>
     (await api(OWNER, "POST", "/api/v1/customers", {
       legalName: name,
-      billingEmail: "billing@synthetic.example.test",
+      billingEmail: email,
       addressLine1: "1 Synthetic Way",
       city: "Calgary",
       region: "AB",
@@ -68,8 +68,8 @@ async function main() {
       paymentTermsDays: 30,
       requiredDocuments: ["pod"],
     })).id;
-  const cadCustomer = await customer("Synthetic Prairie Grain Co.", "CAD");
-  const usdCustomer = await customer("Synthetic Summit Lumber Inc.", "USD");
+  const cadCustomer = await customer("Synthetic Prairie Grain Co.", "CAD", "billing@prairie-grain.example.test");
+  const usdCustomer = await customer("Synthetic Summit Lumber Inc.", "USD", "ap@summit-lumber.example.test");
 
   // One future window per load so drivers and trucks never overlap; events are in the past (not in the future).
   let windowDay = 1;

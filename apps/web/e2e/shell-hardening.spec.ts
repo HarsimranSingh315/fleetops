@@ -66,6 +66,8 @@ async function layoutProblems(page: Page): Promise<string[]> {
     const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
     if (overflow > 0) found.push(`page scrolls sideways by ${overflow}px`);
     for (const el of document.querySelectorAll<HTMLElement>("header a, header button, header select, header label, header .org-name, header .person")) {
+      // The account-menu button exists only at 760 px and below; wider, the CSS hides it on purpose.
+      if (el.dataset.testid === "account-toggle" && getComputedStyle(el).display === "none") continue;
       const box = el.getBoundingClientRect();
       const name = `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 24)}"`;
       if (box.width === 0 || box.height === 0) found.push(`${name} is hidden`);
@@ -79,7 +81,7 @@ async function layoutProblems(page: Page): Promise<string[]> {
 
 test("UX09_longNamesFitTheShellFrom320To1920PxIncludingReflowAt200PercentZoom", async ({ browser }) => {
   const page = await signedIn(browser);
-  expect(await switchTo(page, LONG_ORG)).toBe("/work");
+  expect(await switchTo(page, LONG_ORG)).toBe("/dispatch");
   // 640 px is a 1280 px screen at 200% zoom and 320 px the same screen at 400% (WCAG 1.4.10 reflow).
   for (const width of [320, 390, 640, 768, 1024, 1350, 1920]) {
     await page.setViewportSize({ width, height: 900 });
@@ -122,9 +124,9 @@ test("UX04_switchingOrganizationsShowsEachRolesNavigationAndNeverLandsOnAPageItC
   await expect(page.getByTestId("work-not-allowed")).toBeVisible();
 
   for (const [organization, landing] of [
-    [ACCOUNTING_ORG, "/work"],
-    [DISPATCHER_ORG, "/work"],
-    [LONG_ORG, "/work"],
+    [ACCOUNTING_ORG, "/dispatch"],
+    [DISPATCHER_ORG, "/dispatch"],
+    [LONG_ORG, "/dispatch"],
   ] as const) {
     expect(await switchTo(page, organization), organization).toBe(landing);
     expect(await navLabels(page), organization).toEqual(["Action required", "Dispatch", "Account"]);
@@ -135,7 +137,7 @@ test("UX04_switchingOrganizationsShowsEachRolesNavigationAndNeverLandsOnAPageItC
   await expect(page.getByLabel("Organization").locator("option", { hasText: SUSPENDED_ORG })).toHaveText(
     `${SUSPENDED_ORG} (suspended)`,
   );
-  expect(await switchTo(page, SUSPENDED_ORG)).toBe("/work");
+  expect(await switchTo(page, SUSPENDED_ORG)).toBe("/dispatch");
   expect(await navLabels(page)).toEqual(["Action required", "Dispatch", "Account"]);
 
   // And back to the driver: Dispatch disappears again (no stale navigation from the previous organization).

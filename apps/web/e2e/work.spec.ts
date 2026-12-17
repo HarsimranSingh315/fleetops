@@ -34,7 +34,7 @@ async function signedIn(browser: Browser, subject: string, path = "/work", viewp
   if (await select.isVisible()) {
     await select.selectOption({ label: "E2E Work Carrier" });
     await page.getByRole("button", { name: "Change organization" }).click();
-    await page.waitForURL((url) => url.pathname === "/work");
+    await page.waitForURL((url) => !url.pathname.startsWith("/api/"));
   }
   await page.goto(path);
   await expect(page.getByRole("heading", { level: 1, name: "Action required" })).toBeVisible();

@@ -76,7 +76,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
                       </option>
                     ))}
                   </select>
-                  <input type="hidden" name="returnTo" value="/work" />
+                  <input type="hidden" name="returnTo" value="/dispatch" />
                   <button type="submit" className="button-secondary">
                     Change organization
                   </button>

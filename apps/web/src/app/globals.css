@@ -163,15 +163,43 @@ main:focus {
   .app-user .button-secondary:hover {
     background: var(--color-frame-hover);
   }
+  /* Long organization and person names wrap or shrink; they never push the page sideways. */
+  .app-header > * {
+    min-width: 0;
+  }
+  .app-user,
+  .app-user form,
+  .app-user [data-testid="shell-organization"] {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .app-user select {
+    min-width: 0;
+    max-width: min(100%, 26rem);
+    text-overflow: ellipsis;
+  }
+  .app-user .org-name,
+  .app-user .person {
+    overflow-wrap: anywhere;
+  }
   .app-main {
     max-width: 1880px;
     margin: 0 auto;
+    /* Long emails and names break instead of widening the page (reflow, WCAG 1.4.10). */
+    overflow-wrap: break-word;
     padding: 22px 2.1%;
   }
   @media (max-width: 760px) {
     .app-header {
       gap: 0 0.75rem;
       padding: 0.6rem 0.8rem 0;
+    }
+    .app-user {
+      margin-left: 0;
+      width: 100%;
+    }
+    .app-user select {
+      max-width: 100%;
     }
     .app-nav {
       order: 4;

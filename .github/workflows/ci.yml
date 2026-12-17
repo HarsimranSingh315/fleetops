@@ -80,6 +80,10 @@ jobs:
     name: End-to-end smoke (API + PostgreSQL + web)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # actions: read lets the job download its own frontend-visual-evidence artifact to prove it holds the PNGs.
+    permissions:
+      contents: read
+      actions: read
     services:
       postgres:
         image: postgres:17-alpine
@@ -202,6 +206,22 @@ jobs:
           INSERT INTO fleetops.membership_role (organization_id, membership_id, role)
           SELECT organization_id, id, 'dispatcher' FROM m;
           SQL
+          # PB-01 hardening: one synthetic person with a long name and email in five organizations (a 60-character
+          # name as owner; driver, accounting and dispatcher roles; and a suspended one).
+          bash scripts/provision-organization.sh e2e-shell-long "Northern Prairie Cross-Border Refrigerated Logistics Ltd. AB" https://oidc.fleetops.test/ "auth0|e2e-shell-multi" gurpreet.kaur.sandhu-wellington.montgomery@long-synthetic-carrier.example.test "Gurpreet Kaur Sandhu-Wellington Montgomery-Alexandrovna Smith"
+          for org in driver accounting dispatcher suspended; do
+            name="E2E Shell ${org^} Carrier"
+            bash scripts/provision-organization.sh "e2e-shell-$org" "$name" https://oidc.fleetops.test/ "auth0|e2e-shell-$org-owner" "owner-shell-$org@example.test" "E2E Shell $org owner"
+            role=$([ "$org" = suspended ] && echo owner || echo "$org")
+            psql -h localhost -U fleetops -d fleetops -v ON_ERROR_STOP=1 -q -v slug="e2e-shell-$org" -v role="$role" <<'SQL'
+          WITH m AS (INSERT INTO fleetops.membership (organization_id, user_id)
+                     SELECT o.id, i.user_id FROM fleetops.organization o, fleetops.external_identity i
+                     WHERE o.slug = :'slug' AND i.issuer = 'https://oidc.fleetops.test/' AND i.subject = 'auth0|e2e-shell-multi'
+                     RETURNING organization_id, id)
+          INSERT INTO fleetops.membership_role (organization_id, membership_id, role) SELECT organization_id, id, :'role' FROM m;
+          SQL
+          done
+          bash scripts/organization-status.sh e2e-shell-suspended suspended "Synthetic: PB-01 shell test of a suspended organization"
           # WF-02 (#87): company D's synthetic fleet; truck S-103 out of service 2027-03-02 08:00-12:00.
           FLEETOPS_DB_ADMIN_PSQL="psql -h localhost -U fleetops -d fleetops" bash scripts/seed-synthetic-fleet.sh e2e-carrier-d 2027-03-02
           echo "E2E_FOREIGN_ORG_ID=$(psql -h localhost -U fleetops -d fleetops -tAc "select id from fleetops.organization where slug = 'e2e-carrier-b'")" >> "$GITHUB_ENV"
@@ -226,7 +246,14 @@ jobs:
           # FND-17: this suite signs in many times from one address; test-only, refused in staging and
           # production. The limits themselves are proven in the next step, without it.
           FLEETOPS_TEST_RATE_LIMIT_MULTIPLIER: "100"
+          # Own folders, so the rate-limit suite below cannot overwrite this report or its screenshots.
+          E2E_REPORT_DIR: e2e-main/report
+          E2E_RESULTS_DIR: e2e-main/test-results
+          E2E_EVIDENCE_DIR: e2e-main/visual-evidence
         run: npm run test:e2e
+      # Runs only when the main suite passed: then every listed screenshot must exist, be a PNG and be wide enough.
+      - name: Check the visual evidence (PB-01)
+        run: python3 scripts/check_visual_evidence.py apps/web/e2e/visual-evidence.txt apps/web/e2e-main/visual-evidence
       - name: Rate-limit tests with the real thresholds (FND-17, SEC-13)
         working-directory: apps/web
         env:
@@ -236,6 +263,9 @@ jobs:
           E2E_SIGN_IN: "1"
           E2E_RATE_LIMITS: "1"
           E2E_REUSE_SERVER: "1"
+          E2E_REPORT_DIR: e2e-rate-limit/report
+          E2E_RESULTS_DIR: e2e-rate-limit/test-results
+          E2E_EVIDENCE_DIR: e2e-rate-limit/visual-evidence
         run: |
           # Start from empty counters: the main suite above (with the test multiplier) left its own.
           psql "$E2E_ADMIN_DATABASE_URL" -c "DELETE FROM web_session.rate_limit"
@@ -249,14 +279,34 @@ jobs:
         run: |
           tail -n 80 oidc.log || true
           grep -E " (WARN|ERROR) " services/api/api.log | tail -n 40 || true
+      - name: Keep the screenshots for review (frontend-visual-evidence)
+        id: evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-visual-evidence
+          path: apps/web/e2e-main/visual-evidence
+          if-no-files-found: warn
+      # Proves the uploaded artifact (not only the runner's folder) holds every listed screenshot.
+      - name: Check the uploaded visual evidence
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.evidence.outputs.artifact-id }}
+        run: |
+          test -n "$ARTIFACT_ID"
+          curl -sSfL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            -o "$RUNNER_TEMP/frontend-visual-evidence.zip" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip"
+          python3 scripts/check_visual_evidence.py apps/web/e2e/visual-evidence.txt "$RUNNER_TEMP/frontend-visual-evidence.zip"
       - name: Keep reports and logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: e2e-reports
           path: |
-            apps/web/playwright-report
-            apps/web/test-results
+            apps/web/e2e-main
+            apps/web/e2e-rate-limit
             services/api/api.log
             apps/web/web-rate-limit.log
             oidc.log

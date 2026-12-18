@@ -248,7 +248,7 @@ test("FIN04_accountingApprovesAChargeWithTheExactCalculationAndOpensTheNextItem"
   await row(page, "SYN-W102", "Charges waiting for approval").getByRole("link").click();
   const card = chargeCard(page).filter({ hasText: "Line haul" }).first();
   await expect(card).toBeVisible();
-  await expect(card.getByTestId("charge-calculation")).toContainText("1 × USD 1,950.00 = USD 1,950.00");
+  await expect(card.getByTestId("charge-calculation")).toContainText("1.000 × USD 1,950.00 = USD 1,950.00");
   await expect(card.getByTestId("charge-calculation")).toContainText("calculated by FleetOps");
   await expect(card).toContainText("Entered by E2E Work Dispatcher");
   await expect(card).toContainText("No agreed rate is recorded");

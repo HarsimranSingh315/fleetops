@@ -55,13 +55,13 @@ export function ChargeSection({
     <section aria-labelledby="charges-title" className="panel-section" data-testid="charge-section">
       <h3 id="charges-title">Charges</h3>
       {totals.length > 0 ? (
-        <dl className="amounts" aria-label="Charge totals on this load" data-testid="charge-totals">
+        <dl className="charge-totals" aria-label="Charge totals on this load" data-testid="charge-totals">
           {totals.map((t) => (
             <div key={t.currency}>
               <dt>{t.currency} on this load</dt>
               <dd>
-                <span className="amount">{moneyText(t.approved, t.currency)}</span> approved ·{" "}
-                <span className="amount">{moneyText(t.proposed, t.currency)}</span> waiting
+                <span className="charge-money">{moneyText(t.approved, t.currency)}</span> approved ·{" "}
+                <span className="charge-money">{moneyText(t.proposed, t.currency)}</span> waiting
               </dd>
             </div>
           ))}
@@ -124,11 +124,11 @@ function ChargeCard({
         </span>
       </div>
       <p className="charge-amount">
-        <span className="amount">{moneyText(charge.amount, charge.currency)}</span>
+        <span className="charge-money">{moneyText(charge.amount, charge.currency)}</span>
       </p>
       <p className="text-sm" data-testid="charge-calculation">
-        <span className="amount">{charge.quantity}</span> × <span className="amount">{moneyText(charge.unitAmount, charge.currency)}</span> ={" "}
-        <span className="amount">{moneyText(charge.amount, charge.currency)}</span>
+        <span className="charge-money">{charge.quantity}</span> × <span className="charge-money">{moneyText(charge.unitAmount, charge.currency)}</span> ={" "}
+        <span className="charge-money">{moneyText(charge.amount, charge.currency)}</span>
         <small>
           {charge.taxable ? "Taxable" : "Not taxable"} · order terms version {charge.termsVersion} · calculated by FleetOps
         </small>

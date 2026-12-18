@@ -739,7 +739,26 @@ main:focus {
     gap: 8px;
     margin-top: 10px;
   }
-  /* PB-02b.1 charge decisions */
+  /* PB-02b.1 charge decisions. Own class names, independent of the work list's money styles: an amount is one
+     unbreakable unit; the words around it wrap between units, so nothing is clipped at 320 px. */
+  .charge-money {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .charge-totals {
+    margin: 0 0 6px;
+  }
+  .charge-totals > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
+  .charge-totals dt {
+    color: var(--color-muted);
+  }
+  .charge-totals dd {
+    margin: 0;
+  }
   .charges {
     margin: 8px 0 0;
     padding: 0;

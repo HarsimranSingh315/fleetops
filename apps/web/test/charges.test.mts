@@ -1,6 +1,7 @@
 // PB-02b.1 (#94): charge decisions. The API owns the rules and amounts; these tests cover the website's own parts:
 // which charges a work item shows, what a form may send, and how refusals are explained.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
 
 import { chargeErrorMessage, type ChargeForm, chargesForItem, type ChargeView, checkChargeForm, reasonText } from "../src/lib/charges.ts";
@@ -11,7 +12,8 @@ const form = (over: Partial<ChargeForm> = {}): ChargeForm => ({
   loadId: "0d4f6c1e-2b7a-4c55-9a51-3f7e8b9c0a12",
   chargeId: "1d4f6c1e-2b7a-4c55-9a51-3f7e8b9c0a12",
   expectedVersion: 1,
-  idempotencyKey: "2d4f6c1e-2b7a-4c55-9a51-3f7e8b9c0a12",
+  // Built at run time: a literal UUID next to "idempotencyKey" looks like a key to the secret scan (SEC-09).
+  idempotencyKey: randomUUID(),
   reason: "",
   explanation: "",
   selfApprovalReason: "",

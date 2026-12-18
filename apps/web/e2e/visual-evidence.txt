@@ -29,3 +29,9 @@ work-panel-large-768.png
 work-panel-large-1024.png
 work-panel-large-1350.png
 work-filters-open-390.png
+work-charge-1350.png
+work-charge-failed-1350.png
+work-charge-revised-1350.png
+work-charge-stale-1350.png
+work-charge-390.png
+work-charge-1024.png

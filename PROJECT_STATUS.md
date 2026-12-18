@@ -5,7 +5,7 @@ _Update this file at the end of every session that changes something. Keep it sh
 **Execution tracker: issue #94.** Its latest tracker comment lists completed, in-progress, blocked and deferred
 work, pending founder decisions, child issues, PRs, CI evidence and the next task. Start there.
 
-**Last updated:** 2026-12-17 by Claude (cloud workspace), PB-02 merged; corrections in review
+**Last updated:** 2026-12-18 by Claude (cloud workspace), PB-02b.1 charge decisions in review
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
 WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4.2, rate confirmations, the action-required list and work ownership on main; review fixes (#163), the UX-01 testing package (#164) and the permission and workspace proposals (#165) on main; financial read permissions (#166), per-charge actions (G-7, #167), search (G-6, #168) and eligible assignees (G-5, #169) on main; CI fix (#171), G-5 performance (#172) and the proposed frontend architecture (#173) on main; no UX-01 session run yet. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)

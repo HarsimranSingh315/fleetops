@@ -4,6 +4,16 @@ import { redirect } from "next/navigation";
 
 import { fleetopsOf, getAuth } from "@/lib/auth";
 import { type ApiResult, callApi, NotSignedIn } from "@/lib/fleetops-api";
+import {
+  CHARGE_FORM_COOKIE,
+  type ChargeDetail,
+  chargeErrorMessage,
+  type ChargeHistoryEntry,
+  chargesForItem,
+  type ChargeView,
+  type LoadCharges,
+  readKeptChargeForm,
+} from "@/lib/charges";
 import { getMe } from "@/lib/me";
 import {
   ageText,
@@ -39,6 +49,12 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Action required · FleetOps" };
 
 const DONE: Record<string, string> = {
+  "charge-approved": "Charge approved. Totals and blockers below are up to date.",
+  "charge-rejected": "Charge rejected. The reason is kept with it.",
+  "charge-withdrawn": "Charge withdrawn.",
+  "charge-voided": "Charge voided.",
+  "charge-revised": "Revised charge entered. It now waits for approval.",
+  "charge-updated": "Charge changed. It waits for approval again.",
   claimed: "You have this item now.",
   released: "You gave this item back to the team.",
   assigned: "Assigned. The person now sees it in their work.",
@@ -179,9 +195,37 @@ export default async function WorkPageRoute({
       ).catch(() => null);
     }
   }
-  const keptReason = error
-    ? ((await cookies()).get(REASON_COOKIE)?.value ?? "")
-    : "";
+  // PB-02b.1: the charges behind a charge item, only for people who may read charges (the API checks again).
+  const CHARGE_CODES = ["CHARGES_PENDING", "CHARGE_EVIDENCE_MISSING", "LINE_HAUL_MISSING", "CURRENCY_MISMATCH"];
+  let charges: { list: ChargeView[]; history: Map<string, ChargeHistoryEntry[]>; totals: LoadCharges["totals"] } | null = null;
+  if (selected && membership.permissions.includes("charges.read") && (selected.kind === "CHARGE" || CHARGE_CODES.includes(selected.code))) {
+    const loadId = selected.loadId;
+    const all = await callApi<LoadCharges>(`/api/v1/loads/${loadId}/charges`).catch(() => null);
+    if (all?.kind === "ok") {
+      const list = chargesForItem(all.data.items, selected.references.chargeIds ?? []).slice(0, 8);
+      const details = await Promise.all(list.map((c) => callApi<ChargeDetail>(`/api/v1/loads/${loadId}/charges/${c.id}`).catch(() => null)));
+      const history = new Map<string, ChargeHistoryEntry[]>();
+      // The detail read carries this person's permitted actions on each charge; prefer it over the list's copy.
+      const fresh = list.map((c, i) => {
+        const detail = details[i];
+        if (detail?.kind === "ok") {
+          history.set(c.id, detail.data.history);
+          return detail.data.charge;
+        }
+        return c;
+      });
+      charges = { list: fresh, history, totals: all.data.totals };
+    }
+  }
+  const chargeParam = typeof params.charge === "string" && /^[0-9a-f-]{36}$/.test(params.charge) ? params.charge : null;
+  const formParam = typeof params.form === "string" && /^[a-z]{4,10}$/.test(params.form) ? params.form : null;
+  const chargeError = error && chargeParam && formParam ? { chargeId: chargeParam, form: formParam, code: error } : null;
+  const keptCharge = chargeError ? readKeptChargeForm((await cookies()).get(CHARGE_FORM_COOKIE)?.value) : null;
+  // The item after the selected one in this list (for "… and open next").
+  const listed = list.kind === "ok" ? list.data.items : [];
+  const index = selected ? listed.findIndex((i) => i.id === selected!.id) : -1;
+  const nextItem = index >= 0 ? (listed[index + 1]?.id ?? null) : null;
+  const keptReason = error && !chargeError ? ((await cookies()).get(REASON_COOKIE)?.value ?? "") : "";
   const page = list.kind === "ok" ? list.data : null;
 
   return (
@@ -293,6 +337,11 @@ export default async function WorkPageRoute({
             keptReason={keptReason}
             hiddenByFilters={selectedHidden}
             financial={page?.financialDetails ?? false}
+            charges={charges}
+            chargeError={chargeError}
+            keptCharge={keptCharge}
+            canPropose={membership.permissions.includes("charges.propose")}
+            nextItem={nextItem}
           />
         ) : selectedId ? (
           <aside
@@ -302,19 +351,26 @@ export default async function WorkPageRoute({
           >
             <div className="work-panel-head">
               <h2 id="work-panel-title" tabIndex={-1}>
-                Item no longer listed
+                {done ? "Done" : "Item no longer listed"}
               </h2>
               <Link href={workHref(state)} className="button-secondary">
                 Close
               </Link>
             </div>
-            <p className="p-4 text-sm">
-              {error && error !== "not-found"
-                ? `${workErrorMessage(error)} `
-                : ""}
-              This item isn&apos;t in the work list any more. It may have been
-              resolved.
-            </p>
+            {done ? (
+              <p role="status" className="p-4 text-sm" data-testid="work-done">
+                {done} This item is resolved, so it has left the work list.
+              </p>
+            ) : (
+              <p role={error ? "alert" : undefined} className="p-4 text-sm" data-testid="work-gone-message">
+                {chargeError
+                  ? `${chargeErrorMessage(chargeError.code)} `
+                  : error && error !== "not-found"
+                    ? `${workErrorMessage(error)} `
+                    : ""}
+                This item isn&apos;t in the work list any more. It may have been resolved.
+              </p>
+            )}
           </aside>
         ) : null}
       </div>

@@ -69,3 +69,29 @@ CI uploads `frontend-visual-evidence` with every file in `apps/web/e2e/visual-ev
 runner and after downloading the artifact. The work screenshots use the synthetic organization seeded by
 `apps/web/e2e/seed-work.mjs` through the API's own commands (CI only; the test sign-in server mints tokens for
 synthetic subjects only when `TEST_OIDC_MINT=1`).
+
+## PB-02b.1 charge decisions (18 Dec 2026)
+
+For a charge item (pending charges, evidence missing, line haul missing, currency mismatch), and only for people with
+`charges.read`, the panel lists the load's charges: the ones the item names, plus rejected charges nobody has revised
+yet. Each shows:
+
+- the API's exact calculation (quantity × unit amount = amount, "calculated by FleetOps"), tax, terms version, who
+  entered it, the rejection or void reason, the sole-approver flag, evidence (download through the existing,
+  permission-checked route) and the full history;
+- "No agreed rate is recorded in FleetOps" (see ADR-0030, proposed);
+- the load's totals per currency, approved and waiting, from the API;
+- only the decisions the API permits for this person now (`permittedActions`): Approve, Reject (the API's reasons,
+  "Other" with an explanation), Change amount (pending, `update_charge`), Withdraw, Void (reason required).
+  A rejected charge can be revised into a new charge (`charges.propose`, `revisesChargeId`); the API checks it.
+- Approving one's own charge under the sole-approver exception asks for the reason (up to 200 characters) only when
+  the API says this approval is one's own (`selfApproval`).
+
+Every form sends the charge's version and an idempotency key; the button can't be pressed twice while saving. A
+refused form keeps what was typed (two minutes, httpOnly cookie on `/work`) and reopens. "… and open next" goes to
+the next item in the same list, keeping search, filters and sort. When a decision resolves the item, the panel says
+so instead of "no longer listed"; when someone decided first, it says that.
+
+Still not in the website (API exists; later slices): entering a new charge from scratch (`propose_charge` when no
+rejected charge exists), confirming a possible duplicate (`confirmDuplicate`), and choosing new evidence when
+revising (a revision keeps the original's evidence).

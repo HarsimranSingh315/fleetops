@@ -12,10 +12,22 @@ export function FocusOnMount({ targetId }: { targetId: string }) {
 }
 
 /** A submit button that says it is saving and can't be pressed twice while the form is being sent. */
-export function SubmitButton({ children, pending, className }: { children: React.ReactNode; pending: string; className: string }) {
+export function SubmitButton({
+  children,
+  pending,
+  className,
+  name,
+  value,
+}: {
+  children: React.ReactNode;
+  pending: string;
+  className: string;
+  name?: string;
+  value?: string;
+}) {
   const status = useFormStatus();
   return (
-    <button type="submit" className={className} disabled={status.pending} aria-disabled={status.pending}>
+    <button type="submit" className={className} disabled={status.pending} aria-disabled={status.pending} name={name} value={value}>
       {status.pending ? pending : children}
     </button>
   );

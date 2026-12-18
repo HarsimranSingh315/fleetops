@@ -335,11 +335,21 @@ function AtRisk({ blocked }: { blocked: NonNullable<WorkPage["blocked"]> }) {
         shown.map((b) => (
           <span
             key={b.currency}
-            className="money"
+            className="at-risk"
             data-testid={`at-risk-${b.currency}`}
           >
-            <strong>{moneyText(b.approved, b.currency)}</strong> approved ·{" "}
-            {moneyText(b.pending, b.currency)} pending
+            <span>
+              <strong className="amount">
+                {moneyText(b.approved, b.currency)}
+              </strong>{" "}
+              approved
+            </span>
+            <span>
+              <span className="amount">
+                {moneyText(b.pending, b.currency)}
+              </span>{" "}
+              pending
+            </span>
           </span>
         ))
       )}
@@ -586,15 +596,20 @@ function WorkTable({
                   </small>
                 </td>
                 {page.financialDetails ? (
-                  <td role="cell" className="money">
+                  <td role="cell" className="money-cell">
                     {(item.amounts ?? []).length === 0
                       ? "—"
                       : (item.amounts ?? []).map((a) => (
                           <span key={a.currency} className="block">
-                            {moneyText(a.approved, a.currency)}
+                            <span className="amount">
+                              {moneyText(a.approved, a.currency)}
+                            </span>
                             {!isZero(a.pending) ? (
                               <small>
-                                {moneyText(a.pending, a.currency)} pending
+                                <span className="amount">
+                                  {moneyText(a.pending, a.currency)}
+                                </span>{" "}
+                                pending
                               </small>
                             ) : null}
                           </span>

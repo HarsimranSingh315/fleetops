@@ -29,3 +29,11 @@ work-panel-large-768.png
 work-panel-large-1024.png
 work-panel-large-1350.png
 work-filters-open-390.png
+work-money-list-320.png
+work-money-panel-320.png
+work-money-list-390.png
+work-money-panel-390.png
+work-money-list-768.png
+work-money-panel-768.png
+work-money-list-1350.png
+work-money-panel-1350.png

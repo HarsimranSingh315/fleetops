@@ -574,22 +574,34 @@ main:focus {
   .filters-more {
     display: contents;
   }
-  /* Panel amounts: approved and pending on their own lines; long amounts wrap inside the panel. */
+  /* Money (PB-02 corrections): an amount is one unit that never breaks inside ("USD 1,111,111,110,111.10"); the
+     words around it may wrap between units, so nothing is clipped and no decimal ends up on its own line. */
+  .amount {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .amounts {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 2px 10px;
     margin: 0 0 6px;
   }
+  .amounts > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
   .amounts dt {
+    min-width: 5.5em;
     color: var(--color-muted);
   }
   .amounts dd {
     margin: 0;
   }
-  .money-wrap {
+  .at-risk {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+  .money-cell {
     font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
   }
   .work-table {
     width: 100%;
@@ -693,6 +705,16 @@ main:focus {
   }
   .facts dt {
     color: var(--color-muted);
+  }
+  /* Narrow panels: each label above its value, so amounts get the full width. */
+  @media (max-width: 480px) {
+    .facts {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+    }
+    .facts dd {
+      margin-bottom: 8px;
+    }
   }
   .facts dd {
     margin: 0;
@@ -843,6 +865,11 @@ main:focus {
     }
     .work-table td:nth-child(even) {
       text-align: right;
+    }
+    /* Amounts get the whole row width when rows stack. */
+    .work-table td.money-cell {
+      grid-column: 1 / -1;
+      text-align: left;
     }
   }
   .empty-state {

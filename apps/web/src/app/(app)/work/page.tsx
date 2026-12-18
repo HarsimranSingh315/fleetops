@@ -30,7 +30,7 @@ import {
   isZero,
 } from "@/lib/work";
 
-import { OfflineNotice } from "./client";
+import { FilterDrawer, OfflineNotice } from "./client";
 import { WorkPanel } from "./panel";
 
 // Personal data: never cached.
@@ -50,13 +50,19 @@ const DONE: Record<string, string> = {
  * JavaScript. The page state (view, search, filters, sort, page, selected item) lives in the URL, so it survives
  * opening an item and every action. Financial details appear only when the API includes them (billing.read).
  */
-export default async function WorkPageRoute({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function WorkPageRoute({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const auth = getAuth();
   if (!auth) {
     return (
       <>
         <h1 className="page-title">Action required</h1>
-        <p className="mt-2 text-muted">Sign-in isn&apos;t set up in this environment yet.</p>
+        <p className="mt-2 text-muted">
+          Sign-in isn&apos;t set up in this environment yet.
+        </p>
       </>
     );
   }
@@ -67,7 +73,10 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
   const params = await searchParams;
   const state = readState(params);
   const selectedId = isItemId(params.item) ? params.item : null;
-  const error = typeof params.error === "string" && /^[a-z0-9-]{2,40}$/.test(params.error) ? params.error : null;
+  const error =
+    typeof params.error === "string" && /^[a-z0-9-]{2,40}$/.test(params.error)
+      ? params.error
+      : null;
   const done = typeof params.done === "string" ? DONE[params.done] : undefined;
 
   let me;
@@ -78,14 +87,19 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
     throw e;
   }
   const organizationId = fleetopsOf(session).organizationId ?? null;
-  const membership = me.kind === "ok" ? me.data.memberships.find((m) => m.organizationId === organizationId) : undefined;
+  const membership =
+    me.kind === "ok"
+      ? me.data.memberships.find((m) => m.organizationId === organizationId)
+      : undefined;
 
   if (!membership) {
     return (
       <>
         <h1 className="page-title">Action required</h1>
         <div className="empty-state mt-6" data-testid="work-no-organization">
-          {me.kind === "ok" ? "Choose an organization at the top of the page to see its work." : "FleetOps can't load your account right now. Try again in a moment."}
+          {me.kind === "ok"
+            ? "Choose an organization at the top of the page to see its work."
+            : "FleetOps can't load your account right now. Try again in a moment."}
         </div>
       </>
     );
@@ -94,8 +108,13 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
     return (
       <>
         <h1 className="page-title">Action required</h1>
-        <p className="mt-4 max-w-prose" role="status" data-testid="work-not-allowed">
-          Your role in {membership.organizationName} doesn&apos;t include the work list. Ask an owner if you need it.
+        <p
+          className="mt-4 max-w-prose"
+          role="status"
+          data-testid="work-not-allowed"
+        >
+          Your role in {membership.organizationName} doesn&apos;t include the
+          work list. Ask an owner if you need it.
         </p>
       </>
     );
@@ -104,17 +123,24 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
   let list: ApiResult<WorkPage>;
   let people: ApiResult<PersonName[]>;
   try {
-    [list, people] = await Promise.all([callApi<WorkPage>(apiQuery(state)), callApi<PersonName[]>("/api/v1/work/people")]);
+    [list, people] = await Promise.all([
+      callApi<WorkPage>(apiQuery(state)),
+      callApi<PersonName[]>("/api/v1/work/people"),
+    ]);
   } catch (e) {
     if (e instanceof NotSignedIn) redirect("/auth/login?returnTo=/work");
     throw e;
   }
-  const names = new Map((people.kind === "ok" ? people.data : []).map((p) => [p.membershipId, p]));
+  const names = new Map(
+    (people.kind === "ok" ? people.data : []).map((p) => [p.membershipId, p]),
+  );
   const nameOf = (id: string | null) => {
     if (!id) return null;
     if (id === membership.membershipId) return "You";
     const person = names.get(id);
-    return person?.displayName ? `${person.displayName}${person.active ? "" : " (left)"}` : "A former member";
+    return person?.displayName
+      ? `${person.displayName}${person.active ? "" : " (left)"}`
+      : "A former member";
   };
 
   // The selected item: from this page, or (when filters hide it) from its load's own list, so an action never
@@ -125,8 +151,13 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
     selected = list.data.items.find((i) => i.id === selectedId) ?? null;
     if (!selected) {
       const uuid = selectedId.slice(selectedId.indexOf(":") + 1);
-      const byLoad = await callApi<WorkPage>(`/api/v1/work/action-required?view=ALL&size=200&loadId=${uuid}`).catch(() => null);
-      selected = byLoad?.kind === "ok" ? (byLoad.data.items.find((i) => i.id === selectedId) ?? null) : null;
+      const byLoad = await callApi<WorkPage>(
+        `/api/v1/work/action-required?view=ALL&size=200&loadId=${uuid}`,
+      ).catch(() => null);
+      selected =
+        byLoad?.kind === "ok"
+          ? (byLoad.data.items.find((i) => i.id === selectedId) ?? null)
+          : null;
       selectedHidden = selected !== null;
     }
   }
@@ -134,13 +165,23 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
   let eligible: ApiResult<Eligible> | null = null;
   const wantsAssign = params.assign === "1";
   if (selected) {
-    const history = await callApi<Ownership>(`/api/v1/work/items/${encodeURIComponent(selected.id)}/assignment`).catch(() => null);
+    const history = await callApi<Ownership>(
+      `/api/v1/work/items/${encodeURIComponent(selected.id)}/assignment`,
+    ).catch(() => null);
     ownership = history?.kind === "ok" ? history.data : null;
-    if (wantsAssign && membership.permissions.includes("work.assign") && membership.organizationStatus === "active") {
-      eligible = await callApi<Eligible>(`/api/v1/work/items/${encodeURIComponent(selected.id)}/eligible-assignees`).catch(() => null);
+    if (
+      wantsAssign &&
+      membership.permissions.includes("work.assign") &&
+      membership.organizationStatus === "active"
+    ) {
+      eligible = await callApi<Eligible>(
+        `/api/v1/work/items/${encodeURIComponent(selected.id)}/eligible-assignees`,
+      ).catch(() => null);
     }
   }
-  const keptReason = error ? ((await cookies()).get(REASON_COOKIE)?.value ?? "") : "";
+  const keptReason = error
+    ? ((await cookies()).get(REASON_COOKIE)?.value ?? "")
+    : "";
   const page = list.kind === "ok" ? list.data : null;
 
   return (
@@ -148,21 +189,39 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
       <div className="work-heading">
         <div>
           <h1 className="page-title">Action required</h1>
-          <p className="text-muted text-sm">Delivered loads that can&apos;t be billed yet: why, for how long, and who fixes it.</p>
+          <p className="text-muted text-sm">
+            Open problems on any load, and delivered loads that can&apos;t be
+            billed yet: why, for how long, and who fixes it.
+          </p>
         </div>
-        <Link href={workHref(state, { item: selected?.id })} className="button-secondary" data-testid="work-refresh">
+        <Link
+          href={workHref(state, { item: selected?.id })}
+          className="button-secondary"
+          data-testid="work-refresh"
+        >
           Refresh
         </Link>
       </div>
       <OfflineNotice />
       {done && selected ? (
-        <p role="status" className="work-banner" data-tone="good" data-testid="work-done">
+        <p
+          role="status"
+          className="work-banner"
+          data-tone="good"
+          data-testid="work-done"
+        >
           {done}
         </p>
       ) : null}
 
-      <div className={`work-layout${selected || selectedId ? " has-panel" : ""}`}>
-        <section className="sheet" aria-labelledby="work-list-title" data-testid="work-list">
+      <div
+        className={`work-layout${selected || selectedId ? " has-panel" : ""}`}
+      >
+        <section
+          className="sheet"
+          aria-labelledby="work-list-title"
+          data-testid="work-list"
+        >
           <h2 id="work-list-title" className="sr-only">
             Work list
           </h2>
@@ -175,15 +234,21 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
                 data-testid={`view-${v.key}`}
               >
                 {v.label}
-                {page ? <span className="count">{page.views[v.key] ?? 0}</span> : null}
+                {page ? (
+                  <span className="count">{page.views[v.key] ?? 0}</span>
+                ) : null}
               </Link>
             ))}
           </nav>
-          {page?.financialDetails && page.blocked ? <AtRisk blocked={page.blocked} /> : null}
+          {page?.financialDetails && page.blocked ? (
+            <AtRisk blocked={page.blocked} />
+          ) : null}
           <Filters state={state} page={page} />
           {list.kind !== "ok" ? (
             <div role="alert" className="work-empty" data-testid="work-error">
-              <p className="font-semibold">The work list couldn&apos;t be loaded.</p>
+              <p className="font-semibold">
+                The work list couldn&apos;t be loaded.
+              </p>
               <p className="text-muted">
                 {list.kind === "no-access"
                   ? "Your access to this organization changed. Choose an organization again at the top of the page."
@@ -201,7 +266,12 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
           ) : page && page.items.length === 0 ? (
             <Empty state={state} />
           ) : page ? (
-            <WorkTable page={page} state={state} selectedId={selected?.id ?? selectedId} nameOf={nameOf} />
+            <WorkTable
+              page={page}
+              state={state}
+              selectedId={selected?.id ?? selectedId}
+              nameOf={nameOf}
+            />
           ) : null}
           {page && page.total > 0 ? <Pager page={page} state={state} /> : null}
         </section>
@@ -210,7 +280,11 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
           <WorkPanel
             item={selected}
             state={state}
-            me={{ membershipId: membership.membershipId, permissions: membership.permissions, active: membership.organizationStatus === "active" }}
+            me={{
+              membershipId: membership.membershipId,
+              permissions: membership.permissions,
+              active: membership.organizationStatus === "active",
+            }}
             nameOf={nameOf}
             ownership={ownership}
             eligible={eligible}
@@ -221,7 +295,11 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
             financial={page?.financialDetails ?? false}
           />
         ) : selectedId ? (
-          <aside className="work-panel" aria-labelledby="work-panel-title" data-testid="work-panel-gone">
+          <aside
+            className="work-panel"
+            aria-labelledby="work-panel-title"
+            data-testid="work-panel-gone"
+          >
             <div className="work-panel-head">
               <h2 id="work-panel-title" tabIndex={-1}>
                 Item no longer listed
@@ -231,8 +309,11 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
               </Link>
             </div>
             <p className="p-4 text-sm">
-              {error && error !== "not-found" ? `${workErrorMessage(error)} ` : ""}This item isn&apos;t in the work list any more. It may
-              have been resolved.
+              {error && error !== "not-found"
+                ? `${workErrorMessage(error)} `
+                : ""}
+              This item isn&apos;t in the work list any more. It may have been
+              resolved.
             </p>
           </aside>
         ) : null}
@@ -242,7 +323,9 @@ export default async function WorkPageRoute({ searchParams }: { searchParams: Pr
 }
 
 function AtRisk({ blocked }: { blocked: NonNullable<WorkPage["blocked"]> }) {
-  const shown = blocked.filter((b) => !isZero(b.approved) || !isZero(b.pending));
+  const shown = blocked.filter(
+    (b) => !isZero(b.approved) || !isZero(b.pending),
+  );
   return (
     <div className="summary" data-testid="work-at-risk">
       <span className="text-muted">Waiting to be billed in this list</span>
@@ -250,12 +333,19 @@ function AtRisk({ blocked }: { blocked: NonNullable<WorkPage["blocked"]> }) {
         <span>No charges entered yet</span>
       ) : (
         shown.map((b) => (
-          <span key={b.currency} className="money" data-testid={`at-risk-${b.currency}`}>
-            <strong>{moneyText(b.approved, b.currency)}</strong> approved · {moneyText(b.pending, b.currency)} pending
+          <span
+            key={b.currency}
+            className="money"
+            data-testid={`at-risk-${b.currency}`}
+          >
+            <strong>{moneyText(b.approved, b.currency)}</strong> approved ·{" "}
+            {moneyText(b.pending, b.currency)} pending
           </span>
         ))
       )}
-      <span className="text-muted">Each currency on its own; never added together.</span>
+      <span className="text-muted">
+        Each currency on its own; never added together.
+      </span>
     </div>
   );
 }
@@ -264,83 +354,139 @@ function Filters({ state, page }: { state: WorkState; page: WorkPage | null }) {
   const codes = Object.keys(page?.counts ?? {}).sort();
   if (state.code && !codes.includes(state.code)) codes.push(state.code);
   return (
-    <form method="get" action="/work" role="search" aria-label="Search and filter work" className="tools">
-      {state.view !== "team" ? <input type="hidden" name="view" value={state.view} /> : null}
+    <form
+      method="get"
+      action="/work"
+      role="search"
+      aria-label="Search and filter work"
+      className="tools"
+    >
+      {state.view !== "team" ? (
+        <input type="hidden" name="view" value={state.view} />
+      ) : null}
       <div className="search">
         <label htmlFor="work-q" className="sr-only">
           Search loads, blockers or customers
         </label>
-        <input id="work-q" name="q" type="search" minLength={2} maxLength={100} defaultValue={state.q} placeholder="Load, blocker or customer" />
+        <input
+          id="work-q"
+          name="q"
+          type="search"
+          minLength={2}
+          maxLength={100}
+          defaultValue={state.q}
+          placeholder="Load, blocker or customer"
+        />
       </div>
-      <label className="tool">
-        <span className="sr-only">Blocker</span>
-        <select name="code" defaultValue={state.code}>
-          <option value="">All blockers</option>
-          {codes.map((c) => (
-            <option key={c} value={c}>
-              {blockerName(c)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="tool">
-        <span className="sr-only">Kind</span>
-        <select name="kind" defaultValue={state.kind}>
-          <option value="">All kinds</option>
-          {Object.entries(KINDS).map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="tool">
-        <span className="sr-only">Priority</span>
-        <select name="priority" defaultValue={state.priority}>
-          <option value="">All priorities</option>
-          {Object.entries(PRIORITIES).map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {page?.financialDetails ? (
-        <label className="tool">
-          <span className="sr-only">Currency</span>
-          <select name="currency" defaultValue={state.currency}>
-            <option value="">Both currencies</option>
-            <option value="CAD">CAD</option>
-            <option value="USD">USD</option>
-          </select>
-        </label>
-      ) : null}
-      <label className="tool">
-        <span className="sr-only">Sort</span>
-        <select name="sort" defaultValue={state.sort}>
-          {Object.entries(SORTS).map(([k, label]) => (
-            <option key={k} value={k}>
-              Sort: {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="tool check">
-        <input type="checkbox" name="actionable" value="1" defaultChecked={state.actionable} /> Only what I can fix
-      </label>
       <button type="submit" className="button-secondary">
         Apply
       </button>
-      {state.q || state.code || state.kind || state.priority || state.currency || state.actionable || state.sort !== "priority" ? (
-        <Link href={workHref({ ...state, q: "", code: "", kind: "", priority: "", currency: "", actionable: false, sort: "priority", page: 0 })}>
-          Clear
-        </Link>
-      ) : null}
+      <FilterDrawer
+        active={
+          [
+            state.code,
+            state.kind,
+            state.priority,
+            state.currency,
+            state.actionable,
+          ].filter(Boolean).length
+        }
+      >
+        <label className="tool">
+          <span className="sr-only">Blocker</span>
+          <select name="code" defaultValue={state.code}>
+            <option value="">All blockers</option>
+            {codes.map((c) => (
+              <option key={c} value={c}>
+                {blockerName(c)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="tool">
+          <span className="sr-only">Kind</span>
+          <select name="kind" defaultValue={state.kind}>
+            <option value="">All kinds</option>
+            {Object.entries(KINDS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="tool">
+          <span className="sr-only">Priority</span>
+          <select name="priority" defaultValue={state.priority}>
+            <option value="">All priorities</option>
+            {Object.entries(PRIORITIES).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {page?.financialDetails ? (
+          <label className="tool">
+            <span className="sr-only">Currency</span>
+            <select name="currency" defaultValue={state.currency}>
+              <option value="">Both currencies</option>
+              <option value="CAD">CAD</option>
+              <option value="USD">USD</option>
+            </select>
+          </label>
+        ) : null}
+        <label className="tool">
+          <span className="sr-only">Sort</span>
+          <select name="sort" defaultValue={state.sort}>
+            {Object.entries(SORTS).map(([k, label]) => (
+              <option key={k} value={k}>
+                Sort: {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="tool check">
+          <input
+            type="checkbox"
+            name="actionable"
+            value="1"
+            defaultChecked={state.actionable}
+          />{" "}
+          Only what I can fix
+        </label>
+        {state.q ||
+        state.code ||
+        state.kind ||
+        state.priority ||
+        state.currency ||
+        state.actionable ||
+        state.sort !== "priority" ? (
+          <Link
+            href={workHref({
+              ...state,
+              q: "",
+              code: "",
+              kind: "",
+              priority: "",
+              currency: "",
+              actionable: false,
+              sort: "priority",
+              page: 0,
+            })}
+          >
+            Clear
+          </Link>
+        ) : null}
+      </FilterDrawer>
     </form>
   );
 }
 
-const TONE: Record<string, string> = { critical: "bad", high: "warn", normal: "neutral" };
+const TONE: Record<string, string> = {
+  critical: "bad",
+  high: "warn",
+  normal: "neutral",
+};
 
 function WorkTable({
   page,
@@ -357,16 +503,31 @@ function WorkTable({
     <div className="work-scroll">
       <table className="work-table" role="table" data-testid="work-table">
         <caption className="sr-only">
-          {page.total} items, sorted by {(SORTS[state.sort] ?? "priority").toLowerCase()}
+          {page.total} items, sorted by{" "}
+          {(SORTS[state.sort] ?? "priority").toLowerCase()}
         </caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader">Load</th>
-            <th scope="col" role="columnheader">Blocker</th>
-            <th scope="col" role="columnheader">Priority</th>
-            <th scope="col" role="columnheader">Age</th>
-            <th scope="col" role="columnheader">Responsible</th>
-            {page.financialDetails ? <th scope="col" role="columnheader">Waiting to bill</th> : null}
+            <th scope="col" role="columnheader">
+              Load
+            </th>
+            <th scope="col" role="columnheader">
+              Blocker
+            </th>
+            <th scope="col" role="columnheader">
+              Priority
+            </th>
+            <th scope="col" role="columnheader">
+              Age
+            </th>
+            <th scope="col" role="columnheader">
+              Responsible
+            </th>
+            {page.financialDetails ? (
+              <th scope="col" role="columnheader">
+                Waiting to bill
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody role="rowgroup">
@@ -374,7 +535,13 @@ function WorkTable({
             const selected = item.id === selectedId;
             const person = nameOf(item.responsibleMembershipId);
             return (
-              <tr role="row" key={item.id} className={selected ? "sel" : undefined} data-testid="work-row" data-item={item.id}>
+              <tr
+                role="row"
+                key={item.id}
+                className={selected ? "sel" : undefined}
+                data-testid="work-row"
+                data-item={item.id}
+              >
                 <td role="cell">
                   <Link
                     href={workHref(state, { item: item.id })}
@@ -384,24 +551,39 @@ function WorkTable({
                   >
                     {item.loadReference}
                   </Link>
-                  {item.customerName ? <small>{item.customerName}</small> : null}
+                  {item.customerName ? (
+                    <small>{item.customerName}</small>
+                  ) : null}
                 </td>
                 <td role="cell">
                   {blockerName(item.code)}
                   <small>{KINDS[item.kind] ?? item.kind}</small>
                 </td>
                 <td role="cell">
-                  <span className="tag" data-tone={TONE[item.priority] ?? "neutral"}>
+                  <span
+                    className="tag"
+                    data-tone={TONE[item.priority] ?? "neutral"}
+                  >
                     {PRIORITIES[item.priority] ?? item.priority}
                   </span>
                 </td>
                 <td role="cell">
                   {ageText(item.ageHours)}
-                  <small>{item.ageBasis === "delivery" ? "since delivery" : "since it began"}</small>
+                  <small>
+                    {item.ageBasis === "delivery"
+                      ? "since delivery"
+                      : "since it began"}
+                  </small>
                 </td>
                 <td role="cell">
                   {person ?? <span className="text-muted">Unassigned</span>}
-                  <small>{person ? (item.responsibleBasis === "load_owner" ? "load owner" : "has it") : rolesText(item.responsibleRoles)}</small>
+                  <small>
+                    {person
+                      ? item.responsibleBasis === "load_owner"
+                        ? "load owner"
+                        : "has it"
+                      : rolesText(item.responsibleRoles)}
+                  </small>
                 </td>
                 {page.financialDetails ? (
                   <td role="cell" className="money">
@@ -410,7 +592,11 @@ function WorkTable({
                       : (item.amounts ?? []).map((a) => (
                           <span key={a.currency} className="block">
                             {moneyText(a.approved, a.currency)}
-                            {!isZero(a.pending) ? <small>{moneyText(a.pending, a.currency)} pending</small> : null}
+                            {!isZero(a.pending) ? (
+                              <small>
+                                {moneyText(a.pending, a.currency)} pending
+                              </small>
+                            ) : null}
                           </span>
                         ))}
                   </td>
@@ -425,26 +611,51 @@ function WorkTable({
 }
 
 function Empty({ state }: { state: WorkState }) {
-  const filtered = state.q || state.code || state.kind || state.priority || state.currency || state.actionable;
+  const filtered =
+    state.q ||
+    state.code ||
+    state.kind ||
+    state.priority ||
+    state.currency ||
+    state.actionable;
   return (
     <div className="work-empty" data-testid="work-empty" role="status">
       <p className="font-semibold">
-        {filtered ? "No work matches these filters." : state.view === "mine" ? "Nothing is waiting for you." : "Nothing is waiting here."}
+        {filtered
+          ? "No work matches these filters."
+          : state.view === "mine"
+            ? "Nothing is waiting for you."
+            : "Nothing is waiting here."}
       </p>
       <p className="text-muted">
         {filtered
           ? "Change the search or filters to see more."
           : state.view === "mine"
             ? "Items you claim or are given appear here. The team queue shows what your role can fix."
-            : "Every delivered load in this view can be billed, as far as FleetOps knows."}
+            : "No open problems, and every delivered load in this view can be billed, as far as FleetOps knows."}
       </p>
       <p className="mt-3 flex flex-wrap justify-center gap-2">
         {filtered ? (
-          <Link href={workHref({ ...state, q: "", code: "", kind: "", priority: "", currency: "", actionable: false, page: 0 })} className="button-secondary">
+          <Link
+            href={workHref({
+              ...state,
+              q: "",
+              code: "",
+              kind: "",
+              priority: "",
+              currency: "",
+              actionable: false,
+              page: 0,
+            })}
+            className="button-secondary"
+          >
             Clear filters
           </Link>
         ) : state.view !== "team" ? (
-          <Link href={workHref({ ...state, view: "team", page: 0 })} className="button-secondary">
+          <Link
+            href={workHref({ ...state, view: "team", page: 0 })}
+            className="button-secondary"
+          >
             Open the team queue
           </Link>
         ) : null}
@@ -464,12 +675,20 @@ function Pager({ page, state }: { page: WorkPage; state: WorkState }) {
       </span>
       <span className="flex gap-2">
         {page.page > 0 ? (
-          <Link href={workHref({ ...state, page: page.page - 1 })} className="button-secondary" rel="prev">
+          <Link
+            href={workHref({ ...state, page: page.page - 1 })}
+            className="button-secondary"
+            rel="prev"
+          >
             Previous
           </Link>
         ) : null}
         {hasNext ? (
-          <Link href={workHref({ ...state, page: page.page + 1 })} className="button-secondary" rel="next">
+          <Link
+            href={workHref({ ...state, page: page.page + 1 })}
+            className="button-secondary"
+            rel="next"
+          >
             Next
           </Link>
         ) : null}

@@ -23,3 +23,9 @@ work-failed-save-1350.png
 work-stale-1350.png
 work-empty-1350.png
 work-offline-390.png
+work-panel-large-320.png
+work-panel-large-390.png
+work-panel-large-768.png
+work-panel-large-1024.png
+work-panel-large-1350.png
+work-filters-open-390.png

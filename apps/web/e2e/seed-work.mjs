@@ -138,6 +138,11 @@ async function main() {
   const w106 = await deliveredLoad("SYN-W106", cadCustomer, 1);
   await api(DISPATCHER, "POST", `/api/v1/loads/${w106}/charges`, line("1370.00", "CAD"));
 
+  // PB-02 corrections: the largest amounts the API accepts (14 digits), so the panel is tested with long money.
+  const w107 = await deliveredLoad("SYN-W107", usdCustomer, 1);
+  await api(DISPATCHER, "POST", `/api/v1/loads/${w107}/charges`, line("987654321098.76", "USD"));
+  await api(DISPATCHER, "POST", `/api/v1/loads/${w107}/charges`, { ...line("123456789012.34", "USD"), type: "fuel_surcharge" });
+
   // Claims, so "My work" and "Waiting on others" have something: accounting takes the USD approval.
   const list = await api(ACCOUNTING, "GET", "/api/v1/work/action-required?size=200");
   const pending = list.items.find((i) => i.loadReference === "SYN-W102" && i.code === "CHARGES_PENDING");

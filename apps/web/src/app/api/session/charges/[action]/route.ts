@@ -8,6 +8,7 @@ import {
   type ChargeForm,
   checkChargeForm,
 } from "@/lib/charges";
+import { getAuth } from "@/lib/auth";
 import { isSameOriginPost } from "@/lib/csrf";
 import { apiAction, callApi, NotSignedIn } from "@/lib/fleetops-api";
 import { backQuery, isItemId, workHref } from "@/lib/work";
@@ -47,6 +48,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
   const nextPage = nextItem && /^\d{1,4}$/.test(text("nextPage")) ? Number(text("nextPage")) : null;
   const onLoadPage = text("origin") === "load";
   const shown = /^\d{1,3}$/.test(text("shown")) ? text("shown") : undefined;
+  // A session that ended while the page was open: nothing is sent to the API; the person signs in and comes back
+  // to the page the form was on (a fixed path, never a URL from the form).
+  const signIn = () => {
+    const loadId = text("loadId").toLowerCase();
+    const returnTo = onLoadPage && /^[0-9a-f-]{36}$/.test(loadId) ? `/charges/${loadId}` : "/work";
+    return NextResponse.redirect(new URL(`/auth/login?returnTo=${encodeURIComponent(returnTo)}`, process.env.APP_BASE_URL), 303);
+  };
+  const auth = getAuth();
+  if (!auth || !(await auth.client.getSession().catch(() => null))) return signIn();
   const form: ChargeForm = {
     termsVersion: /^\d{1,6}$/.test(text("termsVersion")) ? Number(text("termsVersion")) : -1,
     loadId: text("loadId").toLowerCase(),
@@ -158,9 +168,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     }
     return done();
   } catch (error) {
-    if (error instanceof NotSignedIn) {
-      return NextResponse.redirect(new URL("/auth/login?returnTo=/work", process.env.APP_BASE_URL), 303);
-    }
+    if (error instanceof NotSignedIn) return signIn();
     return back("unavailable");
   }
 }

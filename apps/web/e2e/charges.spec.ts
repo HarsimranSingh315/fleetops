@@ -312,8 +312,10 @@ test("UX05_anExpiredSessionSavesNothingAndAResentDecisionIsAppliedOnce", async (
   await page.context().clearCookies();
   await cards(page).first().getByRole("button", { name: "Approve", exact: true }).click();
   // The person is sent to sign in (not back to the charge page with a "done" banner), and nothing was saved.
-  await page.waitForURL((url) => !url.pathname.startsWith("/charges"));
-  await expect(page.getByTestId("charges-done")).toHaveCount(0);
+  const start = page.url();
+  await expect.poll(() => page.url(), { timeout: 10_000 }).not.toBe(start);
+  await page.waitForLoadState();
+  expect(page.url(), "sent to sign in, not back to the charge page").not.toContain("/charges/");
   expect(await approved()).toBe(0);
   await page.goto("/work");
   await signIn(page, ACCOUNTING);

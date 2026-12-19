@@ -80,7 +80,7 @@ export type ApiAction<T> = { ok: true; status: number; data: T | null } | { ok: 
  */
 export async function apiAction<T>(
   path: string,
-  options: { method: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; organizationId?: string | null; idempotencyKey?: string },
+  options: { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown; organizationId?: string | null; idempotencyKey?: string },
 ): Promise<ApiAction<T>> {
   const auth = getAuth();
   const session = auth ? await auth.client.getSession() : null;

@@ -2,3 +2,6 @@
 # fc196f5 (FND-11, PR #76): a hard-coded version-1 UUID test value in a "malformed key" test, not a
 # secret. The test now builds the value at run time; this line covers only that historical commit.
 fc196f551602b0d435fbb9e6bf378c289de8f404:services/api/src/test/java/ca/fleetops/shared/idempotency/IdempotencyApiTest.java:generic-api-key:216
+# 17f9643 (PB-02b.1, PR #190): a synthetic UUID as the idempotency key of a unit-test form, not a secret. The test
+# now builds the value at run time; this line covers only that historical commit.
+17f96439df00c389da3865461098de5062e596cd:apps/web/test/charges.test.mts:generic-api-key:14

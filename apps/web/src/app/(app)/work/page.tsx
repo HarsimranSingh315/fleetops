@@ -4,6 +4,13 @@ import { redirect } from "next/navigation";
 
 import { fleetopsOf, getAuth } from "@/lib/auth";
 import { type ApiResult, callApi, NotSignedIn } from "@/lib/fleetops-api";
+import {
+  CHARGE_FORM_COOKIE,
+  CHARGE_PAGE,
+  chargeErrorMessage,
+  chargesShown,
+  readKeptChargeForm,
+} from "@/lib/charges";
 import { getMe } from "@/lib/me";
 import {
   ageText,
@@ -30,6 +37,7 @@ import {
   isZero,
 } from "@/lib/work";
 
+import { loadChargeData } from "./charge-data";
 import { FilterDrawer, OfflineNotice } from "./client";
 import { WorkPanel } from "./panel";
 
@@ -39,6 +47,12 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Action required · FleetOps" };
 
 const DONE: Record<string, string> = {
+  "charge-approved": "Charge approved. Totals and blockers below are up to date.",
+  "charge-rejected": "Charge rejected. The reason is kept with it.",
+  "charge-withdrawn": "Charge withdrawn.",
+  "charge-voided": "Charge voided.",
+  "charge-revised": "Revised charge entered. It now waits for approval.",
+  "charge-updated": "Charge changed. It waits for approval again.",
   claimed: "You have this item now.",
   released: "You gave this item back to the team.",
   assigned: "Assigned. The person now sees it in their work.",
@@ -179,9 +193,49 @@ export default async function WorkPageRoute({
       ).catch(() => null);
     }
   }
-  const keptReason = error
-    ? ((await cookies()).get(REASON_COOKIE)?.value ?? "")
-    : "";
+  // PB-02b.1: the charges behind a charge item, only for people who may read charges (the API checks again).
+  const CHARGE_CODES = ["CHARGES_PENDING", "CHARGE_EVIDENCE_MISSING", "LINE_HAUL_MISSING", "CURRENCY_MISMATCH"];
+  const shown = chargesShown(params.charges);
+  const chargeData =
+    selected && membership.permissions.includes("charges.read") && (selected.kind === "CHARGE" || CHARGE_CODES.includes(selected.code))
+      ? await loadChargeData(selected.loadId, selected.references.chargeIds ?? [], false, shown, membership.permissions.includes("customers.view"))
+      : null;
+  // The next charge decision this person can make, after the selected item, in the same filtered and sorted list
+  // (this page, then the next page). Never decided automatically: it is only opened.
+  const DECIDE = ["approve_charge", "reject_charge"];
+  const decidable = (i: WorkItem) => i.id !== selected?.id && i.permittedActions.some((a) => DECIDE.includes(a));
+  const labelOf = (i: WorkItem) => `${i.loadReference}, ${blockerName(i.code)}`;
+  let next: { item: string; page: number; label: string } | null = null;
+  if (chargeData && list.kind === "ok") {
+    const here = list.data.items;
+    const at = here.findIndex((i) => i.id === selected!.id);
+    const after = here.slice(at + 1).find(decidable);
+    if (after) {
+      next = { item: after.id, page: state.page, label: labelOf(after) };
+    } else if ((state.page + 1) * PAGE_SIZE < list.data.total) {
+      const following = await callApi<WorkPage>(apiQuery({ ...state, page: state.page + 1 })).catch(() => null);
+      const first = following?.kind === "ok" ? following.data.items.find(decidable) : undefined;
+      if (first) next = { item: first.id, page: state.page + 1, label: labelOf(first) };
+    }
+  }
+  const charges = chargeData
+    ? {
+        list: chargeData.list,
+        total: chargeData.total,
+        showMoreHref:
+          chargeData.total > chargeData.list.length
+            ? `${workHref(state, { item: selected!.id, charges: String(shown + CHARGE_PAGE) })}#charges-title`
+            : null,
+        history: chargeData.history,
+        totals: chargeData.totals,
+        common: { shown, next, termsVersion: chargeData.termsVersion },
+      }
+    : null;
+  const chargeParam = typeof params.charge === "string" && /^[0-9a-f-]{36}$/.test(params.charge) ? params.charge : null;
+  const formParam = typeof params.form === "string" && /^[a-z]{4,10}$/.test(params.form) ? params.form : null;
+  const chargeError = error && chargeParam && formParam ? { chargeId: chargeParam, form: formParam, code: error } : null;
+  const keptCharge = chargeError ? readKeptChargeForm((await cookies()).get(CHARGE_FORM_COOKIE)?.value) : null;
+  const keptReason = error && !chargeError ? ((await cookies()).get(REASON_COOKIE)?.value ?? "") : "";
   const page = list.kind === "ok" ? list.data : null;
 
   return (
@@ -215,7 +269,7 @@ export default async function WorkPageRoute({
       ) : null}
 
       <div
-        className={`work-layout${selected || selectedId ? " has-panel" : ""}`}
+        className={`work-layout${selected || selectedId ? " has-panel" : ""}${charges ? " wide" : ""}`}
       >
         <section
           className="sheet"
@@ -293,6 +347,10 @@ export default async function WorkPageRoute({
             keptReason={keptReason}
             hiddenByFilters={selectedHidden}
             financial={page?.financialDetails ?? false}
+            charges={charges}
+            chargeError={chargeError}
+            keptCharge={keptCharge}
+            canPropose={membership.permissions.includes("charges.propose")}
           />
         ) : selectedId ? (
           <aside
@@ -302,19 +360,26 @@ export default async function WorkPageRoute({
           >
             <div className="work-panel-head">
               <h2 id="work-panel-title" tabIndex={-1}>
-                Item no longer listed
+                {done ? "Done" : "Item no longer listed"}
               </h2>
               <Link href={workHref(state)} className="button-secondary">
                 Close
               </Link>
             </div>
-            <p className="p-4 text-sm">
-              {error && error !== "not-found"
-                ? `${workErrorMessage(error)} `
-                : ""}
-              This item isn&apos;t in the work list any more. It may have been
-              resolved.
-            </p>
+            {done ? (
+              <p role="status" className="p-4 text-sm" data-testid="work-done">
+                {done} This item is resolved, so it has left the work list.
+              </p>
+            ) : (
+              <p role={error ? "alert" : undefined} className="p-4 text-sm" data-testid="work-gone-message">
+                {chargeError
+                  ? `${chargeErrorMessage(chargeError.code)} `
+                  : error && error !== "not-found"
+                    ? `${workErrorMessage(error)} `
+                    : ""}
+                This item isn&apos;t in the work list any more. It may have been resolved.
+              </p>
+            )}
           </aside>
         ) : null}
       </div>

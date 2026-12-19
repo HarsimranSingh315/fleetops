@@ -81,6 +81,8 @@ export default async function DispatchBoardPage({
   const mayCreate = membership !== undefined && membership.organizationStatus === "active" && mayCreateOrders(membership.roles);
   const mayAssignHere = membership !== undefined && membership.organizationStatus === "active" && mayAssign(membership.roles);
   const mayDispatchHere = membership !== undefined && membership.organizationStatus === "active" && mayDispatch(membership.roles);
+  // PB-02b.1: every load's charges stay reachable from the board (the API decides again on the charge page).
+  const mayReadCharges = membership?.permissions.includes("charges.read") ?? false;
   let loads: ApiResult<LoadView[]> | null = null;
   let pods: ApiResult<DocumentView[]> | null = null;
   if (membership) {
@@ -186,6 +188,16 @@ export default async function DispatchBoardPage({
                 <span className="status-badge" data-status={load.status}>
                   {statusName(load.status)}
                 </span>
+                {mayReadCharges ? (
+                  <Link
+                    href={`/charges/${load.loadId}`}
+                    className="mt-1 block text-sm text-link underline"
+                    aria-label={`Charges on ${load.orderReference}`}
+                    data-testid="board-charges"
+                  >
+                    Charges
+                  </Link>
+                ) : null}
               </td>
               <td>
                 <ol className="stop-list">

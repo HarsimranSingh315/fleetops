@@ -23,6 +23,9 @@ import {
   workHref,
 } from "@/lib/work";
 
+import type { ChargeHistoryEntry, ChargeTotal, ChargeView, KeptChargeForm } from "@/lib/charges";
+
+import { type ChargeCommon, ChargeSection } from "./charge-section";
 import { FocusOnMount, SubmitButton } from "./client";
 
 const TONE: Record<string, string> = { critical: "bad", high: "warn", normal: "neutral" };
@@ -46,6 +49,10 @@ export function WorkPanel({
   keptReason,
   hiddenByFilters,
   financial,
+  charges,
+  chargeError,
+  keptCharge,
+  canPropose,
 }: {
   item: WorkItem;
   state: WorkState;
@@ -58,13 +65,29 @@ export function WorkPanel({
   keptReason: string;
   hiddenByFilters: boolean;
   financial: boolean;
+  charges: {
+    list: ChargeView[];
+    total: number;
+    showMoreHref: string | null;
+    history: Map<string, ChargeHistoryEntry[]>;
+    totals: ChargeTotal[];
+    common: Omit<ChargeCommon, "loadId" | "itemId" | "back" | "origin">;
+  } | null;
+  chargeError: { chargeId: string; form: string; code: string } | null;
+  keptCharge: KeptChargeForm | null;
+  canPropose: boolean;
 }) {
   const assignee = nameOf(item.assignedMembershipId);
   const responsible = nameOf(item.responsibleMembershipId);
   const choices = ownershipChoices(item, me, assignee);
   const back = stateQuery(state);
   const close = workHref(state);
-  const steps = item.permittedActions.map((a) => nextStep(a, item));
+  // PB-02b.1: charge decisions are made in the charge section below, when it is shown (charges.read).
+  const CHARGE_STEPS = new Set(["approve_charge", "reject_charge", "withdraw_charge", "void_charge", "update_charge"]);
+  const steps = item.permittedActions.map((a) => {
+    const step = nextStep(a, item);
+    return charges && CHARGE_STEPS.has(a) ? { ...step, href: "#charges-title" } : step;
+  });
   const showAssign = wantsAssign && choices.assign.allowed;
 
   return (
@@ -88,7 +111,7 @@ export function WorkPanel({
       </div>
 
       <div className="work-panel-body">
-        {error ? (
+        {error && !chargeError ? (
           <p role="alert" className="work-banner" data-tone="bad" data-testid="work-error-message">
             {workErrorMessage(error)}
           </p>
@@ -168,6 +191,23 @@ export function WorkPanel({
             </ul>
           )}
         </section>
+
+        {charges ? (
+          <ChargeSection
+            charges={charges.list}
+            total={charges.total}
+            showMoreHref={charges.showMoreHref}
+            allChargesHref={`/charges/${item.loadId}`}
+            history={charges.history}
+            totals={charges.totals}
+            nameOf={nameOf}
+            canPropose={canPropose}
+            active={me.active}
+            common={{ ...charges.common, loadId: item.loadId, itemId: item.id, back, origin: "work" }}
+            error={chargeError}
+            kept={keptCharge}
+          />
+        ) : null}
 
         <section aria-labelledby="owner-title" className="panel-section" data-testid="work-ownership">
           <h3 id="owner-title">Who has it</h3>

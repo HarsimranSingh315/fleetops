@@ -208,7 +208,8 @@ test("FIN04_aRejectedDetentionIsFoundFromTheLoadAndRevisedAfterTermsChanged", as
   await expect(page.getByTestId("charges-done")).toContainText("Revised charge entered");
 
   await expect(page.getByTestId("charge-count")).toHaveText("(3)");
-  await expect(cards(page).filter({ hasText: "Rejected" })).toHaveCount(1);
+  // The original stays rejected (matched on the status tag: the revision's text also says "rejected").
+  await expect(cards(page).filter({ has: page.locator(".tag").getByText("Rejected", { exact: true }) })).toHaveCount(1);
   const revision = cards(page).filter({ hasText: "Waiting for approval" }).first();
   await expect(revision).toContainText("USD 160.00");
   await expect(revision).toContainText("revises an earlier rejected charge");

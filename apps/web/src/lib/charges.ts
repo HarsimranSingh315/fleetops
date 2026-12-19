@@ -80,16 +80,33 @@ export function reasonText(reason: string | null): string | null {
   return REJECT_REASONS[reason] ?? reason;
 }
 
-/**
- * Charges worth showing for a work item: the ones it names, plus rejected charges on the load that nobody has
- * revised yet (so a rejected charge can be recovered from the same place). Newest first.
- */
-export function chargesForItem(all: ChargeView[], named: readonly string[]): ChargeView[] {
-  const revised = new Set(all.map((c) => c.revisesChargeId).filter(Boolean));
-  return all
-    .filter((c) => named.includes(c.id) || (c.status === "rejected" && !revised.has(c.id)))
-    .sort((a, b) => b.changedAt.localeCompare(a.changedAt));
+/** Charges are shown ten at a time; "Show more" adds ten (bounded: at most 200 on one page, ten detail reads). */
+export const CHARGE_PAGE = 10;
+export const CHARGE_PAGE_MAX = 200;
+
+/** How many charges to show, from the URL ("?charges=20"): multiples of ten, at least ten, at most 200. */
+export function chargesShown(raw: unknown): number {
+  const value = typeof raw === "string" && /^\d{1,3}$/.test(raw) ? Number(raw) : CHARGE_PAGE;
+  return Math.min(CHARGE_PAGE_MAX, Math.max(CHARGE_PAGE, Math.ceil(value / CHARGE_PAGE) * CHARGE_PAGE));
 }
+
+/**
+ * The order charges are listed in: the charges the selected blocker names first, then pending ones, then rejected
+ * charges nobody has revised yet (so they can be recovered), then the rest. A work item lists only its own charges
+ * and unrevised rejections; the load's own charge page (`everything`) lists them all. Newest first within each
+ * group. Nothing is dropped: the caller pages through it.
+ */
+export function orderCharges(all: ChargeView[], named: readonly string[], everything = false): ChargeView[] {
+  const revised = new Set(all.map((c) => c.revisesChargeId).filter(Boolean));
+  const unrevised = (c: ChargeView) => c.status === "rejected" && !revised.has(c.id);
+  const group = (c: ChargeView) => (named.includes(c.id) ? 0 : c.status === "proposed" ? 1 : unrevised(c) ? 2 : 3);
+  return all
+    .filter((c) => everything || named.includes(c.id) || unrevised(c))
+    .sort((a, b) => group(a) - group(b) || b.changedAt.localeCompare(a.changedAt));
+}
+
+/** @deprecated kept for the first PB-02b.1 tests; same as orderCharges(all, named). */
+export const chargesForItem = (all: ChargeView[], named: readonly string[]) => orderCharges(all, named);
 
 export const CHARGE_ACTIONS = ["approve", "reject", "withdraw", "void", "revise", "update"] as const;
 export type ChargeAction = (typeof CHARGE_ACTIONS)[number];
@@ -102,6 +119,7 @@ const QUANTITY = /^\d{1,9}(\.\d{1,3})?$/;
 const hasControl = (text: string) => /[\u0000-\u001f\u007f-\u009f]/.test(text);
 
 export type ChargeForm = {
+  termsVersion: number;
   loadId: string;
   chargeId: string;
   expectedVersion: number;
@@ -135,6 +153,7 @@ export function checkChargeForm(action: ChargeAction, form: ChargeForm, selfAppr
       return text(form.reason, 300, true) ? null : "invalid-reason";
     case "revise":
     case "update":
+      if (!Number.isInteger(form.termsVersion) || form.termsVersion < 1) return "invalid-request";
       if (!QUANTITY.test(form.quantity) || !DECIMAL.test(form.unitAmount)) return "invalid-charge";
       return text(form.description, 300, false) ? null : "invalid-charge";
   }
@@ -149,7 +168,7 @@ export function chargeErrorMessage(code: string): string {
     "self-approval-not-allowed": "You entered this charge, so you can't approve it here. Ask another approver.",
     "sole-approver-required": "Only the organization's sole approver can approve their own charge, with a reason.",
     "terms-required": "The order has no confirmed commercial terms yet. Set the billing customer and terms first.",
-    "stale-terms": "The order's terms changed after this charge was entered. Revise the charge against the current terms.",
+    "stale-terms": "The order's commercial terms changed while you were working. Nothing was saved. Review the current terms version shown below and submit again.",
     "currency-mismatch": "The charge's currency doesn't match the order's billing currency.",
     "invalid-reason": "Give a reason (up to 300 characters; a sole-approver reason up to 200).",
     "invalid-charge": "Check the quantity, unit amount and description. Amounts use a dot for decimals, no commas.",

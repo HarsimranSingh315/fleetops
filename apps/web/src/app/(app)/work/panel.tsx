@@ -25,7 +25,7 @@ import {
 
 import type { ChargeHistoryEntry, ChargeTotal, ChargeView, KeptChargeForm } from "@/lib/charges";
 
-import { ChargeSection } from "./charge-section";
+import { type ChargeCommon, ChargeSection } from "./charge-section";
 import { FocusOnMount, SubmitButton } from "./client";
 
 const TONE: Record<string, string> = { critical: "bad", high: "warn", normal: "neutral" };
@@ -53,7 +53,6 @@ export function WorkPanel({
   chargeError,
   keptCharge,
   canPropose,
-  nextItem,
 }: {
   item: WorkItem;
   state: WorkState;
@@ -66,11 +65,17 @@ export function WorkPanel({
   keptReason: string;
   hiddenByFilters: boolean;
   financial: boolean;
-  charges: { list: ChargeView[]; history: Map<string, ChargeHistoryEntry[]>; totals: ChargeTotal[] } | null;
+  charges: {
+    list: ChargeView[];
+    total: number;
+    showMoreHref: string | null;
+    history: Map<string, ChargeHistoryEntry[]>;
+    totals: ChargeTotal[];
+    common: Omit<ChargeCommon, "loadId" | "itemId" | "back" | "origin">;
+  } | null;
   chargeError: { chargeId: string; form: string; code: string } | null;
   keptCharge: KeptChargeForm | null;
   canPropose: boolean;
-  nextItem: string | null;
 }) {
   const assignee = nameOf(item.assignedMembershipId);
   const responsible = nameOf(item.responsibleMembershipId);
@@ -188,12 +193,15 @@ export function WorkPanel({
         {charges ? (
           <ChargeSection
             charges={charges.list}
+            total={charges.total}
+            showMoreHref={charges.showMoreHref}
+            allChargesHref={`/charges/${item.loadId}`}
             history={charges.history}
             totals={charges.totals}
             nameOf={nameOf}
             canPropose={canPropose}
             active={me.active}
-            common={{ loadId: item.loadId, itemId: item.id, nextItem, back }}
+            common={{ ...charges.common, loadId: item.loadId, itemId: item.id, back, origin: "work" }}
             error={chargeError}
             kept={keptCharge}
           />

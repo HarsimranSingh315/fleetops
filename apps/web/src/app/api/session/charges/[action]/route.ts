@@ -23,11 +23,12 @@ const DONE: Record<ChargeAction, string> = {
 
 /**
  * PB-02b.1: one charge decision (approve, reject, withdraw, void) or change (revise a rejected charge into a new
- * one; update a pending one) from the Action Required panel. One API command with the charge's version and the
- * form's idempotency key, so a second press or a change someone else made first can't apply twice. The API decides
- * who may do what (separation of duties, the sole-approver exception, terms and currency). For a revision the route
- * reads the original charge and the order's current terms from the API itself; the browser only sends what a
- * person can change. The person returns to the same view, filters and item (or the next item when they asked).
+ * one; update a pending one) from the Action Required panel or the load's charge page. One API command with the
+ * charge's version and the form's idempotency key, so a second press or a change someone else made first can't
+ * apply twice. The API decides who may do what (separation of duties, the sole-approver exception, terms and
+ * currency). For a revision the route reads the original charge from the API; the browser sends only what a person
+ * can change plus the terms version they were shown, so terms that changed meanwhile are refused (stale-terms),
+ * never silently adopted. The person returns to where they were (or the next charge decision when they ticked it).
  */
 export async function POST(request: Request, { params }: { params: Promise<{ action: string }> }) {
   if (!isSameOriginPost(request)) {
@@ -43,7 +44,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
   const state = backQuery(text("back"));
   const itemId = text("itemId");
   const nextItem = text("then") === "next" && isItemId(text("nextItem")) ? text("nextItem") : null;
+  const nextPage = nextItem && /^\d{1,4}$/.test(text("nextPage")) ? Number(text("nextPage")) : null;
+  const onLoadPage = text("origin") === "load";
+  const shown = /^\d{1,3}$/.test(text("shown")) ? text("shown") : undefined;
   const form: ChargeForm = {
+    termsVersion: /^\d{1,6}$/.test(text("termsVersion")) ? Number(text("termsVersion")) : -1,
     loadId: text("loadId").toLowerCase(),
     chargeId: text("chargeId").toLowerCase(),
     expectedVersion: /^\d{1,9}$/.test(text("expectedVersion")) ? Number(text("expectedVersion")) : -1,
@@ -57,11 +62,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
   };
   const item = isItemId(itemId) ? itemId : undefined;
 
+  const loadPage = (extra: Record<string, string | undefined>) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries({ charges: shown, ...extra })) if (value) query.set(key, value);
+    return `/charges/${form.loadId}?${query}`;
+  };
   const back = (code: string) => {
-    const response = NextResponse.redirect(
-      new URL(workHref(state, { item, error: code, charge: form.chargeId || undefined, form: action }), process.env.APP_BASE_URL),
-      303,
-    );
+    const target = onLoadPage
+      ? loadPage({ error: code, charge: form.chargeId || undefined, form: action })
+      : workHref(state, { item, error: code, charge: form.chargeId || undefined, form: action });
+    const response = NextResponse.redirect(new URL(target, process.env.APP_BASE_URL), 303);
     const kept = {
       chargeId: form.chargeId,
       action,
@@ -82,10 +92,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     return response;
   };
   const done = () => {
-    const response = NextResponse.redirect(
-      new URL(workHref(state, { item: nextItem ?? item, done: DONE[action], next: nextItem ? "1" : undefined }), process.env.APP_BASE_URL),
-      303,
-    );
+    const target = onLoadPage
+      ? loadPage({ done: DONE[action] })
+      : workHref(nextPage !== null ? { ...state, page: nextPage } : state, {
+          item: nextItem ?? item,
+          done: DONE[action],
+          next: nextItem ? "1" : undefined,
+        });
+    const response = NextResponse.redirect(new URL(target, process.env.APP_BASE_URL), 303);
     response.cookies.delete({ name: CHARGE_FORM_COOKIE, path: "/work" });
     return response;
   };
@@ -107,8 +121,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     let result;
     if (action === "revise" || action === "update") {
       const charge = detail!.charge;
-      const terms = await callApi<{ current: { version: number } | null }>(`/api/v1/orders/${charge.orderId}/terms`);
-      const termsVersion = terms.kind === "ok" && terms.data.current ? terms.data.current.version : charge.termsVersion;
       const proposal = {
         type: charge.type,
         quantity: form.quantity,
@@ -120,7 +132,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
           charge.stopId || charge.periodStart || charge.externalReference || charge.evidenceId
             ? { stopId: charge.stopId, start: charge.periodStart, end: charge.periodEnd, reference: charge.externalReference, documentId: charge.evidenceId }
             : null,
-        termsVersion,
+        // The version the person was shown; the API refuses it if the terms changed meanwhile (stale-terms).
+        termsVersion: form.termsVersion,
         ...(action === "revise" ? { revisesChargeId: charge.id } : { expectedVersion: form.expectedVersion }),
       };
       result =

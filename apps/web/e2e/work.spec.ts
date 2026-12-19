@@ -256,7 +256,14 @@ test("FIN04_accountingApprovesAChargeWithTheExactCalculationAndOpensTheNextItem"
   await page.screenshot({ path: evidencePath("work-charge-1350.png"), fullPage: true });
 
   const before = new URL(page.url()).searchParams.get("item");
-  await card.getByRole("button", { name: "Approve and open next" }).click();
+  // One decision button; moving on is a choice (checked by default) that names the next item, never an approval.
+  const next = card.getByRole("checkbox", {
+    name: /Then open the next charge to decide/,
+  });
+  await expect(next).toBeChecked();
+  await expect(card.getByRole("button", { name: /Approve/ })).toHaveCount(1);
+  await expect(card).not.toContainText("ADR");
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByTestId("work-done")).toContainText("Charge approved");
   const after = new URL(page.url());
   expect(after.searchParams.get("item")).not.toBe(before);

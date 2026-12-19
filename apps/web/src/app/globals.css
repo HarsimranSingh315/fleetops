@@ -815,6 +815,42 @@ main:focus {
     font-size: 0.85rem;
     font-weight: 600;
   }
+  /* Evidence is what an approver checks first: its own box, straight under the amount. */
+  .evidence-box {
+    border: 1px solid #9acbbb;
+    border-radius: 6px;
+    background: #f5faf9;
+    padding: 8px 10px;
+  }
+  .charge-details {
+    border-top: 1px dashed var(--color-rule);
+    padding-top: 6px;
+  }
+  .charge-details > * + * {
+    margin-top: 4px;
+  }
+  .check-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 0.85rem;
+  }
+  .charges-page {
+    padding: 0 17px 17px;
+  }
+  /* Charge review needs room on desktop: a wider panel when charges are shown, kept in view while the list scrolls. */
+  @media (min-width: 1051px) {
+    .work-layout.has-panel.wide {
+      grid-template-columns: minmax(0, 1fr) clamp(420px, 36vw, 620px);
+    }
+    .work-layout.has-panel .work-panel {
+      position: sticky;
+      top: 12px;
+      max-height: calc(100vh - 24px);
+      overflow-y: auto;
+    }
+  }
   .charge-history ol {
     margin: 4px 0 0;
     padding: 0;

@@ -6,12 +6,9 @@ import { fleetopsOf, getAuth } from "@/lib/auth";
 import { type ApiResult, callApi, NotSignedIn } from "@/lib/fleetops-api";
 import {
   CHARGE_FORM_COOKIE,
-  type ChargeDetail,
+  CHARGE_PAGE,
   chargeErrorMessage,
-  type ChargeHistoryEntry,
-  chargesForItem,
-  type ChargeView,
-  type LoadCharges,
+  chargesShown,
   readKeptChargeForm,
 } from "@/lib/charges";
 import { getMe } from "@/lib/me";
@@ -40,6 +37,7 @@ import {
   isZero,
 } from "@/lib/work";
 
+import { loadChargeData } from "./charge-data";
 import { FilterDrawer, OfflineNotice } from "./client";
 import { WorkPanel } from "./panel";
 
@@ -197,34 +195,46 @@ export default async function WorkPageRoute({
   }
   // PB-02b.1: the charges behind a charge item, only for people who may read charges (the API checks again).
   const CHARGE_CODES = ["CHARGES_PENDING", "CHARGE_EVIDENCE_MISSING", "LINE_HAUL_MISSING", "CURRENCY_MISMATCH"];
-  let charges: { list: ChargeView[]; history: Map<string, ChargeHistoryEntry[]>; totals: LoadCharges["totals"] } | null = null;
-  if (selected && membership.permissions.includes("charges.read") && (selected.kind === "CHARGE" || CHARGE_CODES.includes(selected.code))) {
-    const loadId = selected.loadId;
-    const all = await callApi<LoadCharges>(`/api/v1/loads/${loadId}/charges`).catch(() => null);
-    if (all?.kind === "ok") {
-      const list = chargesForItem(all.data.items, selected.references.chargeIds ?? []).slice(0, 8);
-      const details = await Promise.all(list.map((c) => callApi<ChargeDetail>(`/api/v1/loads/${loadId}/charges/${c.id}`).catch(() => null)));
-      const history = new Map<string, ChargeHistoryEntry[]>();
-      // The detail read carries this person's permitted actions on each charge; prefer it over the list's copy.
-      const fresh = list.map((c, i) => {
-        const detail = details[i];
-        if (detail?.kind === "ok") {
-          history.set(c.id, detail.data.history);
-          return detail.data.charge;
-        }
-        return c;
-      });
-      charges = { list: fresh, history, totals: all.data.totals };
+  const shown = chargesShown(params.charges);
+  const chargeData =
+    selected && membership.permissions.includes("charges.read") && (selected.kind === "CHARGE" || CHARGE_CODES.includes(selected.code))
+      ? await loadChargeData(selected.loadId, selected.references.chargeIds ?? [], false, shown, membership.permissions.includes("customers.view"))
+      : null;
+  // The next charge decision this person can make, after the selected item, in the same filtered and sorted list
+  // (this page, then the next page). Never decided automatically: it is only opened.
+  const DECIDE = ["approve_charge", "reject_charge"];
+  const decidable = (i: WorkItem) => i.id !== selected?.id && i.permittedActions.some((a) => DECIDE.includes(a));
+  const labelOf = (i: WorkItem) => `${i.loadReference}, ${blockerName(i.code)}`;
+  let next: { item: string; page: number; label: string } | null = null;
+  if (chargeData && list.kind === "ok") {
+    const here = list.data.items;
+    const at = here.findIndex((i) => i.id === selected!.id);
+    const after = here.slice(at + 1).find(decidable);
+    if (after) {
+      next = { item: after.id, page: state.page, label: labelOf(after) };
+    } else if ((state.page + 1) * PAGE_SIZE < list.data.total) {
+      const following = await callApi<WorkPage>(apiQuery({ ...state, page: state.page + 1 })).catch(() => null);
+      const first = following?.kind === "ok" ? following.data.items.find(decidable) : undefined;
+      if (first) next = { item: first.id, page: state.page + 1, label: labelOf(first) };
     }
   }
+  const charges = chargeData
+    ? {
+        list: chargeData.list,
+        total: chargeData.total,
+        showMoreHref:
+          chargeData.total > chargeData.list.length
+            ? `${workHref(state, { item: selected!.id, charges: String(shown + CHARGE_PAGE) })}#charges-title`
+            : null,
+        history: chargeData.history,
+        totals: chargeData.totals,
+        common: { shown, next, termsVersion: chargeData.termsVersion },
+      }
+    : null;
   const chargeParam = typeof params.charge === "string" && /^[0-9a-f-]{36}$/.test(params.charge) ? params.charge : null;
   const formParam = typeof params.form === "string" && /^[a-z]{4,10}$/.test(params.form) ? params.form : null;
   const chargeError = error && chargeParam && formParam ? { chargeId: chargeParam, form: formParam, code: error } : null;
   const keptCharge = chargeError ? readKeptChargeForm((await cookies()).get(CHARGE_FORM_COOKIE)?.value) : null;
-  // The item after the selected one in this list (for "… and open next").
-  const listed = list.kind === "ok" ? list.data.items : [];
-  const index = selected ? listed.findIndex((i) => i.id === selected!.id) : -1;
-  const nextItem = index >= 0 ? (listed[index + 1]?.id ?? null) : null;
   const keptReason = error && !chargeError ? ((await cookies()).get(REASON_COOKIE)?.value ?? "") : "";
   const page = list.kind === "ok" ? list.data : null;
 
@@ -259,7 +269,7 @@ export default async function WorkPageRoute({
       ) : null}
 
       <div
-        className={`work-layout${selected || selectedId ? " has-panel" : ""}`}
+        className={`work-layout${selected || selectedId ? " has-panel" : ""}${charges ? " wide" : ""}`}
       >
         <section
           className="sheet"
@@ -341,7 +351,6 @@ export default async function WorkPageRoute({
             chargeError={chargeError}
             keptCharge={keptCharge}
             canPropose={membership.permissions.includes("charges.propose")}
-            nextItem={nextItem}
           />
         ) : selectedId ? (
           <aside

@@ -15,12 +15,20 @@ import { moneyText } from "@/lib/work";
 
 import { SubmitButton } from "./client";
 
-type Common = {
+export type ChargeCommon = {
   loadId: string;
-  itemId: string;
-  nextItem: string | null;
-  back: string;
+  /** "work": the Action Required panel; "load": the load's own charge page. */
+  origin: "work" | "load";
+  itemId: string | null;
+  back: string | null;
+  /** How many charges are shown now (kept through decisions). */
+  shown: number;
+  /** The next charge decision in the person's list, when there is one. */
+  next: { item: string; page: number; label: string } | null;
+  /** The order terms version the person is shown; revisions and changes are entered against it. */
+  termsVersion: number | null;
 };
+type Common = ChargeCommon;
 
 const when = (iso: string) => `${new Date(iso).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
@@ -32,6 +40,9 @@ const when = (iso: string) => `${new Date(iso).toISOString().slice(0, 16).replac
  */
 export function ChargeSection({
   charges,
+  total,
+  showMoreHref,
+  allChargesHref,
   history,
   totals,
   nameOf,
@@ -42,6 +53,10 @@ export function ChargeSection({
   kept,
 }: {
   charges: ChargeView[];
+  /** All charges that belong in this list; more than `charges.length` means "Show more" is offered. */
+  total: number;
+  showMoreHref: string | null;
+  allChargesHref: string | null;
   history: Map<string, ChargeHistoryEntry[]>;
   totals: ChargeTotal[];
   nameOf: (id: string | null) => string | null;
@@ -53,12 +68,18 @@ export function ChargeSection({
 }) {
   return (
     <section aria-labelledby="charges-title" className="panel-section" data-testid="charge-section">
-      <h3 id="charges-title">Charges</h3>
+      <h3 id="charges-title">
+        Charges{" "}
+        <span className="text-muted font-normal" data-testid="charge-count">
+          ({charges.length === total ? `${total}` : `showing ${charges.length} of ${total}`})
+        </span>
+      </h3>
       {totals.length > 0 ? (
-        <dl className="charge-totals" aria-label="Charge totals on this load" data-testid="charge-totals">
+        <dl className="charge-totals" aria-label="All charges on this load" data-testid="charge-totals">
+          <p className="text-sm font-semibold">All charges on this load</p>
           {totals.map((t) => (
             <div key={t.currency}>
-              <dt>{t.currency} on this load</dt>
+              <dt>{t.currency}</dt>
               <dd>
                 <span className="charge-money">{moneyText(t.approved, t.currency)}</span> approved ·{" "}
                 <span className="charge-money">{moneyText(t.proposed, t.currency)}</span> waiting
@@ -86,6 +107,20 @@ export function ChargeSection({
           ))}
         </ol>
       )}
+      {showMoreHref ? (
+        <p className="mt-3">
+          <a href={showMoreHref} className="button-secondary" data-testid="charge-show-more">
+            Show {Math.min(10, total - charges.length)} more of {total - charges.length}
+          </a>
+        </p>
+      ) : null}
+      {allChargesHref ? (
+        <p className="mt-3 text-sm">
+          <a href={allChargesHref} data-testid="charge-all-link">
+            All charges on this load, including approved and rejected ones
+          </a>
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -124,34 +159,10 @@ function ChargeCard({
         </span>
       </div>
       <p className="charge-amount">
+        <span className="text-sm font-normal text-muted">This charge </span>
         <span className="charge-money">{moneyText(charge.amount, charge.currency)}</span>
       </p>
-      <p className="text-sm" data-testid="charge-calculation">
-        <span className="charge-money">{charge.quantity}</span> × <span className="charge-money">{moneyText(charge.unitAmount, charge.currency)}</span> ={" "}
-        <span className="charge-money">{moneyText(charge.amount, charge.currency)}</span>
-        <small>
-          {charge.taxable ? "Taxable" : "Not taxable"} · order terms version {charge.termsVersion} · calculated by FleetOps
-        </small>
-      </p>
-      <p className="text-sm text-muted">No agreed rate is recorded in FleetOps to compare with (ADR-0030, proposed).</p>
-      {charge.description ? <p className="text-sm">{charge.description}</p> : null}
-      <p className="text-sm">
-        Entered by {proposer}
-        {charge.revisesChargeId ? " · revises an earlier rejected charge" : ""}
-      </p>
-      {charge.status === "rejected" && charge.reason ? (
-        <p className="text-sm warn-text" data-testid="charge-reason">
-          Rejected: {reasonText(charge.reason)}
-        </p>
-      ) : null}
-      {(charge.status === "withdrawn" || charge.status === "voided") && charge.reason ? (
-        <p className="text-sm">Reason: {charge.reason}</p>
-      ) : null}
-      {charge.selfApproved ? (
-        <p className="text-sm warn-text">Approved by the sole approver on their own charge: {charge.selfApprovalReason}</p>
-      ) : null}
-
-      <div className="text-sm" data-testid="charge-evidence">
+      <div className="evidence-box" data-testid="charge-evidence">
         <b>Evidence</b>
         {charge.evidenceId || charge.externalReference || charge.periodStart ? (
           <ul className="evidence">
@@ -171,10 +182,9 @@ function ChargeCard({
             ) : null}
           </ul>
         ) : (
-          <span className="text-muted"> · none attached</span>
+          <p className="text-sm">None attached.</p>
         )}
       </div>
-
       {error ? (
         <p role="alert" className="work-banner" data-tone="bad" data-testid="charge-error">
           {chargeErrorMessage(error.code)}
@@ -183,7 +193,7 @@ function ChargeCard({
 
       <div className="charge-actions">
         {may("approve_charge") ? (
-          <ChargeForm action="approve" charge={charge} common={common} label="Approve" pending="Approving…" primary>
+          <ChargeForm action="approve" charge={charge} common={common} label="Approve" pending="Approving…" primary allowNext>
             {charge.selfApproval ? (
               <>
                 <p className="text-sm">
@@ -208,7 +218,7 @@ function ChargeCard({
         ) : null}
         {may("reject_charge") ? (
           <Disclosure label="Reject…" open={openForm === "reject"}>
-            <ChargeForm action="reject" charge={charge} common={common} label="Reject charge" pending="Rejecting…">
+            <ChargeForm action="reject" charge={charge} common={common} label="Reject charge" pending="Rejecting…" allowNext>
               <label className="field-label" htmlFor={`reject-${charge.id}`}>
                 Reason
               </label>
@@ -239,7 +249,7 @@ function ChargeCard({
         {may("update_charge") ? (
           <Disclosure label="Change amount…" open={openForm === "update"}>
             <AmountFields charge={charge} kept={kept?.action === "update" ? kept : null} />
-            <ChargeForm action="update" charge={charge} common={common} label="Save change" pending="Saving…" fieldsFromAbove />
+            <ChargeForm action="update" charge={charge} common={common} label="Save change" pending="Saving…" fieldsFromAbove withTerms />
           </Disclosure>
         ) : null}
         {may("withdraw_charge") ? (
@@ -266,7 +276,7 @@ function ChargeCard({
           <Disclosure label="Revise into a new charge…" open={openForm === "revise"}>
             <p className="text-sm">The rejected charge stays as it is; the revision is a new charge waiting for approval.</p>
             <AmountFields charge={charge} kept={kept?.action === "revise" ? kept : null} />
-            <ChargeForm action="revise" charge={charge} common={common} label="Enter revised charge" pending="Saving…" fieldsFromAbove />
+            <ChargeForm action="revise" charge={charge} common={common} label="Enter revised charge" pending="Saving…" fieldsFromAbove withTerms />
           </Disclosure>
         ) : null}
       </div>
@@ -278,6 +288,34 @@ function ChargeCard({
         </p>
       ) : null}
 
+      <div className="charge-details">
+        <p className="text-sm" data-testid="charge-calculation">
+          <span className="charge-money">{charge.quantity}</span> × <span className="charge-money">{moneyText(charge.unitAmount, charge.currency)}</span> ={" "}
+          <span className="charge-money">{moneyText(charge.amount, charge.currency)}</span>
+          <small>
+            {charge.taxable ? "Taxable" : "Not taxable"} · order terms version {charge.termsVersion} · calculated by FleetOps
+          </small>
+        </p>
+        <p className="text-sm text-muted">No agreed rate is recorded for this charge.</p>
+        {charge.description ? <p className="text-sm">{charge.description}</p> : null}
+        <p className="text-sm">
+          Entered by {proposer}
+          {charge.revisesChargeId ? " · revises an earlier rejected charge" : ""}
+        </p>
+        {charge.status === "rejected" && charge.reason ? (
+          <p className="text-sm warn-text" data-testid="charge-reason">
+            Rejected: {reasonText(charge.reason)}
+          </p>
+        ) : null}
+        {(charge.status === "withdrawn" || charge.status === "voided") && charge.reason ? (
+          <p className="text-sm" data-testid="charge-reason">
+            Reason: {charge.reason}
+          </p>
+        ) : null}
+        {charge.selfApproved ? (
+          <p className="text-sm warn-text">Approved by the sole approver on their own charge: {charge.selfApprovalReason}</p>
+        ) : null}
+      </div>
       {history.length > 0 ? (
         <details className="charge-history">
           <summary>History ({history.length})</summary>
@@ -362,6 +400,8 @@ function ChargeForm({
   pending,
   primary = false,
   fieldsFromAbove = false,
+  withTerms = false,
+  allowNext = false,
   children,
 }: {
   action: string;
@@ -371,6 +411,9 @@ function ChargeForm({
   pending: string;
   primary?: boolean;
   fieldsFromAbove?: boolean;
+  withTerms?: boolean;
+  /** Only decisions (approve, reject) move on to the next charge. */
+  allowNext?: boolean;
   children?: React.ReactNode;
 }) {
   return (
@@ -379,19 +422,33 @@ function ChargeForm({
       <input type="hidden" name="chargeId" value={charge.id} />
       <input type="hidden" name="expectedVersion" value={charge.version} />
       <input type="hidden" name="idempotencyKey" value={randomUUID()} />
-      <input type="hidden" name="itemId" value={common.itemId} />
-      <input type="hidden" name="back" value={common.back} />
-      {common.nextItem ? <input type="hidden" name="nextItem" value={common.nextItem} /> : null}
+      <input type="hidden" name="origin" value={common.origin} />
+      <input type="hidden" name="shown" value={common.shown} />
+      {common.itemId ? <input type="hidden" name="itemId" value={common.itemId} /> : null}
+      {common.back !== null ? <input type="hidden" name="back" value={common.back} /> : null}
+      {withTerms ? <input type="hidden" name="termsVersion" value={common.termsVersion ?? charge.termsVersion} /> : null}
+      {common.next && allowNext ? (
+        <>
+          <input type="hidden" name="nextItem" value={common.next.item} />
+          <input type="hidden" name="nextPage" value={common.next.page} />
+        </>
+      ) : null}
       {children}
+      {withTerms ? (
+        <p className="text-sm text-muted" data-testid="charge-terms-version">
+          Entered against the order&apos;s commercial terms version {common.termsVersion ?? charge.termsVersion}. If the terms change
+          before you save, FleetOps asks you to review them first.
+        </p>
+      ) : null}
+      {common.next && allowNext ? (
+        <label className="check-line">
+          <input type="checkbox" name="then" value="next" defaultChecked /> Then open the next charge to decide ({common.next.label})
+        </label>
+      ) : null}
       <div className="actions">
         <SubmitButton className={primary ? "button-primary" : "button-secondary"} pending={pending}>
           {label}
         </SubmitButton>
-        {common.nextItem ? (
-          <SubmitButton className="button-secondary" pending={pending} name="then" value="next">
-            {label} and open next
-          </SubmitButton>
-        ) : null}
       </div>
     </form>
   );

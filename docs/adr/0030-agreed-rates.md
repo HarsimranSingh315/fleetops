@@ -58,3 +58,24 @@ one out of a PDF without review, would give accounting a number nobody agreed to
 1. Do carriers agree rates per load (rate confirmation), per customer, or both?
 2. Which units matter first: per load, per mile or km, per hour of detention?
 3. Who enters agreed rates today: dispatch when booking, or accounting when billing?
+
+## Codex recommendations (18 Dec 2026), pending founder and carrier confirmation
+
+Recorded as recommendations only. Nothing here is built until the founder approves this ADR and a carrier confirms
+how they agree rates. They refine the proposal above; they do not replace the open questions.
+
+| Topic | Recommendation |
+| --- | --- |
+| Per customer or per load | Both: a **customer rate template** (standard rates) and an **order-specific agreement snapshot** taken when the order is booked. |
+| Which one wins | An order-specific agreement that a person has **explicitly confirmed** takes precedence over the customer template. An override is always explicit, never inferred. |
+| Missing agreement | The charge shows **"Agreement not recorded"**. Nothing is guessed. |
+| Units | Flat per load, per mile, per kilometre and per hour first. |
+| Who enters, who checks | Dispatch enters the agreed rates at booking; accounting verifies them. Changes are **versioned amendments with a reason**. |
+| Currency | CAD and USD kept separate. **No automatic currency conversion.** |
+| Rates read from documents | A rate taken from a rate confirmation or other document counts only after a person confirms it. |
+| Totals | Show **agreed**, **proposed** and **approved** totals separately. |
+| Revenue recovery | Detect missing charges (agreed but never charged) and unexpected charges (charged but not agreed), and calculate potential missed revenue (PB-08). |
+
+Effect on the proposal above, if approved: decision 2's `customer_default` source becomes the customer rate
+template; decision 1's rate lines become the order-specific snapshot; units add `km` and `hour` as first units; the
+charge panel's "No agreed rate is recorded" text becomes "Agreement not recorded".

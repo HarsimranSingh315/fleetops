@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
 
-import { chargeErrorMessage, type ChargeForm, chargesForItem, type ChargeView, checkChargeForm, reasonText } from "../src/lib/charges.ts";
+import { chargeErrorMessage, type ChargeForm, chargesForItem, chargesShown, type ChargeView, checkChargeForm, orderCharges, reasonText } from "../src/lib/charges.ts";
 
 const charge = (id: string, status: string, changedAt: string, revisesChargeId: string | null = null) =>
   ({ id, status, changedAt, revisesChargeId }) as ChargeView;
 const form = (over: Partial<ChargeForm> = {}): ChargeForm => ({
+  termsVersion: 1,
   loadId: "0d4f6c1e-2b7a-4c55-9a51-3f7e8b9c0a12",
   chargeId: "1d4f6c1e-2b7a-4c55-9a51-3f7e8b9c0a12",
   expectedVersion: 1,
@@ -36,6 +37,40 @@ describe("charges on a work item", () => {
       chargesForItem(all, ["pending"]).map((c) => c.id),
       ["pending", "open-rejected"],
     );
+  });
+});
+
+describe("charge lists stay complete and bounded", () => {
+  it("FIN01_noChargeIsDroppedTheBlockersOwnComeFirstAndTheLoadPageListsEverything", () => {
+    const all = [
+      ...Array.from({ length: 50 }, (_, i) => charge(`toll-${i}`, "proposed", `2026-12-17T10:${String(i).padStart(2, "0")}:00Z`)),
+      charge("rejected-detention", "rejected", "2026-12-18T09:00:00Z"),
+      charge("approved-line-haul", "approved", "2026-12-16T10:00:00Z"),
+    ];
+    const named = all.slice(0, 50).map((c) => c.id);
+    const forItem = orderCharges(all, named);
+    assert.equal(forItem.length, 51, "every named charge plus the unrevised rejection");
+    assert.equal(forItem.at(-1)!.id, "rejected-detention", "the blocker's own charges come before old rejections");
+    const forLoad = orderCharges(all, [], true);
+    assert.equal(forLoad.length, 52);
+    assert.deepEqual(forLoad.slice(0, 2).map((c) => c.id), ["toll-49", "toll-48"], "pending first, newest first");
+    assert.equal(forLoad[50]!.id, "rejected-detention");
+    assert.equal(forLoad[51]!.id, "approved-line-haul");
+  });
+
+  it("FIN01_chargesAreShownTenAtATimeAndNeverMoreThan200", () => {
+    assert.equal(chargesShown(undefined), 10);
+    assert.equal(chargesShown("20"), 20);
+    assert.equal(chargesShown("15"), 20);
+    assert.equal(chargesShown("0"), 10);
+    assert.equal(chargesShown("999"), 200);
+    assert.equal(chargesShown("abc"), 10);
+  });
+
+  it("FIN04_revisionsAndChangesCarryTheTermsVersionThePersonSaw", () => {
+    assert.equal(checkChargeForm("revise", form({ termsVersion: 2 }), false), null);
+    assert.equal(checkChargeForm("revise", form({ termsVersion: -1 }), false), "invalid-request");
+    assert.equal(checkChargeForm("update", form({ termsVersion: 0 }), false), "invalid-request");
   });
 });
 

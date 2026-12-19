@@ -1,0 +1,330 @@
+import type { Browser, Page } from "@playwright/test";
+
+import { evidencePath } from "./evidence";
+import { expect, test } from "./fixtures";
+
+// PB-02b.1 corrections (#190, Codex review of 18 Dec 2026): charge lists, recovery of rejected charges, terms that
+// change while someone is editing, and the sole-approver exception. Real API commands on SYNTHETIC charges seeded
+// by e2e/seed-work.mjs (SYN-W201..W212 in e2e-work, SYN-S301 in e2e-solo). Kept in its own file so a failure here
+// never skips the PB-02 tests in work.spec.ts. Synthetic data only.
+const enabled = process.env.E2E_SIGN_IN === "1";
+const SIGN_IN_HOST = "oidc.fleetops.test";
+const API = process.env.FLEETOPS_API_URL ?? "http://localhost:8080";
+const OIDC = process.env.TEST_OIDC_HTTP ?? "http://localhost:4000";
+const OWNER = "auth0|e2e-work-owner";
+const DISPATCHER = "auth0|e2e-work-dispatcher";
+const ACCOUNTING = "auth0|e2e-work-accounting";
+const SOLO = "auth0|e2e-solo-owner";
+const WORK_ORG = "E2E Work Carrier";
+const DESKTOP = { width: 1350, height: 950 };
+
+test.describe.configure({ mode: "serial" });
+test.beforeEach(({}, testInfo) => {
+  test.skip(!enabled, "Needs the test sign-in server, the API and the seeded work (set E2E_SIGN_IN=1)");
+  test.skip(testInfo.project.name !== "desktop", "Widths are set inside each test; runs once, in the desktop project");
+});
+
+async function signedIn(browser: Browser, subject: string, path: string, organization = WORK_ORG): Promise<Page> {
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    viewport: DESKTOP,
+  });
+  const page = await context.newPage();
+  await page.goto(path);
+  await signIn(page, subject);
+  const select = page.getByLabel("Organization", { exact: true });
+  if (await select.isVisible()) {
+    await select.selectOption({ label: organization });
+    await page.getByRole("button", { name: "Change organization" }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith("/api/"));
+  }
+  await page.goto(path);
+  return page;
+}
+
+async function signIn(page: Page, subject: string) {
+  await expect.poll(() => new URL(page.url()).hostname).toBe(SIGN_IN_HOST);
+  await page.fill('input[name="login"]', subject);
+  await page.fill('input[name="password"]', "synthetic-test-only");
+  await page.click('button[type="submit"]');
+  await page.waitForURL((url) => url.host === new URL(test.info().project.use.baseURL!).host);
+}
+
+/** The API as a synthetic member, for the changes another person makes meanwhile (terms, policy) and for checks. */
+async function api(subject: string, slug: string, method: string, path: string, body?: unknown) {
+  const minted = await fetch(`${OIDC}/__test/access-token`, {
+    method: "POST",
+    body: JSON.stringify({ sub: subject }),
+  });
+  const token = (await minted.json()).access_token as string;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/json",
+  };
+  const me = await (await fetch(`${API}/api/v1/me`, { headers })).json();
+  headers["FleetOps-Organization"] = me.memberships.find(
+    (m: { organizationSlug: string }) => m.organizationSlug === slug,
+  ).organizationId;
+  if (method !== "GET") headers["Idempotency-Key"] = crypto.randomUUID();
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(`${API}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  expect(response.ok, `${method} ${path}: ${response.status} ${text.slice(0, 300)}`).toBe(true);
+  return text ? JSON.parse(text) : null;
+}
+
+async function loadOf(reference: string): Promise<{ loadId: string; orderId: string }> {
+  const loads = await api(OWNER, "e2e-work", "GET", "/api/v1/loads");
+  return loads.find((l: { orderReference: string }) => l.orderReference === reference);
+}
+
+const workRow = (page: Page, load: string) =>
+  page.getByTestId("work-row").filter({ hasText: load }).filter({ hasText: "Charges waiting for approval" });
+const cards = (page: Page) => page.getByTestId("charge-section").getByTestId("charge");
+const boardRow = (page: Page, reference: string) =>
+  page.getByTestId("board-row").filter({
+    has: page.getByRole("rowheader", { name: reference, exact: true }),
+  });
+
+test("FIN01_noChargeIsHiddenWith9_20Or50ChargesOnALoad", async ({ browser }) => {
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W201");
+  await workRow(page, "SYN-W201").getByRole("link").click();
+  await expect(page.getByTestId("charge-count")).toHaveText("(9)");
+  await expect(cards(page)).toHaveCount(9);
+  await expect(page.getByTestId("charge-show-more")).toHaveCount(0);
+
+  await page.goto("/work?view=all&q=SYN-W203");
+  await workRow(page, "SYN-W203").getByRole("link").click();
+  await expect(page.getByTestId("charge-count")).toHaveText("(showing 10 of 50)");
+  await expect(cards(page)).toHaveCount(10);
+  for (let shown = 10; shown < 50; shown += 10) {
+    await expect(page.getByTestId("charge-show-more")).toHaveText(`Show 10 more of ${50 - shown}`);
+    await page.getByTestId("charge-show-more").click();
+    await expect(cards(page)).toHaveCount(shown + 10);
+  }
+  await expect(page.getByTestId("charge-count")).toHaveText("(50)");
+  await expect(page.getByTestId("charge-show-more")).toHaveCount(0);
+  // Every toll is there, the first one entered included (newest first, so it is last).
+  await expect(cards(page).last()).toContainText("USD 11.00");
+  await expect(page.getByTestId("charge-totals")).toContainText("All charges on this load");
+  await page.screenshot({ path: evidencePath("charges-50-1350.png") });
+
+  // The load's own charge page pages the same way.
+  await page.goto("/work?view=all&q=SYN-W202");
+  await workRow(page, "SYN-W202").getByRole("link").click();
+  await page.getByTestId("charge-all-link").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Charges · SYN-W202" })).toBeVisible();
+  await expect(page.getByTestId("charge-count")).toHaveText("(showing 10 of 20)");
+  await page.getByTestId("charge-show-more").click();
+  await expect(page.getByTestId("charge-count")).toHaveText("(20)");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(cards(page).first()).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: evidencePath("charges-load-390.png") });
+  await page.context().close();
+});
+
+test("FIN04_openingTheNextChargeKeepsTheSearchAndNeverApprovesIt", async ({ browser }) => {
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W20");
+  const first = workRow(page, "SYN-W20").first();
+  await first.getByRole("link").click();
+  const before = new URL(page.url()).searchParams.get("item");
+  const heading = (await page.getByTestId("work-panel").getByRole("heading", { level: 2 }).textContent())!.trim();
+  const card = cards(page).first();
+  await expect(
+    card.getByRole("checkbox", {
+      name: /Then open the next charge to decide \(SYN-W20\d, Charges waiting for approval\)/,
+    }),
+  ).toBeChecked();
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByTestId("work-done")).toContainText("Charge approved");
+  const after = new URL(page.url());
+  expect(after.searchParams.get("item")).not.toBe(before);
+  expect(after.searchParams.get("q")).toBe("SYN-W20");
+  const next = (await page.getByTestId("work-panel").getByRole("heading", { level: 2 }).textContent())!.trim();
+  expect(next).not.toBe(heading);
+  // The next load's charges are only opened: nothing on it is approved.
+  await expect(page.getByTestId("charge-totals")).toContainText("USD 0.00 approved");
+  await expect(cards(page).filter({ hasText: "Approved" })).toHaveCount(0);
+  await page.context().close();
+});
+
+test("FIN04_aRejectedDetentionIsFoundFromTheLoadAndRevisedAfterTermsChanged", async ({ browser }) => {
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W211");
+  await workRow(page, "SYN-W211").getByRole("link").click();
+  const detention = cards(page).filter({ hasText: "Detention" }).first();
+  await expect(detention.getByTestId("charge-evidence")).not.toContainText("None attached");
+  await detention.getByText("Reject…").click();
+  await detention.getByLabel("Reason", { exact: true }).selectOption("not_supported_by_evidence");
+  await detention.getByRole("button", { name: "Reject charge", exact: true }).click();
+  await expect(page.getByTestId("work-done")).toContainText("Charge rejected");
+
+  // The line haul is approved and the detention rejected: no charge blocker is left in Action Required...
+  await page.goto("/work?view=all&q=SYN-W211");
+  await expect(workRow(page, "SYN-W211")).toHaveCount(0);
+  // ...but the load's charges stay reachable from the dispatch board.
+  await page.goto("/dispatch");
+  await boardRow(page, "SYN-W211").getByTestId("board-charges").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Charges · SYN-W211" })).toBeVisible();
+  await expect(page.getByTestId("charge-count")).toHaveText("(2)");
+  const rejected = cards(page).filter({ hasText: "Rejected" }).first();
+  await expect(rejected).toContainText("Detention");
+  await expect(rejected.getByTestId("charge-reason")).toContainText("Not supported by the evidence");
+  await rejected.getByText("Revise into a new charge…").click();
+  await expect(rejected.getByTestId("charge-terms-version")).toContainText("terms version 1");
+  await rejected.getByLabel(/Unit amount/).fill("80.00");
+
+  // Meanwhile, the owner amends the order's commercial terms.
+  const { orderId } = await loadOf("SYN-W211");
+  const terms = await api(OWNER, "e2e-work", "GET", `/api/v1/orders/${orderId}/terms`);
+  await api(OWNER, "e2e-work", "POST", `/api/v1/orders/${orderId}/terms`, {
+    reason: "entry_error",
+    expectedVersion: terms.current.version,
+  });
+
+  await rejected.getByRole("button", { name: "Enter revised charge", exact: true }).click();
+  await expect(page.getByTestId("charge-error")).toContainText("commercial terms changed");
+  const again = cards(page).filter({ hasText: "Rejected" }).first();
+  await expect(again.getByTestId("charge-terms-version")).toContainText(`terms version ${terms.current.version + 1}`);
+  await expect(again.getByLabel(/Unit amount/)).toHaveValue("80.00");
+  await page.screenshot({
+    path: evidencePath("charges-stale-terms-1350.png"),
+    fullPage: true,
+  });
+  await again.getByRole("button", { name: "Enter revised charge", exact: true }).click();
+  await expect(page.getByTestId("charges-done")).toContainText("Revised charge entered");
+
+  await expect(page.getByTestId("charge-count")).toHaveText("(3)");
+  await expect(cards(page).filter({ hasText: "Rejected" })).toHaveCount(1);
+  const revision = cards(page).filter({ hasText: "Waiting for approval" }).first();
+  await expect(revision).toContainText("USD 160.00");
+  await expect(revision).toContainText("revises an earlier rejected charge");
+  await page.screenshot({
+    path: evidencePath("charges-recovered-1350.png"),
+    fullPage: true,
+  });
+  await page.context().close();
+});
+
+test("FIN04_dispatchChangesAndWithdrawsItsOwnTollsAndAccountingVoidsWithAReason", async ({ browser }) => {
+  const dispatch = await signedIn(browser, DISPATCHER, "/dispatch");
+  await boardRow(dispatch, "SYN-W212").getByTestId("board-charges").click();
+  await expect(dispatch.getByRole("heading", { level: 1, name: "Charges · SYN-W212" })).toBeVisible();
+  const change = cards(dispatch).filter({ hasText: "USD 41.00" });
+  await change.getByText("Change amount…").click();
+  await change.getByLabel(/Unit amount/).fill("45.00");
+  await change.getByRole("button", { name: "Save change", exact: true }).click();
+  await expect(dispatch.getByTestId("charges-done")).toContainText("Charge changed");
+  await expect(cards(dispatch).filter({ hasText: "USD 45.00" })).toContainText("Waiting for approval");
+
+  const withdraw = cards(dispatch).filter({ hasText: "USD 42.00" });
+  await withdraw.getByText("Withdraw…").click();
+  await withdraw.getByLabel(/Reason/).fill("Synthetic: entered twice by mistake");
+  await withdraw.getByRole("button", { name: "Withdraw charge", exact: true }).click();
+  await expect(dispatch.getByTestId("charges-done")).toContainText("Charge withdrawn");
+  await expect(cards(dispatch).filter({ hasText: "USD 42.00" })).toContainText("Withdrawn");
+  // Dispatch can't void or approve.
+  await expect(dispatch.getByText("Void…")).toHaveCount(0);
+  await dispatch.context().close();
+
+  const { loadId } = await loadOf("SYN-W212");
+  const page = await signedIn(browser, ACCOUNTING, `/charges/${loadId}`);
+  const haul = cards(page).filter({ hasText: "USD 1,800.00" });
+  await haul.getByText("Void…").click();
+  // The reason is required: the form is not sent without it.
+  await haul.getByRole("button", { name: "Void charge", exact: true }).click();
+  await expect(haul).toContainText("Approved");
+  await haul.getByLabel(/Reason/).fill("Synthetic: load cancelled by the customer");
+  await haul.getByRole("button", { name: "Void charge", exact: true }).click();
+  await expect(page.getByTestId("charges-done")).toContainText("Charge voided");
+  await expect(cards(page).filter({ hasText: "USD 1,800.00" })).toContainText("Voided");
+  await page.context().close();
+});
+
+test("FIN04_theSoleApproverExceptionIsOffUntilTheOwnerTurnsItOnAndThenNeedsAReason", async ({ browser }) => {
+  const policy = await api(SOLO, "e2e-solo", "GET", "/api/v1/billing/policy");
+  if (policy.selfApprovalEnabled) {
+    await api(SOLO, "e2e-solo", "PUT", "/api/v1/billing/policy", {
+      selfApprovalEnabled: false,
+      expectedVersion: policy.version,
+    });
+  }
+  const page = await signedIn(browser, SOLO, "/work?view=all&q=SYN-S301", "E2E Solo Carrier");
+  await workRow(page, "SYN-S301").getByRole("link").click();
+  const card = cards(page).first();
+  await expect(card).toContainText("Entered by You");
+  await expect(card.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+
+  const current = await api(SOLO, "e2e-solo", "GET", "/api/v1/billing/policy");
+  await api(SOLO, "e2e-solo", "PUT", "/api/v1/billing/policy", {
+    selfApprovalEnabled: true,
+    reason: "Synthetic: one-person carrier",
+    expectedVersion: current.version,
+  });
+  await page.reload();
+  const own = cards(page).first();
+  const why = own.getByLabel(/Why approve it yourself\?/);
+  await expect(why).toBeVisible();
+  await own.getByRole("button", { name: "Approve", exact: true }).click();
+  // Required: nothing is sent without the explanation.
+  await expect(own).toContainText("Waiting for approval");
+  await why.fill("Synthetic: I am the only person here who can approve");
+  await page.screenshot({
+    path: evidencePath("charges-sole-approver-1350.png"),
+    fullPage: true,
+  });
+  await own.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByTestId("work-done")).toContainText("Charge approved");
+
+  const { loadId } = (await api(SOLO, "e2e-solo", "GET", "/api/v1/loads")).find(
+    (l: { orderReference: string }) => l.orderReference === "SYN-S301",
+  );
+  const list = await api(SOLO, "e2e-solo", "GET", `/api/v1/loads/${loadId}/charges`);
+  expect(list.items[0].status).toBe("approved");
+  expect(list.items[0].selfApproved).toBe(true);
+  await page.context().close();
+});
+
+test("UX05_anExpiredSessionSavesNothingAndAResentDecisionIsAppliedOnce", async ({ browser }) => {
+  const { loadId } = await loadOf("SYN-W201");
+  const page = await signedIn(browser, ACCOUNTING, `/charges/${loadId}`);
+  const firstId = (await cards(page).first().getAttribute("data-charge"))!;
+  const approved = async () => {
+    const detail = await api(OWNER, "e2e-work", "GET", `/api/v1/loads/${loadId}/charges/${firstId}`);
+    return detail.history.filter((h: { status: string }) => h.status === "approved").length;
+  };
+
+  // The session ends while the page is open: the decision is not saved and the person signs in again.
+  await page.context().clearCookies();
+  await cards(page).first().getByRole("button", { name: "Approve", exact: true }).click();
+  await expect.poll(() => new URL(page.url()).hostname).toBe(SIGN_IN_HOST);
+  expect(await approved()).toBe(0);
+  await signIn(page, ACCOUNTING);
+  await page.goto(`/charges/${loadId}`);
+  const select = page.getByLabel("Organization", { exact: true });
+  if (await select.isVisible()) {
+    await select.selectOption({ label: WORK_ORG });
+    await page.getByRole("button", { name: "Change organization" }).click();
+    await page.goto(`/charges/${loadId}`);
+  }
+
+  // Approve, then go back and send the same form again: it is applied once.
+  const card = page.locator(`[data-charge="${firstId}"]`);
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByTestId("charges-done")).toContainText("Charge approved");
+  await page.goBack();
+  const resent = page.locator(`[data-charge="${firstId}"]`).getByRole("button", { name: "Approve", exact: true });
+  if (await resent.isVisible()) {
+    await resent.click();
+    await expect(page.getByTestId("charges-done").or(page.getByTestId("charge-error"))).toBeVisible();
+  }
+  expect(await approved()).toBe(1);
+  await page.context().close();
+});

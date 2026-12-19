@@ -35,3 +35,8 @@ work-charge-revised-1350.png
 work-charge-stale-1350.png
 work-charge-390.png
 work-charge-1024.png
+charges-50-1350.png
+charges-load-390.png
+charges-stale-terms-1350.png
+charges-recovered-1350.png
+charges-sole-approver-1350.png

@@ -310,13 +310,13 @@ test("UX05_anExpiredSessionSavesNothingAndAResentDecisionIsAppliedOnce", async (
 
   // The session ends while the page is open: the decision is not saved and the person signs in again.
   await page.context().clearCookies();
-  await cards(page).first().getByRole("button", { name: "Approve", exact: true }).click();
-  // The person is sent to sign in (not back to the charge page with a "done" banner), and nothing was saved.
-  const start = page.url();
-  await expect.poll(() => page.url(), { timeout: 10_000 }).not.toBe(start);
+  const left = (await page.context().cookies()).map((c) => `${c.name}@${c.domain}`);
+  expect(left, "no cookies left after the session ends").toEqual([]);
+  await Promise.all([page.waitForEvent("framenavigated"), cards(page).first().getByRole("button", { name: "Approve", exact: true }).click()]);
   await page.waitForLoadState();
-  expect(page.url(), "sent to sign in, not back to the charge page").not.toContain("/charges/");
-  expect(await approved()).toBe(0);
+  const landed = page.url();
+  expect(await approved(), `nothing is saved without a session (landed on ${landed})`).toBe(0);
+  expect(landed, "sent to sign in, not back to the charge page").not.toContain("/charges/");
   await page.goto("/work");
   await signIn(page, ACCOUNTING);
   const select = page.getByLabel("Organization", { exact: true });

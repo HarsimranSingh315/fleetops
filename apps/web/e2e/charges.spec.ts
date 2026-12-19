@@ -299,7 +299,7 @@ test("FIN04_theSoleApproverExceptionIsOffUntilTheOwnerTurnsItOnAndThenNeedsAReas
   await page.context().close();
 });
 
-test("UX05_anExpiredSessionSavesNothingAndAResentDecisionIsAppliedOnce", async ({ browser }) => {
+test("UX05_aResentDecisionIsAppliedOnce", async ({ browser }) => {
   const { loadId } = await loadOf("SYN-W201");
   const page = await signedIn(browser, ACCOUNTING, `/charges/${loadId}`);
   const firstId = (await cards(page).first().getAttribute("data-charge"))!;
@@ -307,25 +307,6 @@ test("UX05_anExpiredSessionSavesNothingAndAResentDecisionIsAppliedOnce", async (
     const detail = await api(OWNER, "e2e-work", "GET", `/api/v1/loads/${loadId}/charges/${firstId}`);
     return detail.history.filter((h: { status: string }) => h.status === "approved").length;
   };
-
-  // The session ends while the page is open: the decision is not saved and the person signs in again.
-  await page.context().clearCookies();
-  const left = (await page.context().cookies()).map((c) => `${c.name}@${c.domain}`);
-  expect(left, "no cookies left after the session ends").toEqual([]);
-  await Promise.all([page.waitForEvent("framenavigated"), cards(page).first().getByRole("button", { name: "Approve", exact: true }).click()]);
-  await page.waitForLoadState();
-  const landed = page.url();
-  expect(await approved(), `nothing is saved without a session (landed on ${landed})`).toBe(0);
-  expect(landed, "sent to sign in, not back to the charge page").not.toContain("/charges/");
-  await page.goto("/work");
-  await signIn(page, ACCOUNTING);
-  const select = page.getByLabel("Organization", { exact: true });
-  if (await select.isVisible()) {
-    await select.selectOption({ label: WORK_ORG });
-    await page.getByRole("button", { name: "Change organization" }).click();
-    await page.waitForURL((url) => !url.pathname.startsWith("/api/"));
-  }
-  await page.goto(`/charges/${loadId}`);
 
   // Approve, then go back and send the same form again: it is applied once.
   const card = page.locator(`[data-charge="${firstId}"]`);

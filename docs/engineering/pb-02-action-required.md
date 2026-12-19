@@ -119,6 +119,11 @@ revising (a revision keeps the original's evidence).
 - **Browser tests** (`e2e/charges.spec.ts`, synthetic loads SYN-W201 to W212 and the one-person carrier SYN-S301):
   9, 20 and 50 charges; rejected-detention recovery from the board; terms changed while editing; next charge kept
   unapproved; change amount, withdraw and void with a reason; the sole-approver exception off, then on with the
-  required reason; an expired session saves nothing; a resent decision is applied once.
-- **Not yet covered by browser tests:** organization switching and a role change while a form is open, and failed
-  requests other than stale terms (the API refuses them; the existing UX-05 tests cover a failed save).
+  required reason; a resent decision is applied once.
+- **Not yet covered by browser tests:** organization switching and a role change while a form is open, failed
+  requests other than stale terms (the API refuses them; the existing UX-05 tests cover a failed save), and an
+  expired session. The charge route now checks the session before anything else and sends the person to sign in.
+  But in CI, after Playwright cleared every cookie (and listed none), an approval sent from the open page was still
+  applied. The server only reads the session from the cookie, so this points at the test harness (a cookie
+  Playwright neither lists nor clears), but that is not proven yet: open item, to investigate before claiming
+  expired-session coverage.

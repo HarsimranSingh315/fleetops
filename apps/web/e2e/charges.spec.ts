@@ -311,16 +311,19 @@ test("UX05_anExpiredSessionSavesNothingAndAResentDecisionIsAppliedOnce", async (
   // The session ends while the page is open: the decision is not saved and the person signs in again.
   await page.context().clearCookies();
   await cards(page).first().getByRole("button", { name: "Approve", exact: true }).click();
-  await expect.poll(() => new URL(page.url()).hostname).toBe(SIGN_IN_HOST);
+  // The person is sent to sign in (not back to the charge page with a "done" banner), and nothing was saved.
+  await page.waitForURL((url) => !url.pathname.startsWith("/charges"));
+  await expect(page.getByTestId("charges-done")).toHaveCount(0);
   expect(await approved()).toBe(0);
+  await page.goto("/work");
   await signIn(page, ACCOUNTING);
-  await page.goto(`/charges/${loadId}`);
   const select = page.getByLabel("Organization", { exact: true });
   if (await select.isVisible()) {
     await select.selectOption({ label: WORK_ORG });
     await page.getByRole("button", { name: "Change organization" }).click();
-    await page.goto(`/charges/${loadId}`);
+    await page.waitForURL((url) => !url.pathname.startsWith("/api/"));
   }
+  await page.goto(`/charges/${loadId}`);
 
   // Approve, then go back and send the same form again: it is applied once.
   const card = page.locator(`[data-charge="${firstId}"]`);

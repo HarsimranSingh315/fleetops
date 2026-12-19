@@ -46,7 +46,8 @@ const row = (page: Page, load: string, blocker: string) =>
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 test("FIN02_workspaceShowsWhyEachDeliveredLoadIsNotReadyAndWhoFixesItAtEveryWidth", async ({ browser }) => {
-  const page = await signedIn(browser, ACCOUNTING, "/work?view=all");
+  // Searched to SYN-W10x: later seeded loads (SYN-W2xx, #190) would push some of these onto page 2.
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W10");
   await expect(page.getByTestId("work-row").first()).toBeVisible();
   expect(await page.getByTestId("work-row").count()).toBeGreaterThanOrEqual(6);
   for (const load of ["SYN-W101", "SYN-W102", "SYN-W103", "SYN-W104", "SYN-W105", "SYN-W106"]) {

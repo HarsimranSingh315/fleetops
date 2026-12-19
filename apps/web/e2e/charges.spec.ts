@@ -181,11 +181,17 @@ test("FIN04_aRejectedDetentionIsFoundFromTheLoadAndRevisedAfterTermsChanged", as
   await expect(rejected.getByTestId("charge-terms-version")).toContainText("terms version 1");
   await rejected.getByLabel(/Unit amount/).fill("80.00");
 
-  // Meanwhile, the owner amends the order's commercial terms.
+  // Meanwhile, the owner updates the customer's payment terms and amends the order's commercial terms to match.
+  const customers = await api(OWNER, "e2e-work", "GET", "/api/v1/customers?q=Recovery");
+  const listed = (Array.isArray(customers) ? customers : customers.items).find(
+    (c: { legalName: string }) => c.legalName === "Synthetic Recovery Freight Ltd.",
+  );
+  const profile = await api(OWNER, "e2e-work", "GET", `/api/v1/customers/${listed.customerId}`);
+  await api(OWNER, "e2e-work", "PUT", `/api/v1/customers/${listed.customerId}`, { ...profile, paymentTermsDays: 45, version: profile.version });
   const { orderId } = await loadOf("SYN-W211");
   const terms = await api(OWNER, "e2e-work", "GET", `/api/v1/orders/${orderId}/terms`);
   await api(OWNER, "e2e-work", "POST", `/api/v1/orders/${orderId}/terms`, {
-    reason: "entry_error",
+    reason: "customer_profile_updated",
     expectedVersion: terms.current.version,
   });
 

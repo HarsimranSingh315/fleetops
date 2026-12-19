@@ -186,7 +186,10 @@ async function main() {
   }
   // Rejected-charge recovery: an approved line haul and a proposed detention at delivery (accounting rejects it in
   // the browser test, then finds it again from the load and revises it).
-  const w211 = await deliveredLoad(DISPATCHER, OWNER, "SYN-W211", usdCustomer, 2);
+  // Its own customer, so the browser test can update that customer's profile (and then the order's terms) without
+  // touching the terms of any other seeded order.
+  const recoveryCustomer = await customer(OWNER, "Synthetic Recovery Freight Ltd.", "USD", "ap@recovery-freight.example.test");
+  const w211 = await deliveredLoad(DISPATCHER, OWNER, "SYN-W211", recoveryCustomer, 2);
   const haul = await api(DISPATCHER, "POST", `/api/v1/loads/${w211.loadId}/charges`, line("2100.00", "USD"));
   await api(ACCOUNTING, "POST", `/api/v1/loads/${w211.loadId}/charges/${haul.id}/approve`, { expectedVersion: haul.version });
   const detentionStart = new Date(Date.now() - 2 * 86_400_000);
@@ -212,7 +215,7 @@ async function main() {
   await api(DISPATCHER, "POST", `/api/v1/loads/${w212}/charges`, toll("42.00", "USD", "Synthetic toll to withdraw"));
 
   // Claims, so "My work" and "Waiting on others" have something: accounting takes the USD approval.
-  const list = await api(ACCOUNTING, "GET", "/api/v1/work/action-required?size=200");
+  const list = await api(ACCOUNTING, "GET", "/api/v1/work/action-required?size=200&q=SYN-W102");
   const pending = list.items.find((i) => i.loadReference === "SYN-W102" && i.code === "CHARGES_PENDING");
   if (pending)
     await api(ACCOUNTING, "POST", `/api/v1/work/items/${encodeURIComponent(pending.id)}/claim`, { expectedVersion: pending.assignmentVersion });

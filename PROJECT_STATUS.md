@@ -169,7 +169,7 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    prototype.
    **16 Dec 2026:** the founder reports UX-01 **passed** (recorded on #104 as the founder's report; score sheets and
    findings not yet shared). Founder authorized PB-01 (app shell) then PB-02 (Action Required). PB-01 merged (#185, #186: CI screenshot
-   evidence, long names, role switching). **PB-02 Action Required workspace merged (#187)**; review corrections in a follow-up PR; PB-02b (charges, problems,
+   evidence, long names, role switching). **PB-02 Action Required workspace merged (#187)**; review corrections merged (#188); money display fix in review; PB-02b (charges, problems,
    documents, customer and terms) comes next, before PB-03 (founder decision, 17 Dec) on the existing API,
    with synthetic work seeded through the API in CI; gaps in [pb-02-action-required.md](docs/engineering/pb-02-action-required.md).
    **18 Dec 2026:** PB-02b.1 charge decisions in review (#190), with the Codex P0/P1 corrections: charges ten at a

@@ -25,6 +25,10 @@ no participant scores or notes are stored. Still pending: ADR-0027 production ac
 - Explanations no longer name roles ("a manager can reassign it" was wrong for financial items managers can't see).
 - The subtitle now says the list includes open problems on any load, not only delivered loads.
 - Phones: search stays visible, the other filters fold behind "Filters (n active)", and every view tab stays on screen.
+- Money (second review, 18 Dec): an amount is one unit that never breaks inside ("USD 1,111,111,110,111.10"); the
+  words around it wrap between units. At 320 px decimals no longer split off, and at 390 px the summary bar is no
+  longer clipped. A test checks every amount in the workspace (summary bar, table, panel) at 320, 390, 768 and
+  1350 px: one line each, never cut off by its box.
 
 ## Permissions (never decided in the browser)
 

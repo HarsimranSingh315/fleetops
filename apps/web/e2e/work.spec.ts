@@ -354,3 +354,66 @@ test("UX09_chargeDecisionsFitAPhoneAndATablet", async ({ browser }) => {
   }
   await page.context().close();
 });
+
+/**
+ * Every amount on the page ("USD 1,111,111,110,111.10"): it must sit on one line (no decimals split off) and stay
+ * inside the box that would clip it. A box that scrolls sideways (the wide table) doesn't clip, so it is skipped.
+ */
+async function moneyProblems(page: Page): Promise<{ checked: number; problems: string[] }> {
+  return page.evaluate(() => {
+    const pattern = /\b(CAD|USD) -?[\d,]+\.\d{2}\b/g;
+    const problems: string[] = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(document.querySelector("main")!, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? "";
+      for (const match of text.matchAll(pattern)) {
+        const element = node.parentElement!;
+        if (element.closest("[hidden]") || getComputedStyle(element).display === "none") continue;
+        const range = document.createRange();
+        range.setStart(node, match.index!);
+        range.setEnd(node, match.index! + match[0].length);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+        if (rects.length === 0) continue;
+        checked++;
+        const lines = new Set(rects.map((r) => Math.round(r.top)));
+        if (lines.size > 1) problems.push(`${match[0]} is split over ${lines.size} lines`);
+        const box = range.getBoundingClientRect();
+        for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+          const overflow = getComputedStyle(parent).overflowX;
+          if (overflow === "auto" || overflow === "scroll") break;
+          if (overflow === "hidden" || overflow === "clip") {
+            const edge = parent.getBoundingClientRect();
+            if (box.right > edge.right + 0.5 || box.left < edge.left - 0.5) problems.push(`${match[0]} is clipped by ${parent.className || parent.tagName}`);
+            break;
+          }
+        }
+      }
+    }
+    return { checked, problems };
+  });
+}
+
+test("UX06_everyAmountInTheWorkspaceStaysWholeAndVisibleFrom320To1350Px", async ({ browser }) => {
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W107");
+  const item = (await row(page, "SYN-W107", "Charges waiting for approval").getAttribute("data-item"))!;
+  for (const width of [320, 390, 768, 1350]) {
+    await page.setViewportSize({ width, height: 900 });
+    // The list (summary bar and table) on its own, then with the item's panel open.
+    await page.goto("/work?view=all&q=SYN-W107");
+    await expect(page.getByTestId("work-at-risk").getByTestId("at-risk-USD")).toBeVisible();
+    const list = await moneyProblems(page);
+    expect(list.checked, `${width}px list: amounts found`).toBeGreaterThanOrEqual(3);
+    expect(list.problems, `${width}px list`).toEqual([]);
+    expect(await overflow(page), `${width}px list`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: evidencePath(`work-money-list-${width}.png`), fullPage: true });
+
+    await page.goto(`/work?view=all&q=SYN-W107&item=${encodeURIComponent(item)}`);
+    await expect(page.getByTestId("work-amounts")).toContainText("USD 1,111,111,110,111.10");
+    const panel = await moneyProblems(page);
+    expect(panel.problems, `${width}px panel`).toEqual([]);
+    expect(await overflow(page), `${width}px panel`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: evidencePath(`work-money-panel-${width}.png`) });
+  }
+  await page.context().close();
+});

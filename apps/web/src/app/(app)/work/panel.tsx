@@ -149,13 +149,15 @@ export function WorkPanel({
               <dd data-testid="work-amounts">
                 {item.amounts.map((a) => (
                   <dl key={a.currency} className="amounts" aria-label={`${a.currency} amounts`}>
-                    <dt>Approved</dt>
-                    <dd className="money-wrap">{moneyText(a.approved, a.currency)}</dd>
+                    <div>
+                      <dt>Approved</dt>
+                      <dd className="amount">{moneyText(a.approved, a.currency)}</dd>
+                    </div>
                     {!isZero(a.pending) ? (
-                      <>
+                      <div>
                         <dt>Pending</dt>
-                        <dd className="money-wrap">{moneyText(a.pending, a.currency)}</dd>
-                      </>
+                        <dd className="amount">{moneyText(a.pending, a.currency)}</dd>
+                      </div>
                     ) : null}
                   </dl>
                 ))}

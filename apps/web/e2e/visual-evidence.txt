@@ -40,3 +40,11 @@ charges-load-390.png
 charges-stale-terms-1350.png
 charges-recovered-1350.png
 charges-sole-approver-1350.png
+work-money-list-320.png
+work-money-panel-320.png
+work-money-list-390.png
+work-money-panel-390.png
+work-money-list-768.png
+work-money-panel-768.png
+work-money-list-1350.png
+work-money-panel-1350.png

@@ -761,6 +761,126 @@ main:focus {
     gap: 8px;
     margin-top: 10px;
   }
+  /* PB-02b.1 charge decisions. Own class names, independent of the work list's money styles: an amount is one
+     unbreakable unit; the words around it wrap between units, so nothing is clipped at 320 px. */
+  .charge-money {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .charge-totals {
+    margin: 0 0 6px;
+  }
+  .charge-totals > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
+  .charge-totals dt {
+    color: var(--color-muted);
+  }
+  .charge-totals dd {
+    margin: 0;
+  }
+  .charges {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .charge {
+    margin-top: 10px;
+    border: 1px solid var(--color-rule);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.9rem;
+  }
+  .charge > * + * {
+    margin-top: 6px;
+  }
+  .charge-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .charge-amount {
+    font-size: 1.15rem;
+    font-weight: 650;
+  }
+  .evidence {
+    margin: 2px 0 0;
+    padding-left: 1.1rem;
+    list-style: disc;
+  }
+  .evidence a,
+  .charge-form summary,
+  .charge-history summary {
+    color: var(--color-link);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .charge-actions > * + * {
+    margin-top: 8px;
+  }
+  .charge-form summary {
+    display: inline-block;
+    padding: 4px 0;
+    font-weight: 550;
+  }
+  .charge-form[open] {
+    border-left: 3px solid var(--color-rule);
+    padding-left: 10px;
+  }
+  .field-label {
+    display: block;
+    margin-top: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  /* Evidence is what an approver checks first: its own box, straight under the amount. */
+  .evidence-box {
+    border: 1px solid #9acbbb;
+    border-radius: 6px;
+    background: #f5faf9;
+    padding: 8px 10px;
+  }
+  .charge-details {
+    border-top: 1px dashed var(--color-rule);
+    padding-top: 6px;
+  }
+  .charge-details > * + * {
+    margin-top: 4px;
+  }
+  .check-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 0.85rem;
+  }
+  .charges-page {
+    padding: 0 17px 17px;
+  }
+  /* Charge review needs room on desktop: a wider panel when charges are shown, kept in view while the list scrolls. */
+  @media (min-width: 1051px) {
+    .work-layout.has-panel.wide {
+      grid-template-columns: minmax(0, 1fr) clamp(420px, 36vw, 620px);
+    }
+    .work-layout.has-panel .work-panel {
+      position: sticky;
+      top: 12px;
+      max-height: calc(100vh - 24px);
+      overflow-y: auto;
+    }
+  }
+  .charge-history ol {
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .charge-history li {
+    margin-top: 6px;
+  }
   .assign-form {
     margin-top: 16px;
     border: 1px solid #9acbbb;

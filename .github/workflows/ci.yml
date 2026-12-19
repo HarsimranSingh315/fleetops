@@ -240,6 +240,9 @@ jobs:
           SQL
           done
           FLEETOPS_DB_ADMIN_PSQL="psql -h localhost -U fleetops -d fleetops" bash scripts/seed-synthetic-fleet.sh e2e-work 2027-06-30
+          # PB-02b.1 (#190): a synthetic carrier whose owner is its only approver (the sole-approver exception).
+          bash scripts/provision-organization.sh e2e-solo "E2E Solo Carrier" https://oidc.fleetops.test/ "auth0|e2e-solo-owner" owner-solo@example.test "E2E Solo Owner"
+          FLEETOPS_DB_ADMIN_PSQL="psql -h localhost -U fleetops -d fleetops" bash scripts/seed-synthetic-fleet.sh e2e-solo 2027-06-30
           # WF-02 (#87): company D's synthetic fleet; truck S-103 out of service 2027-03-02 08:00-12:00.
           FLEETOPS_DB_ADMIN_PSQL="psql -h localhost -U fleetops -d fleetops" bash scripts/seed-synthetic-fleet.sh e2e-carrier-d 2027-03-02
           echo "E2E_FOREIGN_ORG_ID=$(psql -h localhost -U fleetops -d fleetops -tAc "select id from fleetops.organization where slug = 'e2e-carrier-b'")" >> "$GITHUB_ENV"

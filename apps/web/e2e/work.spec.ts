@@ -46,7 +46,8 @@ const row = (page: Page, load: string, blocker: string) =>
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 test("FIN02_workspaceShowsWhyEachDeliveredLoadIsNotReadyAndWhoFixesItAtEveryWidth", async ({ browser }) => {
-  const page = await signedIn(browser, ACCOUNTING, "/work?view=all");
+  // Searched to SYN-W10x: later seeded loads (SYN-W2xx, #190) would push some of these onto page 2.
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W10");
   await expect(page.getByTestId("work-row").first()).toBeVisible();
   expect(await page.getByTestId("work-row").count()).toBeGreaterThanOrEqual(6);
   for (const load of ["SYN-W101", "SYN-W102", "SYN-W103", "SYN-W104", "SYN-W105", "SYN-W106"]) {
@@ -236,6 +237,121 @@ test("UX09_onAPhoneSearchAndEveryViewStayVisibleAndFiltersFoldBehindOneButton", 
   await expect(page.getByRole("combobox", { name: "Blocker" })).toBeFocused();
   await page.screenshot({ path: evidencePath("work-filters-open-390.png"), fullPage: true });
   expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await page.context().close();
+});
+
+// ---- PB-02b.1 charge decisions (real API commands on the seeded synthetic charges) ---------------------------------
+
+const chargeCard = (page: Page) => page.getByTestId("charge-section").getByTestId("charge");
+
+test("FIN04_accountingApprovesAChargeWithTheExactCalculationAndOpensTheNextItem", async ({ browser }) => {
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W10");
+  await row(page, "SYN-W102", "Charges waiting for approval").getByRole("link").click();
+  const card = chargeCard(page).filter({ hasText: "Line haul" }).first();
+  await expect(card).toBeVisible();
+  await expect(card.getByTestId("charge-calculation")).toContainText("1.000 × USD 1,950.00 = USD 1,950.00");
+  await expect(card.getByTestId("charge-calculation")).toContainText("calculated by FleetOps");
+  await expect(card).toContainText("Entered by E2E Work Dispatcher");
+  await expect(card).toContainText("No agreed rate is recorded");
+  await expect(page.getByTestId("charge-totals")).toContainText("USD 1,950.00");
+  await page.screenshot({ path: evidencePath("work-charge-1350.png"), fullPage: true });
+
+  const before = new URL(page.url()).searchParams.get("item");
+  // One decision button; moving on is a choice (checked by default) that names the next item, never an approval.
+  const next = card.getByRole("checkbox", {
+    name: /Then open the next charge to decide/,
+  });
+  await expect(next).toBeChecked();
+  await expect(card.getByRole("button", { name: /Approve/ })).toHaveCount(1);
+  await expect(card).not.toContainText("ADR");
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByTestId("work-done")).toContainText("Charge approved");
+  const after = new URL(page.url());
+  expect(after.searchParams.get("item")).not.toBe(before);
+  expect(after.searchParams.get("q")).toBe("SYN-W10");
+  await expect(page.getByTestId("work-panel")).toBeVisible();
+  // The approved charge's item has left the list.
+  await expect(row(page, "SYN-W102", "Charges waiting for approval")).toHaveCount(0);
+  await page.context().close();
+});
+
+test("FIN04_nobodyApprovesTheirOwnCharge", async ({ browser }) => {
+  // SYN-W104's line haul was entered by this accounting person: they may withdraw it, not approve it.
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W104");
+  await row(page, "SYN-W104", "Charges waiting for approval").getByRole("link").click();
+  const card = chargeCard(page).first();
+  await expect(card).toContainText("Entered by You");
+  await expect(card.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(card.getByText("Withdraw…")).toBeVisible();
+  await page.context().close();
+});
+
+test("FIN04_aRejectedChargeKeepsItsReasonAndIsRevisedIntoANewOne", async ({ browser }) => {
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W103");
+  await row(page, "SYN-W103", "Charges waiting for approval").getByRole("link").click();
+  const card = chargeCard(page).first();
+  await card.getByText("Reject…").click();
+  await card.getByLabel("Reason", { exact: true }).selectOption("other");
+  // "Other" without an explanation is refused; the choice stays and the form stays open.
+  await card.getByRole("button", { name: "Reject charge", exact: true }).click();
+  await expect(page.getByTestId("charge-error")).toContainText("Give a reason");
+  await expect(chargeCard(page).first().getByLabel("Reason", { exact: true })).toHaveValue("other");
+  await page.screenshot({ path: evidencePath("work-charge-failed-1350.png"), fullPage: true });
+
+  await chargeCard(page).first().getByLabel(/Explanation/).fill("Synthetic: receiver disputes the rate");
+  await chargeCard(page).first().getByRole("button", { name: "Reject charge", exact: true }).click();
+  await expect(page.getByTestId("work-done")).toContainText("Charge rejected");
+
+  // With no line haul left, the load shows "Line haul missing"; the rejected charge can be revised from there.
+  await page.goto("/work?view=all&q=SYN-W103");
+  await row(page, "SYN-W103", "Line haul missing").getByRole("link").click();
+  const rejected = chargeCard(page).filter({ hasText: "Rejected" }).first();
+  await expect(rejected.getByTestId("charge-reason")).toContainText("receiver disputes the rate");
+  await rejected.getByText("Revise into a new charge…").click();
+  await rejected.getByLabel(/Unit amount/).fill("2500.00");
+  await rejected.getByRole("button", { name: "Enter revised charge", exact: true }).click();
+  await expect(page.getByTestId("work-done")).toContainText("Revised charge entered");
+  await page.goto("/work?view=all&q=SYN-W103");
+  await row(page, "SYN-W103", "Charges waiting for approval").getByRole("link").click();
+  const revision = chargeCard(page).filter({ hasText: "revises an earlier rejected charge" }).first();
+  await expect(revision.getByTestId("charge-calculation")).toContainText("CAD 2,500.00");
+  await revision.getByText("History (1)").click();
+  await expect(revision.getByTestId("charge-history")).toContainText("Waiting for approval by You");
+  await page.screenshot({ path: evidencePath("work-charge-revised-1350.png"), fullPage: true });
+  await page.context().close();
+});
+
+test("UX05_aChargeSomeoneElseDecidedFirstIsRefusedAndTheOutcomeIsShown", async ({ browser }) => {
+  const first = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W106");
+  await row(first, "SYN-W106", "Charges waiting for approval").getByRole("link").click();
+  await expect(chargeCard(first).first().getByRole("button", { name: "Approve", exact: true })).toBeVisible();
+
+  const second = await signedIn(browser, ACCOUNTING_2, first.url().replace(/^https?:\/\/[^/]+/, ""));
+  await chargeCard(second).first().getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(second.getByTestId("work-done")).toContainText("Charge approved");
+  await second.context().close();
+
+  await chargeCard(first).first().getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(first.getByTestId("work-gone-message")).toContainText(/changed this charge|moved on/);
+  await first.screenshot({ path: evidencePath("work-charge-stale-1350.png"), fullPage: true });
+  await first.context().close();
+});
+
+test("UX09_chargeDecisionsFitAPhoneAndATablet", async ({ browser }) => {
+  // Read-only look at SYN-W107 (its 14-digit charges stay pending for the money tests).
+  const page = await signedIn(browser, ACCOUNTING, "/work?view=all&q=SYN-W107");
+  const item = (await row(page, "SYN-W107", "Charges waiting for approval").getAttribute("data-item"))!;
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 1024, height: 768 },
+  ]) {
+    const width = viewport.width;
+    await page.setViewportSize(viewport);
+    await page.goto(`/work?view=all&q=SYN-W107&item=${encodeURIComponent(item)}#charges-title`);
+    await expect(chargeCard(page).first()).toBeVisible();
+    expect(await overflow(page), `${width}px`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: evidencePath(`work-charge-${width}.png`) });
+  }
   await page.context().close();
 });
 

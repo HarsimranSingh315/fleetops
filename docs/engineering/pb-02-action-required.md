@@ -73,3 +73,57 @@ CI uploads `frontend-visual-evidence` with every file in `apps/web/e2e/visual-ev
 runner and after downloading the artifact. The work screenshots use the synthetic organization seeded by
 `apps/web/e2e/seed-work.mjs` through the API's own commands (CI only; the test sign-in server mints tokens for
 synthetic subjects only when `TEST_OIDC_MINT=1`).
+
+## PB-02b.1 charge decisions (18 Dec 2026)
+
+For a charge item (pending charges, evidence missing, line haul missing, currency mismatch), and only for people with
+`charges.read`, the panel lists the load's charges: the ones the item names, plus rejected charges nobody has revised
+yet. Each shows:
+
+- the API's exact calculation (quantity × unit amount = amount, "calculated by FleetOps"), tax, terms version, who
+  entered it, the rejection or void reason, the sole-approver flag, evidence (download through the existing,
+  permission-checked route) and the full history;
+- "No agreed rate is recorded for this charge." (ADR-0030 is proposed; engineering references stay off the screen);
+- the load's totals per currency, approved and waiting, from the API;
+- only the decisions the API permits for this person now (`permittedActions`): Approve, Reject (the API's reasons,
+  "Other" with an explanation), Change amount (pending, `update_charge`), Withdraw, Void (reason required).
+  A rejected charge can be revised into a new charge (`charges.propose`, `revisesChargeId`); the API checks it.
+- Approving one's own charge under the sole-approver exception asks for the reason (up to 200 characters) only when
+  the API says this approval is one's own (`selfApproval`).
+
+Every form sends the charge's version and an idempotency key; the button can't be pressed twice while saving. A
+refused form keeps what was typed (two minutes, httpOnly cookie) and reopens. When a decision resolves the item, the panel says
+so instead of "no longer listed"; when someone decided first, it says that.
+
+Still not in the website (API exists; later slices): entering a new charge from scratch (`propose_charge` when no
+rejected charge exists), confirming a possible duplicate (`confirmDuplicate`), and choosing new evidence when
+revising (a revision keeps the original's evidence).
+
+### Corrections after review (Codex, 18 Dec 2026)
+
+- **No charge is hidden.** Charges are shown ten at a time with "Show N more of M" and a count ("showing 10 of 50"),
+  up to 200 on one page. The selected blocker's charges come first, then pending ones, then rejected charges nobody
+  revised, then the rest. Each page makes one list read, one detail read per shown charge and one terms read.
+- **A load-level charge page** (`/charges/{loadId}`, `charges.read`) lists every charge on the load, independent of
+  Action Required. It is linked from each dispatch-board row and from the panel. So a rejected detention stays
+  reachable after the line haul is approved and no charge blocker is left. It uses the existing charge APIs only.
+- **Terms are never adopted silently.** Change amount and revise send the terms version shown on screen. If the
+  order's terms changed meanwhile, the API refuses (`stale-terms`), nothing is saved, the typed values are kept and
+  the new version is shown for review.
+- **Opening the next charge** is a checkbox under Approve and Reject (checked by default, naming the next item). The
+  next item is the next one in the same list whose permitted actions include a decision, crossing the page boundary;
+  search, filters and sort are kept; when there is none, the checkbox is not shown. The next charge is only opened,
+  never approved.
+- **Screen:** one button per decision; evidence in its own box straight under the amount; "This charge" vs "All
+  charges on this load"; no ADR numbers; a wider desktop panel (up to 620 px) that stays in view while the list scrolls.
+- **Browser tests** (`e2e/charges.spec.ts`, synthetic loads SYN-W201 to W212 and the one-person carrier SYN-S301):
+  9, 20 and 50 charges; rejected-detention recovery from the board; terms changed while editing; next charge kept
+  unapproved; change amount, withdraw and void with a reason; the sole-approver exception off, then on with the
+  required reason; a resent decision is applied once.
+- **Not yet covered by browser tests:** organization switching and a role change while a form is open, failed
+  requests other than stale terms (the API refuses them; the existing UX-05 tests cover a failed save), and an
+  expired session. The charge route now checks the session before anything else and sends the person to sign in.
+  But in CI, after Playwright cleared every cookie (and listed none), an approval sent from the open page was still
+  applied. The server only reads the session from the cookie, so this points at the test harness (a cookie
+  Playwright neither lists nor clears), but that is not proven yet: open item, to investigate before claiming
+  expired-session coverage.

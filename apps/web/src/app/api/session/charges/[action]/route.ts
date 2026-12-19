@@ -86,7 +86,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       httpOnly: true,
       secure: process.env.APP_BASE_URL?.startsWith("https:") ?? true,
       sameSite: "strict",
-      path: "/work",
+      // Kept for the page the form came from: the work panel or the load's charge page.
+      path: onLoadPage ? "/charges" : "/work",
       maxAge: 120,
     });
     return response;
@@ -100,7 +101,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
           next: nextItem ? "1" : undefined,
         });
     const response = NextResponse.redirect(new URL(target, process.env.APP_BASE_URL), 303);
-    response.cookies.delete({ name: CHARGE_FORM_COOKIE, path: "/work" });
+    response.cookies.delete({ name: CHARGE_FORM_COOKIE, path: onLoadPage ? "/charges" : "/work" });
     return response;
   };
 

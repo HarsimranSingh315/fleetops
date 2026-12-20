@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { documentHistory, documentTypeName, sizeText, type StoredDocument, uploadEndpoint, uploadErrorMessage, uploadTypes } from "@/lib/documents";
+import { documentHistory, documentTypeName, sizeText, type StoredDocument, uploadEndpoint, uploaderText, uploadErrorMessage, uploadTypes } from "@/lib/documents";
 
 import { UploadBox } from "./upload-box";
 
@@ -127,11 +127,18 @@ export function DocumentsSection({
 
 function DocumentDetails({ document: d, compact = false }: { document: StoredDocument; compact?: boolean }) {
   const size = sizeText(d);
+  const by = uploaderText(d.uploadedBy);
   return (
     <div className="text-sm" data-testid="document-details">
       {compact ? <b>Version {d.version}: </b> : null}
       {d.fileName ?? <span className="text-muted">File name hidden for your role</span>}
       {size ? `, ${size}` : ""}, uploaded {d.uploaded ?? when(d.uploadedAt)}
+      {by ? (
+        <>
+          {" "}
+          by <span data-testid="document-uploader">{by}</span>
+        </>
+      ) : null}
       {d.sha256 ? <span className="text-muted"> · fingerprint {d.sha256.slice(0, 12)}</span> : null} ·{" "}
       <a href={`/api/session/documents/download?loadId=${d.loadId}&documentId=${d.documentId}`} download>
         Download{compact ? "" : " the latest"}

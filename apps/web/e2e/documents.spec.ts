@@ -191,3 +191,30 @@ test("DOC07_accountingUploadsOnlyReceiptsAndAManagerCanOnlyDownload", async ({ b
   ).toBeVisible();
   await manager.context().close();
 });
+
+// ---- Uploaded by (#94, DOC-04): each version names who uploaded it ----
+
+test("DOC04_eachVersionNamesWhoUploadedItAndAReplacementDoesNotRenameEarlierOnes", async ({ browser }) => {
+  // Accounting uploaded the rate confirmation above; dispatch now replaces it with a new version.
+  const page = await signedIn(browser, DISPATCHER, "/dispatch");
+  await openW216(page, "charges");
+  await group(page, "rate_confirmation").getByTestId("document-replace").click();
+  await expect(page.getByLabel("Kind of document")).toHaveValue("rate_confirmation");
+  await chooseFile(page, "rate-con-w216-corrected.pdf", PDF("corrected rate confirmation"));
+  await page.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(docs(page).getByTestId("documents-uploaded")).toBeVisible();
+  await page.context().close();
+
+  // A view-only manager sees who uploaded each version.
+  const manager = await signedIn(browser, MANAGER, "/dispatch");
+  await openW216(manager, "problems");
+  const rate = group(manager, "rate_confirmation");
+  await expect(rate.getByTestId("document-uploader").first()).toHaveText("E2E Work Dispatcher");
+  await rate.getByText(/Earlier versions \(\d+\)/).click();
+  const earlier = rate.getByTestId("document-versions");
+  await expect(earlier.locator("li").last().getByTestId("document-uploader")).toHaveText("E2E Work Accounting");
+  await expect(earlier.locator("li").last()).toContainText("Version 1");
+  await rate.scrollIntoViewIfNeeded();
+  await manager.screenshot({ path: evidencePath("documents-uploaded-by.png"), fullPage: true });
+  await manager.context().close();
+});

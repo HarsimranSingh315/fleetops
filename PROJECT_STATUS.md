@@ -172,6 +172,11 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    evidence, long names, role switching). **PB-02 Action Required workspace merged (#187)**; review corrections merged (#188); money display fix in review; PB-02b (charges, problems,
    documents, customer and terms) comes next, before PB-03 (founder decision, 17 Dec) on the existing API,
    with synthetic work seeded through the API in CI; gaps in [pb-02-action-required.md](docs/engineering/pb-02-action-required.md).
+   **20 Dec 2026 (night):** #194 merged (main 1b764fe). Two separate PRs in review: upload reliability (typed charge
+   and problem forms kept through an upload; upload controls locked while a file is sending; interrupted and
+   unconfirmed uploads retried with the same key) and "uploaded by" (DOC-04: the document list returns each
+   version's uploader from its own row, and the version history names them ("a former team member" once they leave);
+   no role shown, because roles are not recorded per upload).
    **20 Dec 2026 (later):** #192 and #193 merged (main a145208). PB-02b.3 documents and evidence in review: upload
    documents and receipts (drag and drop, progress, checks, retry) from the charges and problems pages, versions and
    replacement, details and download, the upload chosen as evidence. Content preview waits for DOC-03 (ADR-0021).
@@ -190,7 +195,8 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    decision button plus an optional "open the next charge" choice, evidence first, no ADR text on screen, and a wider,
    sticky desktop panel. Money display fix in review (#189). ADR-0030 records Codex's agreed-rate recommendations
    (documentation only, pending founder and carrier confirmation).
-   **Next task:** founder review of the PB-02b.3 PR; then PB-02b.4, PB-03,
+   **Next task:** founder review of the upload-reliability and "uploaded by" PRs; then PB-02b.4 (customer and
+   terms), the DOC-03 plan (#102), PB-03,
    PB-04. No invoicing before A-14 (tax) is confirmed.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,

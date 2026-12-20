@@ -231,6 +231,28 @@ async function main() {
   // Accounting uploads receipts through /receipts (documents.upload_receipts), as in the product.
   await upload(ACCOUNTING, w213, "lumper_receipt", "syn-w213-lumper.pdf", "receipts");
 
+  // PB-02b.2 problems and billing holds: SYN-W214 has a billing hold the owner set (so the owner may not release it)
+  // and a delay dispatch reported; SYN-W215 has no problem yet (empty state, reporting one).
+  const membershipOf = async (sub) => (await api(sub, "GET", "/api/v1/me")).memberships.find((m) => m.organizationId === organization).membershipId;
+  const w214 = await work("SYN-W214", usdCustomer, 2);
+  await api(OWNER, "POST", `/api/v1/loads/${w214}/problems`, {
+    type: "rate_dispute",
+    priority: "high",
+    billingImpact: "hold",
+    responsibleMembershipId: await membershipOf(OWNER),
+    summary: "Synthetic: the customer disputes the agreed rate",
+    evidenceDocumentId: null,
+  });
+  await api(DISPATCHER, "POST", `/api/v1/loads/${w214}/problems`, {
+    type: "delay",
+    priority: "normal",
+    billingImpact: "none",
+    responsibleMembershipId: await membershipOf(DISPATCHER),
+    summary: "Synthetic: two hours late at delivery",
+    evidenceDocumentId: null,
+  });
+  await work("SYN-W215", usdCustomer, 2);
+
   // Claims, so "My work" and "Waiting on others" have something: accounting takes the USD approval.
   const list = await api(ACCOUNTING, "GET", "/api/v1/work/action-required?size=200&q=SYN-W102");
   const pending = list.items.find((i) => i.loadReference === "SYN-W102" && i.code === "CHARGES_PENDING");

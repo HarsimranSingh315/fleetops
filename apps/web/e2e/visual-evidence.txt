@@ -50,3 +50,5 @@ work-money-list-1350.png
 work-money-panel-1350.png
 charges-duplicate-1350.png
 charges-new-390.png
+problems-390.png
+problems-hold-1350.png

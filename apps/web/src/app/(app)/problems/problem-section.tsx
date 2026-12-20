@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   holdsBilling,
+  missingEvidence,
   type KeptProblemForm,
   PROBLEM_PRIORITIES,
   PROBLEM_TYPES,
@@ -411,6 +412,9 @@ function ProblemFields({
         Evidence document <span className="text-muted">(optional)</span>
       </label>
       <select id={id("evidence")} name="evidenceDocumentId" className="field" defaultValue={values.evidenceDocumentId ?? ""}>
+        {missingEvidence(values.evidenceDocumentId, documents) ? (
+          <option value={values.evidenceDocumentId}>Keep selected document (details unavailable)</option>
+        ) : null}
         <option value="">No document</option>
         {documents.map((d) => (
           <option key={d.documentId} value={d.documentId}>

@@ -7,6 +7,8 @@ import { describe, it } from "node:test";
 import {
   checkProblemForm,
   orderProblems,
+  missingEvidence,
+  problemRows,
   problemActions,
   problemCookieName,
   problemErrorMessage,
@@ -91,6 +93,23 @@ describe("problems and billing holds", () => {
     const may = problemActions(resolved, manager);
     assert.deepEqual([may.change, may.resolve, may.cancel, may.release], [false, false, false, true]);
     assert.equal(problemActions(problem(), { ...manager, active: false }).change, false, "suspended organization");
+  });
+
+  it("retains billing holds beyond the history request limit", () => {
+    const held = problem({ status: "resolved", billingImpact: "hold" });
+    const rows = problemRows([held, ...Array.from({ length: 50 }, () => problem())]);
+    assert.equal(rows.forHistory.length, 50);
+    assert.equal(rows.list.length, 51);
+    assert.equal(rows.list[50].problemId, held.problemId);
+  });
+
+  it("keeps the selected evidence option when documents are unavailable", () => {
+    const id = randomUUID();
+    assert.equal(missingEvidence(id, []), true);
+    assert.equal(missingEvidence(id, [{ documentId: randomUUID() }]), true);
+    assert.equal(missingEvidence(id, [{ documentId: id }]), false);
+    assert.equal(missingEvidence("", []), false);
+    assert.equal(missingEvidence(undefined, []), false);
   });
 
   it("FIN02_openProblemsComeFirstThenClosedOnesStillHoldingBilling", () => {

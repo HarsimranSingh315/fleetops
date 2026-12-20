@@ -186,3 +186,14 @@ export function readKeptProblemForm(raw: string | undefined, loadId: string): Ke
     return null;
   }
 }
+
+/** Bound history requests only. A hold on an older problem must still be visible and counted. */
+export function problemRows(items: ProblemView[]) {
+  const list = orderProblems(items);
+  return { list, forHistory: list.slice(0, 50) };
+}
+
+/** Without a matching option the browser would submit "No document" on an unrelated edit. */
+export function missingEvidence(id: string | undefined, documents: readonly { documentId: string }[]) {
+  return !!id && !documents.some((d) => d.documentId === id);
+}

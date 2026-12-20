@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     );
   const back = (code: string, matches?: string[]) => {
     const response = NextResponse.redirect(
-      new URL(`${page({ error: code, form: "new", dup: matches?.join(",") })}#new-charge`, process.env.APP_BASE_URL),
+      new URL(`${page({ error: code, form: "propose", dup: matches?.join(",") })}#new-charge`, process.env.APP_BASE_URL),
       303,
     );
     // What was typed survives the refusal for two minutes, in this browser only, for the charge page.

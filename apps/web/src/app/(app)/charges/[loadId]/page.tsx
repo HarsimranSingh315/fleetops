@@ -131,7 +131,7 @@ export default async function LoadChargesPage({
   const chargeError = error && chargeId && form ? { chargeId, form, code: error } : null;
   const kept = chargeError ? readKeptChargeForm((await cookies()).get(CHARGE_FORM_COOKIE)?.value) : null;
   const done = typeof query.done === "string" ? DONE[query.done] : undefined;
-  const newError = error && form === "new" ? error : null;
+  const newError = error && form === "propose" ? error : null;
   const keptNew = newError ? readKeptNewCharge((await cookies()).get(NEW_CHARGE_COOKIE)?.value) : null;
   const duplicateIds = typeof query.dup === "string" ? query.dup.split(",").filter((id) => UUID.test(id)).slice(0, 20) : [];
   const duplicates = newError === "possible-duplicate" && data ? data.all.filter((c) => duplicateIds.includes(c.id)) : [];

@@ -11,6 +11,7 @@ import {
   type StoredDocument,
   uploadEndpoint,
   uploadErrorMessage,
+  uploaderText,
   uploadTypes,
 } from "../src/lib/documents.ts";
 
@@ -64,5 +65,19 @@ describe("documents and evidence", () => {
     assert.match(uploadErrorMessage("blocked-by-scan"), /Nothing was saved/);
     assert.match(uploadErrorMessage("network-error"), /never saved twice/);
     assert.match(uploadErrorMessage("something-new"), /Nothing was changed/);
+  });
+
+  it("DOC04_eachVersionNamesWhoUploadedItAndMarksPeopleWhoLeft", () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    assert.equal(uploaderText({ membershipId: id, displayName: "Synthetic Dispatcher", active: true }), "Synthetic Dispatcher");
+    assert.equal(
+      uploaderText({ membershipId: id, displayName: "Synthetic Dispatcher", active: false }),
+      "Synthetic Dispatcher (no longer with the company)",
+    );
+    assert.equal(uploaderText({ membershipId: id, displayName: null, active: false }), "someone in your company");
+    assert.equal(uploaderText({ membershipId: id, displayName: "  ", active: true }), "someone in your company");
+    // An older API without the field: nothing is shown rather than a guess.
+    assert.equal(uploaderText(undefined), null);
+    assert.equal(uploaderText(null), null);
   });
 });

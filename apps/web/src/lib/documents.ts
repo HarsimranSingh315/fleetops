@@ -25,7 +25,22 @@ export type StoredDocument = {
   uploadedAt: string;
   /** The upload time as text in the organization's zone, e.g. "Dec 10, 08:15 (UTC-06:00)". */
   uploaded: string | null;
+  /** DOC-04: who uploaded this version (kept per version; absent from an older API). */
+  uploadedBy?: DocumentUploader | null;
 };
+
+export type DocumentUploader = { membershipId: string; displayName: string | null; active: boolean };
+
+/**
+ * DOC-04: the uploader as shown beside a version: the name, "(no longer with the company)" once they have left, or a
+ * plain fallback when the name can't be shown. Null when the API gave no uploader (nothing is shown then).
+ */
+export function uploaderText(uploader: DocumentUploader | null | undefined): string | null {
+  if (!uploader) return null;
+  const name = uploader.displayName?.trim();
+  if (!name) return "someone in your company";
+  return uploader.active ? name : `${name} (no longer with the company)`;
+}
 
 /** DocumentService.TYPES and RECEIPT_TYPES. */
 export const ALL_TYPES = ["pod", "bol", "rate_confirmation", "lumper_receipt", "scale_ticket", "other_receipt"];

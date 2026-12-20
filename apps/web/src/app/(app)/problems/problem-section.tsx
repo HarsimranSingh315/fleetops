@@ -105,6 +105,8 @@ export function ProblemSection({
       ) : null}
       {canOpen ? (
         <NewProblem
+          // Rebuilt when a document was just uploaded (the page updates in place), so it starts with that evidence chosen.
+          key={preselectDocumentId ?? "new-problem"}
           people={people}
           documents={documents}
           me={me}

@@ -127,3 +127,26 @@ revising (a revision keeps the original's evidence).
   applied. The server only reads the session from the cookie, so this points at the test harness (a cookie
   Playwright neither lists nor clears), but that is not proven yet: open item, to investigate before claiming
   expired-session coverage.
+
+### Charge management (separate PR after #190)
+
+On the load's charge page (`/charges/{loadId}`), people with `charges.propose` can now enter charges. This uses the
+existing charge API only, with no API or database change.
+
+- **Add a charge:** type, quantity and unit amount (FleetOps calculates the amount), taxable, description (required
+  for "Other"). It is entered in the order's billing currency and against the order's current terms version, so a
+  terms change meanwhile is refused (`stale-terms`), never adopted.
+- **Evidence:** a stop for detention, layover, lumper and extra stop; for detention and layover, the period is the
+  stop's recorded arrival and departure, read from the API (the website never converts time zones). A reference, and
+  a document already on the load. Only documents that fit the charge type are offered (a lumper charge only a lumper
+  receipt; "Other" only a receipt or scale ticket, and it needs one); the API checks again (`evidence-wrong-type`).
+- **Possible duplicates:** when the API answers `possible-duplicate`, nothing is saved; the page shows the matching
+  charges and keeps what was typed. The person can enter it anyway only by ticking "This is a separate charge" and
+  giving a reason; the API keeps the reason with the charge.
+- **Revise and change:** on the load page, a revision or change can keep, remove or replace the evidence document
+  (fitting documents only) and change the reference. The stop and period stay as they were. In the Action Required
+  panel, evidence is kept as it is.
+- **Totals** come from the API after every action.
+
+Not in this PR: uploading a new receipt from the charge form (PB-02b.3, documents and evidence); typing a period by
+hand (needs the API to read local times); "agreed" totals (ADR-0030, pending).

@@ -17,6 +17,10 @@ export type ChargeData = {
   totals: ChargeTotal[];
   /** The order's current commercial terms version as this person may read it (customers.view), or null. */
   termsVersion: number | null;
+  /** The billing currency of those terms (a new charge is entered in it), or null. */
+  termsCurrency: string | null;
+  /** Every charge on the load as listed (no detail reads), e.g. to show which ones a possible duplicate matches. */
+  all: ChargeView[];
 };
 
 /**
@@ -30,15 +34,20 @@ export async function loadChargeData(
   everything: boolean,
   shown: number,
   canReadTerms: boolean,
+  /** The load's order, for reading its terms when the load has no charge yet. */
+  orderId?: string,
 ): Promise<ChargeData | null> {
   const all = await callApi<LoadCharges>(`/api/v1/loads/${loadId}/charges`).catch(() => null);
   if (all?.kind !== "ok") return null;
   const ordered = orderCharges(all.data.items, named, everything);
   const visible = ordered.slice(0, shown);
+  const termsOrder = orderId ?? visible[0]?.orderId;
   const [details, terms] = await Promise.all([
     Promise.all(visible.map((c) => callApi<ChargeDetail>(`/api/v1/loads/${loadId}/charges/${c.id}`).catch(() => null))),
-    canReadTerms && visible[0]
-      ? callApi<{ current: { version: number } | null }>(`/api/v1/orders/${visible[0].orderId}/terms`).catch(() => null)
+    canReadTerms && termsOrder
+      ? callApi<{ current: { version: number; billingCurrency: string | null } | null }>(`/api/v1/orders/${termsOrder}/terms`).catch(
+          () => null,
+        )
       : Promise.resolve(null),
   ]);
   const history = new Map<string, ChargeHistoryEntry[]>();
@@ -51,6 +60,14 @@ export async function loadChargeData(
     }
     return c;
   });
-  const termsVersion = terms?.kind === "ok" && terms.data.current ? terms.data.current.version : null;
-  return { list, total: ordered.length, history, totals: all.data.totals, termsVersion };
+  const current = terms?.kind === "ok" ? terms.data.current : null;
+  return {
+    list,
+    total: ordered.length,
+    history,
+    totals: all.data.totals,
+    termsVersion: current?.version ?? null,
+    termsCurrency: current?.billingCurrency ?? null,
+    all: all.data.items,
+  };
 }

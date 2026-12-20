@@ -3,13 +3,30 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { fleetopsOf, getAuth } from "@/lib/auth";
-import { CHARGE_FORM_COOKIE, CHARGE_PAGE, chargesShown, readKeptChargeForm } from "@/lib/charges";
+import {
+  CHARGE_FORM_COOKIE,
+  CHARGE_PAGE,
+  chargesShown,
+  type LoadDocument,
+  NEW_CHARGE_COOKIE,
+  readKeptChargeForm,
+  readKeptNewCharge,
+} from "@/lib/charges";
 import { callApi, NotSignedIn } from "@/lib/fleetops-api";
 import { getMe } from "@/lib/me";
 import type { PersonName } from "@/lib/work";
 
 import { ChargeSection } from "../../work/charge-section";
 import { loadChargeData } from "../../work/charge-data";
+import { NewCharge } from "./new-charge";
+import type { StopChoice } from "./new-charge-fields";
+
+type LoadStops = {
+  loadId: string;
+  orderId: string;
+  orderReference: string;
+  stops: { stopId: string; sequence: number; type: string; locationLabel: string; arrived: string | null; departed: string | null }[];
+};
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Charges · FleetOps" };
@@ -22,6 +39,7 @@ const DONE: Record<string, string> = {
   "charge-voided": "Charge voided.",
   "charge-revised": "Revised charge entered. It now waits for approval; the rejected one stays as it was.",
   "charge-updated": "Charge changed. It waits for approval again.",
+  "charge-proposed": "Charge entered. It waits for approval.",
 };
 
 /**
@@ -75,20 +93,31 @@ export default async function LoadChargesPage({
   }
 
   const shown = chargesShown(query.charges);
+  const canPropose = membership.permissions.includes("charges.propose") && membership.organizationStatus === "active";
   let load;
   let data;
   let people;
+  let documents;
   try {
-    [load, data, people] = await Promise.all([
-      callApi<{ loadId: string; orderReference: string }>(`/api/v1/loads/${loadId}`),
-      loadChargeData(loadId, [], true, shown, membership.permissions.includes("customers.view")),
+    load = await callApi<LoadStops>(`/api/v1/loads/${loadId}`);
+    if (load.kind === "not-found") notFound();
+    [data, people, documents] = await Promise.all([
+      loadChargeData(
+        loadId,
+        [],
+        true,
+        shown,
+        membership.permissions.includes("customers.view"),
+        load.kind === "ok" ? load.data.orderId : undefined,
+      ),
       callApi<PersonName[]>("/api/v1/work/people"),
+      // Documents to choose evidence from: only for people who may enter charges (the list needs loads.view).
+      canPropose ? callApi<LoadDocument[]>(`/api/v1/loads/${loadId}/documents`).catch(() => null) : Promise.resolve(null),
     ]);
   } catch (e) {
     if (e instanceof NotSignedIn) redirect(`/auth/login?returnTo=/charges/${loadId}`);
     throw e;
   }
-  if (load.kind === "not-found") notFound();
   const names = new Map((people.kind === "ok" ? people.data : []).map((p) => [p.membershipId, p]));
   const nameOf = (id: string | null) => {
     if (!id) return null;
@@ -102,6 +131,20 @@ export default async function LoadChargesPage({
   const chargeError = error && chargeId && form ? { chargeId, form, code: error } : null;
   const kept = chargeError ? readKeptChargeForm((await cookies()).get(CHARGE_FORM_COOKIE)?.value) : null;
   const done = typeof query.done === "string" ? DONE[query.done] : undefined;
+  const newError = error && form === "new" ? error : null;
+  const keptNew = newError ? readKeptNewCharge((await cookies()).get(NEW_CHARGE_COOKIE)?.value) : null;
+  const duplicateIds = typeof query.dup === "string" ? query.dup.split(",").filter((id) => UUID.test(id)).slice(0, 20) : [];
+  const duplicates = newError === "possible-duplicate" && data ? data.all.filter((c) => duplicateIds.includes(c.id)) : [];
+  const stops: StopChoice[] =
+    load.kind === "ok"
+      ? [...load.data.stops]
+          .sort((a, b) => a.sequence - b.sequence)
+          .map((s) => ({
+            stopId: s.stopId,
+            label: `${s.type === "pickup" ? "Pickup" : "Delivery"}: ${s.locationLabel}`,
+            period: s.arrived && s.departed ? `${s.arrived} to ${s.departed}` : null,
+          }))
+      : [];
   const reference = load.kind === "ok" ? load.data.orderReference : "this load";
 
   return (
@@ -120,6 +163,19 @@ export default async function LoadChargesPage({
           {done}
         </p>
       ) : null}
+      {canPropose && data ? (
+        <NewCharge
+          loadId={loadId}
+          shown={shown}
+          termsVersion={data.termsVersion}
+          currency={data.termsCurrency}
+          stops={stops}
+          documents={documents?.kind === "ok" ? documents.data : []}
+          error={newError}
+          duplicates={duplicates}
+          kept={keptNew}
+        />
+      ) : null}
       <section className="sheet charges-page" aria-label={`Charges on ${reference}`} data-testid="charges-page">
         {data ? (
           <ChargeSection
@@ -135,6 +191,7 @@ export default async function LoadChargesPage({
             common={{ loadId, origin: "load", itemId: null, back: null, shown, next: null, termsVersion: data.termsVersion }}
             error={chargeError}
             kept={kept}
+            documents={canPropose && documents?.kind === "ok" ? documents.data : null}
           />
         ) : (
           <p role="alert" className="p-4" data-testid="charges-error">

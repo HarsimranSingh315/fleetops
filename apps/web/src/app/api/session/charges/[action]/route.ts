@@ -4,6 +4,7 @@ import {
   CHARGE_ACTIONS,
   CHARGE_FORM_COOKIE,
   type ChargeAction,
+  checkEvidenceChoice,
   type ChargeDetail,
   type ChargeForm,
   checkChargeForm,
@@ -127,6 +128,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     }
     const refused = checkChargeForm(action, form, selfApproval);
     if (refused) return back(refused);
+    // On the load page a change or revision may replace the evidence (another fitting document, a new reference);
+    // without these fields (the Action Required panel) the charge's evidence is kept as it is.
+    const choosesEvidence = (action === "revise" || action === "update") && data.has("evidenceDocument");
+    const chosenDocument = text("evidenceDocument").toLowerCase();
+    const chosenReference = text("evidenceReference");
+    if (choosesEvidence) {
+      const wrong = checkEvidenceChoice(chosenDocument, chosenReference);
+      if (wrong) return back(wrong);
+    }
 
     const base = `/api/v1/loads/${form.loadId}/charges`;
     let result;
@@ -139,10 +149,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
         currency: charge.currency,
         taxable: charge.taxable,
         description: form.description || null,
-        evidence:
-          charge.stopId || charge.periodStart || charge.externalReference || charge.evidenceId
-            ? { stopId: charge.stopId, start: charge.periodStart, end: charge.periodEnd, reference: charge.externalReference, documentId: charge.evidenceId }
-            : null,
+        evidence: (() => {
+          const reference = choosesEvidence ? chosenReference || null : charge.externalReference;
+          const documentId = choosesEvidence ? (chosenDocument === "keep" ? charge.evidenceId : chosenDocument || null) : charge.evidenceId;
+          return charge.stopId || charge.periodStart || reference || documentId
+            ? { stopId: charge.stopId, start: charge.periodStart, end: charge.periodEnd, reference, documentId }
+            : null;
+        })(),
         // The version the person was shown; the API refuses it if the terms changed meanwhile (stale-terms).
         termsVersion: form.termsVersion,
         ...(action === "revise" ? { revisesChargeId: charge.id } : { expectedVersion: form.expectedVersion }),

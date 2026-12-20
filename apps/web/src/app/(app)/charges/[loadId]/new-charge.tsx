@@ -11,6 +11,7 @@ import {
 import { moneyText } from "@/lib/work";
 
 import { SubmitButton } from "../../work/client";
+import { ChooseOnArrival } from "../../documents/choose-on-arrival";
 import { NewChargeFields, type StopChoice } from "./new-charge-fields";
 
 /**
@@ -108,6 +109,8 @@ export function NewCharge({
               documents={documents}
               kept={kept ?? (preselectDocumentId ? { documentId: preselectDocumentId } : null)}
             />
+            {/* The page updates in place after an upload: what was typed stays; the new document is chosen if none is. */}
+            <ChooseOnArrival selectId="new-document" documentId={preselectDocumentId} />
             <p className="text-sm text-muted" data-testid="new-charge-terms">
               Entered against the order&apos;s commercial terms version {termsVersion}. It then waits for approval.
             </p>

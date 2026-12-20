@@ -49,6 +49,7 @@ export function ProblemSection({
   kept,
   allProblemsHref = null,
   canOpen,
+  preselectDocumentId = null,
 }: {
   problems: ProblemView[];
   history: Map<string, ProblemHistoryEntry[]>;
@@ -61,6 +62,8 @@ export function ProblemSection({
   kept: KeptProblemForm | null;
   allProblemsHref?: string | null;
   canOpen: boolean;
+  /** A document just uploaded on this page: chosen as the new problem's evidence. */
+  preselectDocumentId?: string | null;
 }) {
   const holds = problems.filter(holdsBilling).length;
   return (
@@ -108,6 +111,7 @@ export function ProblemSection({
           common={common}
           error={error?.form === "problem-open" ? error.code : null}
           kept={kept?.action === "open" ? kept : null}
+          preselectDocumentId={preselectDocumentId}
         />
       ) : null}
     </section>
@@ -293,6 +297,7 @@ function NewProblem({
   common,
   error,
   kept,
+  preselectDocumentId,
 }: {
   people: PersonName[];
   documents: LoadDocument[];
@@ -300,9 +305,10 @@ function NewProblem({
   common: ProblemCommon;
   error: string | null;
   kept: KeptProblemForm | null;
+  preselectDocumentId: string | null;
 }) {
   return (
-    <details id="new-problem" className="charge-form mt-3" open={error !== null} data-testid="new-problem">
+    <details id="new-problem" className="charge-form mt-3" open={error !== null || preselectDocumentId !== null} data-testid="new-problem">
       <summary>Report a problem</summary>
       <form method="post" action="/api/session/problems/open" className="charge-form-body">
         <Hidden common={common} />
@@ -327,7 +333,7 @@ function NewProblem({
           idPrefix="new-problem"
           people={people}
           documents={documents}
-          values={kept ?? { priority: "normal", responsibleMembershipId: me.membershipId }}
+          values={kept ?? { priority: "normal", responsibleMembershipId: me.membershipId, evidenceDocumentId: preselectDocumentId ?? "" }}
           holdLocked={false}
         />
         <div className="actions">

@@ -437,6 +437,30 @@ main:focus {
     color: var(--color-bad);
   }
   /* ---- PB-02 Action Required workspace (Dispatch Desk patterns) ---- */
+  /* PB-02b.3: the upload box. A dashed drop area that turns solid while a file is dragged over it. */
+  .drop-zone {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    border: 2px dashed var(--color-rule);
+    border-radius: 6px;
+    padding: 14px;
+  }
+  .drop-zone[data-over="true"] {
+    border-style: solid;
+    border-color: #0f766e;
+    background: #f5faf9;
+  }
+  .drop-zone:focus-within {
+    outline: 2px solid #0f766e;
+    outline-offset: 2px;
+  }
+  .upload-box progress {
+    width: min(240px, 60vw);
+    vertical-align: middle;
+  }
   .sr-only {
     position: absolute;
     width: 1px;

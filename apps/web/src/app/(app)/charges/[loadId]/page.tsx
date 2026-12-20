@@ -19,6 +19,9 @@ import type { PersonName } from "@/lib/work";
 
 import { ChargeSection } from "../../work/charge-section";
 import { loadChargeData } from "../../work/charge-data";
+import { ALL_TYPES, type StoredDocument } from "@/lib/documents";
+
+import { DocumentsSection } from "../../documents/documents-section";
 import { NewCharge } from "./new-charge";
 import type { StopChoice } from "./new-charge-fields";
 
@@ -112,8 +115,10 @@ export default async function LoadChargesPage({
         load.kind === "ok" ? load.data.orderId : undefined,
       ),
       callApi<PersonName[]>("/api/v1/work/people"),
-      // Documents to choose evidence from: only for people who may enter charges (the list needs loads.view).
-      canPropose ? callApi<LoadDocument[]>(`/api/v1/loads/${loadId}/documents`).catch(() => null) : Promise.resolve(null),
+      // PB-02b.3: the load's documents (list, versions, evidence choices); the list needs loads.view.
+      membership.permissions.includes("loads.view")
+        ? callApi<StoredDocument[]>(`/api/v1/loads/${loadId}/documents`).catch(() => null)
+        : Promise.resolve(null),
     ]);
   } catch (e) {
     if (e instanceof NotSignedIn) redirect(`/auth/login?returnTo=/charges/${loadId}`);
@@ -135,6 +140,10 @@ export default async function LoadChargesPage({
   const kept = chargeError && keptChargeName ? readKeptChargeForm((await cookies()).get(keptChargeName)?.value, loadId) : null;
   const done = typeof query.done === "string" ? DONE[query.done] : undefined;
   const newError = error && form === "propose" ? error : null;
+  const replaceType = typeof query.replace === "string" && ALL_TYPES.includes(query.replace) ? query.replace : null;
+  const uploadedId = typeof query.uploaded === "string" && /^([0-9a-f-]{36}|yes)$/.test(query.uploaded) ? query.uploaded : null;
+  const uploadError = typeof query.uploadError === "string" && /^[A-Za-z_-]{2,40}$/.test(query.uploadError) ? query.uploadError : null;
+  const loadDocuments: LoadDocument[] = documents?.kind === "ok" ? documents.data : [];
   const keptNewName = keptCookieName(NEW_CHARGE_COOKIE, query.kept);
   const keptNew = newError && keptNewName ? readKeptNewCharge((await cookies()).get(keptNewName)?.value, loadId) : null;
   const duplicateIds = typeof query.dup === "string" ? query.dup.split(",").filter((id) => UUID.test(id)).slice(0, 20) : [];
@@ -167,14 +176,27 @@ export default async function LoadChargesPage({
           {done}
         </p>
       ) : null}
+      {membership.permissions.includes("loads.view") ? (
+        <DocumentsSection
+          loadId={loadId}
+          origin="charges"
+          documents={documents?.kind === "ok" ? documents.data : null}
+          permissions={membership.permissions}
+          active={membership.organizationStatus === "active"}
+          replaceType={replaceType}
+          uploadedId={uploadedId}
+          uploadError={uploadError}
+        />
+      ) : null}
       {canPropose && data ? (
         <NewCharge
+          preselectDocumentId={uploadedId}
           loadId={loadId}
           shown={shown}
           termsVersion={data.termsVersion}
           currency={data.termsCurrency}
           stops={stops}
-          documents={documents?.kind === "ok" ? documents.data : []}
+          documents={loadDocuments}
           error={newError}
           duplicates={duplicates}
           kept={keptNew}
@@ -196,7 +218,7 @@ export default async function LoadChargesPage({
             common={{ loadId, origin: "load", itemId: null, back: null, shown, next: null, termsVersion: data.termsVersion }}
             error={chargeError}
             kept={kept}
-            documents={canPropose && documents?.kind === "ok" ? documents.data : null}
+            documents={canPropose ? loadDocuments : null}
           />
         ) : (
           <p role="alert" className="p-4" data-testid="charges-error">

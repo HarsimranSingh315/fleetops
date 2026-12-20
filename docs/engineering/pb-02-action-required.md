@@ -182,3 +182,28 @@ Frontend only, on the existing problems API (WF-04 A4, #142, #145). No API, data
 - **Refusals** keep what was typed for two minutes in a cookie of their own, tied to the load and named in the URL
   (the #191 review rule). When someone else changed the problem first, only the person's summary text is kept; the
   other fields show the latest version, so saving again never undoes the other change.
+
+## PB-02b.3 documents and evidence
+
+Frontend only, on the existing documents API (DOC-01, DOC-02, DOC-04, DOC-07; ADR-0020, ADR-0021, ADR-0028). No API,
+database or permission change.
+
+- **Where:** a Documents section on each load's charges page and problems page.
+- **Upload:** drop a file in the box or choose one (on a phone the chooser offers the camera and photos), choose the
+  kind of document, and upload with a progress bar. People with dispatch permissions use `/documents` (any type);
+  accounting uses `/receipts` (receipt types only); a manager sees and downloads but doesn't upload. The API reads the
+  real type from the content, scans it and stores it as the next version of its type.
+- **Checks before sending:** empty, over 20 MB, or not a PDF, JPEG or PNG is refused in the browser; nothing is sent.
+- **Failures:** a blocked or refused file, or a broken connection, saves nothing and leaves the load's documents and
+  every charge's and problem's evidence as they were. "Retry upload" sends the same file with the same idempotency
+  key, so it's stored once; choosing another file uses a new key.
+- **Versions and replacement:** each type shows its latest version and its earlier versions; "Replace with a new
+  version" opens the upload for that type. Earlier versions stay (DOC-04).
+- **Preview:** the details (type, file name, size, version, upload time in the organization's zone, fingerprint) and
+  a download. The content is not rendered inside FleetOps until safe processing exists (DOC-03, ADR-0021). Financial
+  documents hide file name and fingerprint from roles without `documents.financial.read` (the API hides them).
+- **Evidence:** after an upload, the page opens "Add a charge" (charges page) or "Report a problem" (problems page)
+  with the new document chosen as evidence, when it fits the charge type.
+- **Without JavaScript** the upload still posts and the page shows the outcome.
+- The API's document list doesn't say who uploaded a file, so the page doesn't show it; the API's audit history
+  records it.

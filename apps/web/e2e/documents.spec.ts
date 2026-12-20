@@ -215,6 +215,6 @@ test("DOC04_eachVersionNamesWhoUploadedItAndAReplacementDoesNotRenameEarlierOnes
   await expect(earlier.locator("li").last().getByTestId("document-uploader")).toHaveText("E2E Work Accounting");
   await expect(earlier.locator("li").last()).toContainText("Version 1");
   await rate.scrollIntoViewIfNeeded();
-  await manager.screenshot({ path: evidencePath("doc08-uploaded-by.png"), fullPage: true });
+  await manager.screenshot({ path: evidencePath("documents-uploaded-by.png"), fullPage: true });
   await manager.context().close();
 });

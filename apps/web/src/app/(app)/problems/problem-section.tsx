@@ -16,6 +16,7 @@ import {
 import { DOCUMENT_TYPES, type LoadDocument } from "@/lib/charges";
 import type { PersonName } from "@/lib/work";
 
+import { ChooseOnArrival } from "../documents/choose-on-arrival";
 import { SubmitButton } from "../work/client";
 
 export type ProblemCommon = {
@@ -105,8 +106,6 @@ export function ProblemSection({
       ) : null}
       {canOpen ? (
         <NewProblem
-          // Rebuilt when a document was just uploaded (the page updates in place), so it starts with that evidence chosen.
-          key={preselectDocumentId ?? "new-problem"}
           people={people}
           documents={documents}
           me={me}
@@ -338,6 +337,8 @@ function NewProblem({
           values={kept ?? { priority: "normal", responsibleMembershipId: me.membershipId, evidenceDocumentId: preselectDocumentId ?? "" }}
           holdLocked={false}
         />
+        {/* The page updates in place after an upload: what was typed stays; the new document is chosen if none is. */}
+        <ChooseOnArrival selectId="new-problem-evidence" documentId={preselectDocumentId} />
         <div className="actions">
           <SubmitButton className="button-primary" pending="Reporting…">
             Report problem

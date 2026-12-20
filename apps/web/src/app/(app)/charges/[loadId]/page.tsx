@@ -190,8 +190,6 @@ export default async function LoadChargesPage({
       ) : null}
       {canPropose && data ? (
         <NewCharge
-          // Rebuilt when a document was just uploaded (the page updates in place), so it starts with that evidence chosen.
-          key={uploadedId ?? "new-charge"}
           preselectDocumentId={uploadedId}
           loadId={loadId}
           shown={shown}

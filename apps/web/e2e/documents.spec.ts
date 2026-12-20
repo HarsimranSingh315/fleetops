@@ -191,3 +191,137 @@ test("DOC07_accountingUploadsOnlyReceiptsAndAManagerCanOnlyDownload", async ({ b
   ).toBeVisible();
   await manager.context().close();
 });
+
+// ---- Upload reliability (#194 review): typed forms survive an upload; controls lock; interrupted uploads ----
+
+const EVIDENCE_ROUTE = "**/api/session/documents/evidence";
+/** The idempotency key inside a multipart upload request. */
+const keyOf = (body: Buffer | null) =>
+  /name="idempotencyKey"\r\n\r\n([0-9a-f-]{36})/.exec(body?.toString("latin1") ?? "")?.[1] ?? null;
+
+test("DOC07_typedChargeDetailsSurviveAnUploadAndTheUploadIsChosenAsEvidence", async ({ browser }) => {
+  const page = await signedIn(browser, DISPATCHER, "/dispatch");
+  await openW216(page, "charges");
+  const form = page.getByTestId("new-charge");
+  await form.getByText("Add a charge", { exact: true }).click();
+  await form.getByLabel("Charge type").selectOption("toll");
+  await form.getByLabel(/Unit amount/).fill("33.33");
+  await form.getByLabel(/^Description/).fill("Synthetic: bridge toll on the return trip");
+
+  await openUpload(page);
+  await page.getByLabel("Kind of document").selectOption("bol");
+  await chooseFile(page, "bol-w216.pdf", PDF("bill of lading"));
+  await page.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(docs(page).getByTestId("documents-uploaded")).toBeVisible();
+  const uploaded = new URL(page.url()).searchParams.get("uploaded")!;
+
+  // Everything typed is still there, and the new document is chosen as the toll's evidence.
+  await expect(form.getByLabel("Charge type")).toHaveValue("toll");
+  await expect(form.getByLabel(/Unit amount/)).toHaveValue("33.33");
+  await expect(form.getByLabel(/^Description/)).toHaveValue("Synthetic: bridge toll on the return trip");
+  await expect(form.getByLabel(/Document already on this load/)).toHaveValue(uploaded);
+  await page.context().close();
+});
+
+test("DOC07_aTypedProblemSurvivesAnUploadAndAChosenDocumentIsNeverReplaced", async ({ browser }) => {
+  const page = await signedIn(browser, DISPATCHER, "/dispatch");
+  await openW216(page, "problems");
+  const form = page.getByTestId("new-problem");
+  await form.getByText("Report a problem", { exact: true }).click();
+  await form.getByLabel("Type").selectOption("delay");
+  await form.getByLabel(/^Summary/).fill("Synthetic: waiting at the dock for a door");
+
+  await openUpload(page);
+  await page.getByLabel("Kind of document").selectOption("other_receipt");
+  await chooseFile(page, "dock-receipt.pdf", PDF("dock receipt"));
+  await page.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(docs(page).getByTestId("documents-uploaded")).toBeVisible();
+  const first = new URL(page.url()).searchParams.get("uploaded")!;
+  await expect(form.getByLabel("Type")).toHaveValue("delay");
+  await expect(form.getByLabel(/^Summary/)).toHaveValue("Synthetic: waiting at the dock for a door");
+  await expect(form.getByLabel(/Evidence document/)).toHaveValue(first);
+
+  // A second upload doesn't replace the evidence already chosen.
+  await openUpload(page);
+  await page.getByLabel("Kind of document").selectOption("other_receipt");
+  await chooseFile(page, "dock-receipt-2.pdf", PDF("second dock receipt"));
+  await page.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(page).not.toHaveURL(new RegExp(`uploaded=${first}`));
+  await expect(form.getByLabel(/Evidence document/)).toHaveValue(first);
+  await expect(form.getByLabel(/^Summary/)).toHaveValue("Synthetic: waiting at the dock for a door");
+  await page.context().close();
+});
+
+test("DOC02_theKindFileAndDropAreaAreLockedWhileAFileIsSending", async ({ browser }) => {
+  const page = await signedIn(browser, DISPATCHER, "/dispatch");
+  await openW216(page, "charges");
+  await openUpload(page);
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(EVIDENCE_ROUTE, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByLabel("Kind of document").selectOption("scale_ticket");
+  await chooseFile(page, "scale-2.pdf", PDF("second scale ticket"));
+  await page.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(page.getByTestId("upload-progress")).toBeVisible();
+  await expect(page.getByLabel("Kind of document")).toBeDisabled();
+  await expect(page.locator("#upload-file")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Upload", exact: true })).toBeDisabled();
+  // A file dropped mid-upload is ignored.
+  const transfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["%PDF-1.4\n%%EOF\n"], "dropped-mid-upload.pdf", { type: "application/pdf" }));
+    return data;
+  });
+  await page.getByTestId("upload-drop").dispatchEvent("drop", { dataTransfer: transfer });
+  await expect(page.getByTestId("upload-file-name")).toContainText("scale-2.pdf");
+  release();
+  await expect(docs(page).getByTestId("documents-uploaded")).toBeVisible();
+  await expect(group(page, "scale_ticket")).toContainText("Version 2");
+  await page.unroute(EVIDENCE_ROUTE);
+  await page.context().close();
+});
+
+test("DOC02_anInterruptedOrUnconfirmedUploadIsRetriedWithTheSameKeyAndStoredOnce", async ({ browser }) => {
+  const page = await signedIn(browser, DISPATCHER, "/dispatch");
+  await openW216(page, "charges");
+  await openUpload(page);
+  await page.getByLabel("Kind of document").selectOption("pod");
+  await chooseFile(page, "pod-w216.pdf", PDF("proof of delivery"));
+  const keys: (string | null)[] = [];
+
+  // 1. The connection drops before the upload reaches FleetOps.
+  await page.route(EVIDENCE_ROUTE, async (route) => {
+    keys.push(keyOf(route.request().postDataBuffer()));
+    await route.abort("connectionreset");
+  });
+  await page.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(page.getByTestId("upload-error")).toContainText("stopped before FleetOps confirmed it");
+  await page.unroute(EVIDENCE_ROUTE);
+
+  // 2. The upload reaches FleetOps and is stored, but the answer is lost on the way back.
+  await page.route(EVIDENCE_ROUTE, async (route) => {
+    keys.push(keyOf(route.request().postDataBuffer()));
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await page.getByRole("button", { name: "Retry upload" }).click();
+  await expect(page.getByTestId("upload-error")).toContainText("stopped before FleetOps confirmed it");
+  await page.unroute(EVIDENCE_ROUTE);
+
+  // 3. Retry once more: the same key, so FleetOps answers with the file it already stored.
+  page.on("request", (r) => {
+    if (r.url().includes("/api/session/documents/evidence")) keys.push(keyOf(r.postDataBuffer()));
+  });
+  await page.getByRole("button", { name: "Retry upload" }).click();
+  await expect(docs(page).getByTestId("documents-uploaded")).toBeVisible();
+  expect(keys.length).toBe(3);
+  expect(new Set(keys).size, "every attempt used the same idempotency key").toBe(1);
+  expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+  // Stored once: version 1, no earlier versions.
+  await expect(group(page, "pod")).toContainText("Version 1");
+  await expect(group(page, "pod").getByText(/Earlier versions/)).toHaveCount(0);
+  await page.context().close();
+});

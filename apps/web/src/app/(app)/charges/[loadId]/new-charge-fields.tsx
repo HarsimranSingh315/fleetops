@@ -138,7 +138,15 @@ export function NewChargeFields({
           Document already on this load{" "}
           <span className="text-muted">{type === "other" ? "(required for Other)" : "(optional)"}</span>
         </label>
-        <select id="new-document" name="documentId" className="field" required={type === "other"} defaultValue={kept?.documentId ?? ""}>
+        <select
+          // A new set of fitting documents per type: remount so a kept or just-uploaded document is chosen when it fits.
+          key={type}
+          id="new-document"
+          name="documentId"
+          className="field"
+          required={type === "other"}
+          defaultValue={kept?.documentId && choices.some((d) => d.documentId === kept.documentId) ? kept.documentId : ""}
+        >
           <option value="">No document</option>
           {choices.map((d) => (
             <option key={d.documentId} value={d.documentId}>

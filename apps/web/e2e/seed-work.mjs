@@ -252,6 +252,8 @@ async function main() {
     evidenceDocumentId: null,
   });
   await work("SYN-W215", usdCustomer, 2);
+  // PB-02b.3 documents and evidence: a delivered load with no documents yet (uploads, versions, refusals).
+  await work("SYN-W216", usdCustomer, 2);
 
   // Claims, so "My work" and "Waiting on others" have something: accounting takes the USD approval.
   const list = await api(ACCOUNTING, "GET", "/api/v1/work/action-required?size=200&q=SYN-W102");

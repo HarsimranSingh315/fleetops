@@ -9,6 +9,9 @@ import { getMe } from "@/lib/me";
 import { problemCookieName, readKeptProblemForm } from "@/lib/problems";
 import type { PersonName } from "@/lib/work";
 
+import { ALL_TYPES, type StoredDocument } from "@/lib/documents";
+
+import { DocumentsSection } from "../../documents/documents-section";
 import { loadProblemData } from "../problem-data";
 import { ProblemSection } from "../problem-section";
 
@@ -85,7 +88,8 @@ export default async function LoadProblemsPage({
     [data, people, documents] = await Promise.all([
       loadProblemData(loadId),
       callApi<PersonName[]>("/api/v1/work/people"),
-      canManage ? callApi<LoadDocument[]>(`/api/v1/loads/${loadId}/documents`).catch(() => null) : Promise.resolve(null),
+      // PB-02b.3: the load's documents (list, versions, evidence choices); anyone on this page has loads.view.
+      callApi<StoredDocument[]>(`/api/v1/loads/${loadId}/documents`).catch(() => null),
     ]);
   } catch (e) {
     if (e instanceof NotSignedIn) redirect(`/auth/login?returnTo=/problems/${loadId}`);
@@ -106,6 +110,9 @@ export default async function LoadProblemsPage({
   const keptName = problemCookieName(query.kept);
   const kept = refusal && keptName ? readKeptProblemForm((await cookies()).get(keptName)?.value, loadId) : null;
   const done = typeof query.done === "string" ? DONE[query.done] : undefined;
+  const replaceType = typeof query.replace === "string" && ALL_TYPES.includes(query.replace) ? query.replace : null;
+  const uploadedId = typeof query.uploaded === "string" && /^([0-9a-f-]{36}|yes)$/.test(query.uploaded) ? query.uploaded : null;
+  const uploadError = typeof query.uploadError === "string" && /^[A-Za-z_-]{2,40}$/.test(query.uploadError) ? query.uploadError : null;
   const reference = load.kind === "ok" ? load.data.orderReference : "this load";
 
   return (
@@ -129,6 +136,16 @@ export default async function LoadProblemsPage({
           {done}
         </p>
       ) : null}
+      <DocumentsSection
+        loadId={loadId}
+        origin="problems"
+        documents={documents?.kind === "ok" ? documents.data : null}
+        permissions={membership.permissions}
+        active={active}
+        replaceType={replaceType}
+        uploadedId={uploadedId}
+        uploadError={uploadError}
+      />
       <section className="sheet charges-page" aria-label={`Problems on ${reference}`} data-testid="problems-page">
         {data ? (
           <ProblemSection
@@ -137,11 +154,12 @@ export default async function LoadProblemsPage({
             nameOf={nameOf}
             me={{ membershipId: membership.membershipId, permissions: membership.permissions, active }}
             people={everyone}
-            documents={documents?.kind === "ok" ? documents.data : []}
+            documents={canManage && documents?.kind === "ok" ? (documents.data as LoadDocument[]) : []}
             common={{ loadId, origin: "load", itemId: null, back: null }}
             error={refusal}
             kept={kept}
             canOpen={canManage}
+            preselectDocumentId={uploadedId && uploadedId !== "yes" ? uploadedId : null}
           />
         ) : (
           <p role="alert" className="p-4" data-testid="problems-error">

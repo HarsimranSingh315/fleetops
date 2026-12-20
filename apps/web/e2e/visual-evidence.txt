@@ -52,3 +52,5 @@ charges-duplicate-1350.png
 charges-new-390.png
 problems-390.png
 problems-hold-1350.png
+documents-1350.png
+documents-390.png

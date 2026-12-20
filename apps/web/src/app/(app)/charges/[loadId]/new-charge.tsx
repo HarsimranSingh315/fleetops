@@ -30,6 +30,7 @@ export function NewCharge({
   duplicates,
   kept,
   keptToken = null,
+  preselectDocumentId = null,
 }: {
   loadId: string;
   shown: number;
@@ -42,10 +43,12 @@ export function NewCharge({
   kept: KeptNewCharge | null;
   /** Names the refusal whose values fill the form, so a successful retry clears them. */
   keptToken?: string | null;
+  /** A document just uploaded on this page: chosen as evidence when it fits the charge type. */
+  preselectDocumentId?: string | null;
 }) {
   return (
     <section id="new-charge" aria-labelledby="new-charge-title" className="sheet charges-page mb-4" data-testid="new-charge">
-      <details open={error !== null}>
+      <details open={error !== null || preselectDocumentId !== null}>
         <summary>
           <h2 id="new-charge-title" className="inline text-base font-semibold">
             Add a charge
@@ -99,7 +102,12 @@ export function NewCharge({
                 />
               </div>
             ) : null}
-            <NewChargeFields currency={currency} stops={stops} documents={documents} kept={kept} />
+            <NewChargeFields
+              currency={currency}
+              stops={stops}
+              documents={documents}
+              kept={kept ?? (preselectDocumentId ? { documentId: preselectDocumentId } : null)}
+            />
             <p className="text-sm text-muted" data-testid="new-charge-terms">
               Entered against the order&apos;s commercial terms version {termsVersion}. It then waits for approval.
             </p>

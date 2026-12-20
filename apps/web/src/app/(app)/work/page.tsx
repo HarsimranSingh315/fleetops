@@ -37,6 +37,10 @@ import {
   isZero,
 } from "@/lib/work";
 
+import type { LoadDocument } from "@/lib/charges";
+import { problemCookieName, problemErrorMessage, readKeptProblemForm } from "@/lib/problems";
+
+import { loadProblemData } from "../problems/problem-data";
 import { loadChargeData } from "./charge-data";
 import { FilterDrawer, OfflineNotice } from "./client";
 import { WorkPanel } from "./panel";
@@ -53,6 +57,11 @@ const DONE: Record<string, string> = {
   "charge-voided": "Charge voided.",
   "charge-revised": "Revised charge entered. It now waits for approval.",
   "charge-updated": "Charge changed. It waits for approval again.",
+  "problem-opened": "Problem reported.",
+  "problem-updated": "Problem changed.",
+  "problem-resolved": "Problem resolved. A billing hold, if any, stays until it is released.",
+  "problem-cancelled": "Problem cancelled. A billing hold, if any, stays until it is released.",
+  "hold-released": "Billing hold released. The reason is kept in the problem's history.",
   claimed: "You have this item now.",
   released: "You gave this item back to the team.",
   assigned: "Assigned. The person now sees it in their work.",
@@ -235,7 +244,22 @@ export default async function WorkPageRoute({
   const formParam = typeof params.form === "string" && /^[a-z]{4,10}$/.test(params.form) ? params.form : null;
   const chargeError = error && chargeParam && formParam ? { chargeId: chargeParam, form: formParam, code: error } : null;
   const keptCharge = chargeError ? readKeptChargeForm((await cookies()).get(CHARGE_FORM_COOKIE)?.value) : null;
-  const keptReason = error && !chargeError ? ((await cookies()).get(REASON_COOKIE)?.value ?? "") : "";
+  // PB-02b.2: the problem behind a problem item (open problems and billing holds), with its forms.
+  const problemId = selected?.references.problemId ?? null;
+  const problemForm = typeof params.form === "string" && /^problem-[a-z]{4,7}$/.test(params.form) ? params.form : null;
+  const problemError = error && problemForm ? { problemId: typeof params.problem === "string" ? params.problem : "", form: problemForm, code: error } : null;
+  const canManageProblems = membership.organizationStatus === "active" && membership.permissions.includes("problems.manage");
+  const [problemData, problemDocuments] =
+    selected && problemId
+      ? await Promise.all([
+          loadProblemData(selected.loadId, [problemId]),
+          canManageProblems ? callApi<LoadDocument[]>(`/api/v1/loads/${selected.loadId}/documents`).catch(() => null) : Promise.resolve(null),
+        ])
+      : [null, null];
+  const keptProblemName = problemCookieName(params.kept);
+  const keptProblem =
+    problemError && keptProblemName && selected ? readKeptProblemForm((await cookies()).get(keptProblemName)?.value, selected.loadId) : null;
+  const keptReason = error && !chargeError && !problemError ? ((await cookies()).get(REASON_COOKIE)?.value ?? "") : "";
   const page = list.kind === "ok" ? list.data : null;
 
   return (
@@ -351,6 +375,17 @@ export default async function WorkPageRoute({
             chargeError={chargeError}
             keptCharge={keptCharge}
             canPropose={membership.permissions.includes("charges.propose")}
+            problems={
+              problemData
+                ? {
+                    data: problemData,
+                    people: people.kind === "ok" ? people.data : [],
+                    documents: problemDocuments?.kind === "ok" ? problemDocuments.data : [],
+                    error: problemError,
+                    kept: keptProblem,
+                  }
+                : null
+            }
           />
         ) : selectedId ? (
           <aside
@@ -374,7 +409,9 @@ export default async function WorkPageRoute({
               <p role={error ? "alert" : undefined} className="p-4 text-sm" data-testid="work-gone-message">
                 {chargeError
                   ? `${chargeErrorMessage(chargeError.code)} `
-                  : error && error !== "not-found"
+                  : problemError
+                    ? `${problemErrorMessage(problemError.code)} `
+                    : error && error !== "not-found"
                     ? `${workErrorMessage(error)} `
                     : ""}
                 This item isn&apos;t in the work list any more. It may have been resolved.

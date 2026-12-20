@@ -25,6 +25,12 @@ import {
 
 import type { ChargeHistoryEntry, ChargeTotal, ChargeView, KeptChargeForm } from "@/lib/charges";
 
+import type { LoadDocument } from "@/lib/charges";
+import type { KeptProblemForm } from "@/lib/problems";
+import type { PersonName } from "@/lib/work";
+
+import type { ProblemData } from "../problems/problem-data";
+import { ProblemSection } from "../problems/problem-section";
 import { type ChargeCommon, ChargeSection } from "./charge-section";
 import { FocusOnMount, SubmitButton } from "./client";
 
@@ -53,6 +59,7 @@ export function WorkPanel({
   chargeError,
   keptCharge,
   canPropose,
+  problems = null,
 }: {
   item: WorkItem;
   state: WorkState;
@@ -76,6 +83,14 @@ export function WorkPanel({
   chargeError: { chargeId: string; form: string; code: string } | null;
   keptCharge: KeptChargeForm | null;
   canPropose: boolean;
+  /** PB-02b.2: the problem behind a problem item, with its forms (null when the item names no problem). */
+  problems?: {
+    data: ProblemData;
+    people: PersonName[];
+    documents: LoadDocument[];
+    error: { problemId: string; form: string; code: string } | null;
+    kept: KeptProblemForm | null;
+  } | null;
 }) {
   const assignee = nameOf(item.assignedMembershipId);
   const responsible = nameOf(item.responsibleMembershipId);
@@ -84,9 +99,12 @@ export function WorkPanel({
   const close = workHref(state);
   // PB-02b.1: charge decisions are made in the charge section below, when it is shown (charges.read).
   const CHARGE_STEPS = new Set(["approve_charge", "reject_charge", "withdraw_charge", "void_charge", "update_charge"]);
+  // PB-02b.2: problem steps are taken in the problem section below.
+  const PROBLEM_STEPS = new Set(["resolve_problem", "cancel_problem", "release_hold"]);
   const steps = item.permittedActions.map((a) => {
     const step = nextStep(a, item);
-    return charges && CHARGE_STEPS.has(a) ? { ...step, href: "#charges-title" } : step;
+    if (charges && CHARGE_STEPS.has(a)) return { ...step, href: "#charges-title" };
+    return problems && PROBLEM_STEPS.has(a) ? { ...step, href: "#problems-title" } : step;
   });
   const showAssign = wantsAssign && choices.assign.allowed;
 
@@ -111,7 +129,7 @@ export function WorkPanel({
       </div>
 
       <div className="work-panel-body">
-        {error && !chargeError ? (
+        {error && !chargeError && !problems?.error ? (
           <p role="alert" className="work-banner" data-tone="bad" data-testid="work-error-message">
             {workErrorMessage(error)}
           </p>
@@ -206,6 +224,22 @@ export function WorkPanel({
             common={{ ...charges.common, loadId: item.loadId, itemId: item.id, back, origin: "work" }}
             error={chargeError}
             kept={keptCharge}
+          />
+        ) : null}
+
+        {problems ? (
+          <ProblemSection
+            problems={problems.data.list}
+            history={problems.data.history}
+            nameOf={nameOf}
+            me={me}
+            people={problems.people}
+            documents={problems.documents}
+            common={{ loadId: item.loadId, origin: "work", itemId: item.id, back }}
+            error={problems.error}
+            kept={problems.kept}
+            allProblemsHref={`/problems/${item.loadId}`}
+            canOpen={false}
           />
         ) : null}
 

@@ -198,6 +198,14 @@ export default async function DispatchBoardPage({
                     Charges
                   </Link>
                 ) : null}
+                <Link
+                  href={`/problems/${load.loadId}`}
+                  className="mt-1 block text-sm text-link underline"
+                  aria-label={`Problems on ${load.orderReference}`}
+                  data-testid="board-problems"
+                >
+                  Problems
+                </Link>
               </td>
               <td>
                 <ol className="stop-list">

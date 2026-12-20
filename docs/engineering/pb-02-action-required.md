@@ -150,3 +150,25 @@ existing charge API only, with no API or database change.
 
 Not in this PR: uploading a new receipt from the charge form (PB-02b.3, documents and evidence); typing a period by
 hand (needs the API to read local times); "agreed" totals (ADR-0030, pending).
+
+## PB-02b.2 problems and billing holds
+
+Frontend only, on the existing problems API (WF-04 A4, #142, #145). No API, database or permission change.
+
+- **Where:** a problems page per load (`/problems/{loadId}`, linked from each dispatch-board row and from the panel),
+  and a problem section in the Action Required panel for problem and billing-hold items.
+- **Report a problem** (`problems.manage`): type, priority, the billing impact chosen explicitly ("Hold billing" or
+  "Doesn't affect billing"; no default), the responsible person (an active member), a summary and an optional
+  evidence document of the load.
+- **Change** an open problem: priority, responsible person, summary, evidence; billing can go from none to hold here.
+  Going from hold back to none is never a change: it is the release.
+- **Resolve** (with how it was resolved) or **cancel** (with a reason) an open problem. Neither ends a billing hold:
+  the card then says billing stays on hold until it is released.
+- **Release a billing hold** (`billing.hold_release`: owner, manager) with a reason, on an open or closed problem,
+  never by the person who set the hold; that person sees why the release isn't offered.
+- **History:** every version (status, priority, billing impact, who, when, resolution or reason) from the API.
+- **States:** a loading message while the page reads, "No problems are recorded on this load" when empty, an error
+  with "Try again" when the list can't be read, and a success message after each command.
+- **Refusals** keep what was typed for two minutes in a cookie of their own, tied to the load and named in the URL
+  (the #191 review rule). When someone else changed the problem first, only the person's summary text is kept; the
+  other fields show the latest version, so saving again never undoes the other change.

@@ -70,6 +70,46 @@ export const REJECT_REASONS: Record<string, string> = {
   other: "Other (explain)",
 };
 
+/** Charge types tied to a stop (ChargeRules.STOP_TYPES); detention and layover also carry a time period. */
+export const STOP_TYPES = ["detention", "layover", "lumper", "extra_stop"];
+export const PERIOD_TYPES = ["detention", "layover"];
+
+/** Document types a load can hold (DocumentService.TYPES), in words. */
+export const DOCUMENT_TYPES: Record<string, string> = {
+  pod: "Proof of delivery",
+  bol: "Bill of lading",
+  rate_confirmation: "Rate confirmation",
+  lumper_receipt: "Lumper receipt",
+  scale_ticket: "Scale ticket",
+  other_receipt: "Other receipt",
+};
+
+/**
+ * Which stored documents can be evidence for a charge type (ChargeEligibility.REQUIRED_EVIDENCE): a lumper charge
+ * only a lumper receipt, an "other" charge only a receipt or scale ticket; any other type any document of the load.
+ * Used to offer only fitting documents; the API checks again (evidence-wrong-type).
+ */
+export const EVIDENCE_TYPES: Record<string, string[]> = { lumper: ["lumper_receipt"], other: ["other_receipt", "scale_ticket"] };
+export const evidenceFits = (chargeType: string, documentType: string) =>
+  !EVIDENCE_TYPES[chargeType] || EVIDENCE_TYPES[chargeType].includes(documentType);
+
+/** A stored document of the load as the API lists it (financial documents may hide their file name). */
+export type LoadDocument = {
+  documentId: string;
+  documentType: string;
+  version: number;
+  fileName: string | null;
+  uploadedAt: string;
+};
+
+/** The documents a person may attach to a charge of this type, newest first. */
+export function evidenceChoices(chargeType: string, documents: LoadDocument[]): LoadDocument[] {
+  return documents.filter((d) => evidenceFits(chargeType, d.documentType)).sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+}
+
+export const documentLabel = (d: LoadDocument) =>
+  `${DOCUMENT_TYPES[d.documentType] ?? d.documentType}, version ${d.version}${d.fileName ? ` (${d.fileName})` : ""}, uploaded ${d.uploadedAt.slice(0, 10)}`;
+
 export const chargeTypeName = (type: string) => CHARGE_TYPES[type] ?? type.replaceAll("_", " ");
 export const chargeStatus = (status: string) => CHARGE_STATUS[status] ?? { label: status, tone: "neutral" };
 
@@ -159,6 +199,54 @@ export function checkChargeForm(action: ChargeAction, form: ChargeForm, selfAppr
   }
 }
 
+/** A new charge as typed on the load's charge page (PB-02b.1 charge management). */
+export type NewChargeForm = {
+  loadId: string;
+  idempotencyKey: string;
+  termsVersion: number;
+  type: string;
+  quantity: string;
+  unitAmount: string;
+  currency: string;
+  taxable: boolean;
+  description: string;
+  stopId: string;
+  /** Take the period from the stop's recorded arrival and departure (detention, layover). */
+  stopPeriod: boolean;
+  reference: string;
+  documentId: string;
+  confirmDuplicate: boolean;
+  duplicateReason: string;
+};
+
+/** The shape checks the API would refuse anyway; null when the new charge may be sent (the API still decides). */
+export function checkNewCharge(form: NewChargeForm): string | null {
+  if (!UUID.test(form.loadId) || !UUID_V4.test(form.idempotencyKey)) return "invalid-request";
+  if (!Number.isInteger(form.termsVersion) || form.termsVersion < 1) return "terms-required";
+  if (!(form.type in CHARGE_TYPES)) return "invalid-charge";
+  if (!QUANTITY.test(form.quantity) || !DECIMAL.test(form.unitAmount)) return "invalid-charge";
+  if (form.currency !== "CAD" && form.currency !== "USD") return "currency-mismatch";
+  const text = (value: string, max: number) => value.length <= max && !hasControl(value);
+  if (!text(form.description, 300) || (form.type === "other" && form.description === "")) return "invalid-charge";
+  if (form.stopId !== "" && (!UUID.test(form.stopId) || !STOP_TYPES.includes(form.type))) return "invalid-evidence";
+  if (form.stopPeriod && (!PERIOD_TYPES.includes(form.type) || form.stopId === "")) return "invalid-evidence";
+  if (!text(form.reference, 120) || (form.reference !== "" && form.reference.trim() === "")) return "invalid-evidence";
+  if (form.documentId !== "" && !UUID.test(form.documentId)) return "invalid-evidence";
+  if (form.type === "other" && form.documentId === "") return "evidence-required";
+  if (form.confirmDuplicate && (form.duplicateReason.trim() === "" || !text(form.duplicateReason, 300))) return "duplicate-reason-required";
+  return null;
+}
+
+/**
+ * The evidence a person chose while changing or revising a charge on the load page: `documentId` is "keep" (the
+ * charge's current document), "" (none) or a document id; `reference` up to 120 characters. Null when acceptable.
+ */
+export function checkEvidenceChoice(documentId: string, reference: string): string | null {
+  if (documentId !== "keep" && documentId !== "" && !UUID.test(documentId)) return "invalid-evidence";
+  if (reference.length > 120 || hasControl(reference) || (reference !== "" && reference.trim() === "")) return "invalid-evidence";
+  return null;
+}
+
 /** Plain messages for the API's charge refusals. */
 export function chargeErrorMessage(code: string): string {
   const messages: Record<string, string> = {
@@ -173,9 +261,14 @@ export function chargeErrorMessage(code: string): string {
     "invalid-reason": "Give a reason (up to 300 characters; a sole-approver reason up to 200).",
     "invalid-charge": "Check the quantity, unit amount and description. Amounts use a dot for decimals, no commas.",
     "invalid-revision": "Only a rejected charge can be revised into a new one.",
-    "possible-duplicate": "A charge like this already exists on the load. Check the list before entering it again.",
+    "possible-duplicate": "A charge like this already exists on the load (same document, reference, stop or overlapping time). Nothing was saved. Check the matching charge below; if this one is really separate, confirm it with a reason.",
     "amount-too-large": "That amount is larger than FleetOps accepts.",
-    "evidence-wrong-type": "The attached document can't be evidence for this kind of charge.",
+    "evidence-wrong-type": "That document can't be evidence for this kind of charge. Choose a fitting document (a lumper charge needs a lumper receipt).",
+    "evidence-required": "An \"Other\" charge needs a description and a receipt or scale ticket as evidence.",
+    "invalid-evidence": "Check the evidence: the stop, the reference (up to 120 characters) and the document.",
+    "period-not-recorded": "That stop has no recorded arrival and departure yet, so there is no period to use. Record them on the dispatch board first, or leave the period out.",
+    "duplicate-reason-required": "To enter it anyway, tick the box and say why it isn't a duplicate (up to 300 characters).",
+    "terms-missing": "This load's order has no commercial terms yet, so charges can't be entered. Set the billing customer and terms first.",
     "not-allowed": "Your role can't do this.",
     "invalid-request": "The form was incomplete. Try again.",
     unavailable: "FleetOps couldn't save this just now. Nothing was changed; try again.",
@@ -195,6 +288,40 @@ export function readKeptChargeForm(raw: string | undefined): KeptChargeForm | nu
   try {
     const value = JSON.parse(raw) as KeptChargeForm;
     return typeof value?.chargeId === "string" && typeof value?.action === "string" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What a person typed into a refused new-charge form survives for two minutes, in their own browser only. */
+export const NEW_CHARGE_COOKIE = "fo_new_charge";
+export type KeptNewCharge = Partial<{
+  type: string;
+  quantity: string;
+  unitAmount: string;
+  currency: string;
+  taxable: boolean;
+  description: string;
+  stopId: string;
+  stopPeriod: boolean;
+  reference: string;
+  documentId: string;
+  duplicateReason: string;
+}>;
+
+export function readKeptNewCharge(raw: string | undefined): KeptNewCharge | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const out: KeptNewCharge = {};
+    const flags = ["taxable", "stopPeriod"];
+    const texts = ["type", "quantity", "unitAmount", "currency", "description", "stopId", "reference", "documentId", "duplicateReason"];
+    for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+      if (flags.includes(key) && typeof v === "boolean") (out as Record<string, unknown>)[key] = v;
+      else if (texts.includes(key) && typeof v === "string" && v.length <= 300) (out as Record<string, unknown>)[key] = v;
+    }
+    return out;
   } catch {
     return null;
   }

@@ -187,7 +187,11 @@ test("FIN04_aRejectedDetentionIsFoundFromTheLoadAndRevisedAfterTermsChanged", as
     (c: { legalName: string }) => c.legalName === "Synthetic Recovery Freight Ltd.",
   );
   const profile = await api(OWNER, "e2e-work", "GET", `/api/v1/customers/${listed.customerId}`);
-  await api(OWNER, "e2e-work", "PUT", `/api/v1/customers/${listed.customerId}`, { ...profile, paymentTermsDays: 45, version: profile.version });
+  await api(OWNER, "e2e-work", "PUT", `/api/v1/customers/${listed.customerId}`, {
+    ...profile,
+    paymentTermsDays: 45,
+    version: profile.version,
+  });
   const { orderId } = await loadOf("SYN-W211");
   const terms = await api(OWNER, "e2e-work", "GET", `/api/v1/orders/${orderId}/terms`);
   await api(OWNER, "e2e-work", "POST", `/api/v1/orders/${orderId}/terms`, {
@@ -319,5 +323,127 @@ test("UX05_aResentDecisionIsAppliedOnce", async ({ browser }) => {
     await expect(page.getByTestId("charges-done").or(page.getByTestId("charge-error"))).toBeVisible();
   }
   expect(await approved()).toBe(1);
+  await page.context().close();
+});
+
+// ---- Charge management (#94): entering new charges, evidence, possible duplicates (SYN-W213) ----
+
+/** The new-charge form only: the charge cards below have their own Quantity, Unit amount and Reference fields. */
+const fresh = (page: Page) => page.getByTestId("new-charge");
+async function openNewCharge(page: Page) {
+  await fresh(page).getByText("Add a charge", { exact: true }).click();
+  await expect(fresh(page).getByLabel("Charge type")).toBeVisible();
+}
+async function chooseDocument(page: Page, text: string) {
+  const value = await fresh(page).locator("#new-document option", { hasText: text }).first().getAttribute("value");
+  await fresh(page).getByLabel(/Document already on this load/).selectOption(value!);
+}
+
+test("FIN01_dispatchEntersANewTollAndTheLoadTotalsUpdate", async ({ browser }) => {
+  const { loadId } = await loadOf("SYN-W213");
+  const page = await signedIn(browser, DISPATCHER, `/charges/${loadId}`);
+  await expect(page.getByTestId("charge-count")).toHaveText("(0)");
+  await openNewCharge(page);
+  await expect(page.getByTestId("new-charge-terms")).toContainText("terms version 1");
+  await fresh(page).getByLabel("Charge type").selectOption("toll");
+  // A toll has no stop: the stop field is not offered.
+  await expect(fresh(page).getByLabel(/^Stop/)).toHaveCount(0);
+  await fresh(page).getByLabel(/Unit amount/).fill("18.75");
+  await fresh(page).getByLabel(/^Reference/).fill("TOLL-551");
+  await fresh(page).getByRole("button", { name: "Enter charge" }).click();
+  await expect(page.getByTestId("charges-done")).toContainText("Charge entered");
+  await expect(page.getByTestId("charge-count")).toHaveText("(1)");
+  const toll = cards(page).filter({ has: page.locator(".charge-head b").getByText("Toll", { exact: true }) });
+  await expect(toll).toContainText("USD 18.75");
+  await expect(toll).toContainText("Waiting for approval");
+  await expect(toll.getByTestId("charge-evidence")).toContainText("Reference TOLL-551");
+  await expect(page.getByTestId("charge-totals")).toContainText("USD 18.75 waiting");
+  await page.context().close();
+});
+
+test("FIN01_aLumperOffersOnlyTheLumperReceiptAndAPossibleDuplicateNeedsAReason", async ({ browser }) => {
+  const { loadId } = await loadOf("SYN-W213");
+  const page = await signedIn(browser, DISPATCHER, `/charges/${loadId}`);
+  await openNewCharge(page);
+  await fresh(page).getByLabel("Charge type").selectOption("lumper");
+  const options = fresh(page).locator("#new-document option");
+  await expect(options.filter({ hasText: "Lumper receipt" })).toHaveCount(1);
+  await expect(options.filter({ hasText: "Proof of delivery" })).toHaveCount(0);
+  await fresh(page).getByLabel(/^Stop/).selectOption({ label: "Delivery: Synthetic DC, Red Deer" });
+  await chooseDocument(page, "Lumper receipt");
+  await fresh(page).getByLabel(/Unit amount/).fill("120.00");
+  await fresh(page).getByRole("button", { name: "Enter charge" }).click();
+  await expect(page.getByTestId("charges-done")).toContainText("Charge entered");
+
+  // The same lumper again: refused as a possible duplicate, nothing saved, the match shown, what was typed kept.
+  await openNewCharge(page);
+  await fresh(page).getByLabel("Charge type").selectOption("lumper");
+  await fresh(page).getByLabel(/^Stop/).selectOption({ label: "Delivery: Synthetic DC, Red Deer" });
+  await chooseDocument(page, "Lumper receipt");
+  await fresh(page).getByLabel(/Unit amount/).fill("120.00");
+  await fresh(page).getByRole("button", { name: "Enter charge" }).click();
+  await expect(page.getByTestId("new-charge-error")).toContainText("Nothing was saved");
+  await expect(page.getByTestId("new-charge-duplicates")).toContainText("Lumper, USD 120.00, waiting for approval");
+  await expect(page.getByTestId("charge-count")).toHaveText("(2)");
+  await expect(fresh(page).getByLabel("Charge type")).toHaveValue("lumper");
+  await expect(fresh(page).getByLabel(/Unit amount/)).toHaveValue("120.00");
+  await page.screenshot({ path: evidencePath("charges-duplicate-1350.png"), fullPage: true });
+  // Confirming needs the box and a reason; the browser doesn't send it without them.
+  await fresh(page).getByRole("button", { name: "Enter charge" }).click();
+  await expect(page.getByTestId("new-charge-duplicates")).toBeVisible();
+  await fresh(page).getByLabel(/This is a separate charge/).check();
+  await fresh(page).getByLabel(/Why it isn't a duplicate/).fill("Synthetic: a second crew unloaded the extra pallets");
+  await fresh(page).getByRole("button", { name: "Enter charge" }).click();
+  await expect(page.getByTestId("charges-done")).toContainText("Charge entered");
+  await expect(page.getByTestId("charge-count")).toHaveText("(3)");
+  // Matched on the card's type heading: other cards' evidence drop-downs also list "Lumper receipt".
+  await expect(cards(page).filter({ has: page.locator(".charge-head b").getByText("Lumper", { exact: true }) })).toHaveCount(2);
+  await page.context().close();
+});
+
+test("FIN01_aDetentionTakesItsPeriodFromTheRecordedStopTimes", async ({ browser }) => {
+  const { loadId } = await loadOf("SYN-W213");
+  const page = await signedIn(browser, DISPATCHER, `/charges/${loadId}`);
+  await openNewCharge(page);
+  await fresh(page).getByLabel("Charge type").selectOption("detention");
+  await fresh(page).getByLabel(/^Stop/).selectOption({ label: "Delivery: Synthetic DC, Red Deer" });
+  await expect(fresh(page).getByLabel(/Use the recorded time at this stop/)).toBeChecked();
+  await fresh(page).getByLabel("Quantity").fill("2");
+  await fresh(page).getByLabel(/Unit amount/).fill("75.00");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: evidencePath("charges-new-390.png"), fullPage: true });
+  await fresh(page).getByRole("button", { name: "Enter charge" }).click();
+  await expect(page.getByTestId("charges-done")).toContainText("Charge entered");
+  const detention = cards(page).filter({ has: page.locator(".charge-head b").getByText("Detention", { exact: true }) });
+  await expect(detention).toContainText("USD 150.00");
+  await expect(detention.getByTestId("charge-evidence")).toContainText(/UTC to .* UTC/);
+  await page.context().close();
+});
+
+test("FIN01_aChargeRejectedForItsEvidenceIsRevisedWithAnotherDocument", async ({ browser }) => {
+  const { loadId } = await loadOf("SYN-W213");
+  const page = await signedIn(browser, ACCOUNTING, `/charges/${loadId}`);
+  const toll = cards(page).filter({ hasText: "TOLL-551" });
+  await toll.getByText("Reject…").click();
+  await toll.getByLabel("Reason", { exact: true }).selectOption("not_supported_by_evidence");
+  await toll.getByRole("button", { name: "Reject charge", exact: true }).click();
+  await expect(page.getByTestId("charges-done")).toContainText("Charge rejected");
+
+  const rejected = cards(page)
+    .filter({ hasText: "TOLL-551" })
+    .filter({ has: page.locator(".tag").getByText("Rejected", { exact: true }) });
+  await rejected.getByText("Revise into a new charge…").click();
+  const evidence = rejected.getByTestId("charge-evidence-fields");
+  const pod = await evidence.locator("option", { hasText: "Proof of delivery" }).first().getAttribute("value");
+  await evidence.getByLabel("Evidence document").selectOption(pod!);
+  await rejected.getByRole("button", { name: "Enter revised charge", exact: true }).click();
+  await expect(page.getByTestId("charges-done")).toContainText("Revised charge entered");
+  const revision = cards(page).filter({ hasText: "revises an earlier rejected charge" });
+  await expect(revision).toContainText("Waiting for approval");
+  await expect(revision.getByTestId("charge-evidence")).toContainText("Download the evidence document");
+  await expect(revision.getByTestId("charge-evidence")).toContainText("Reference TOLL-551");
   await page.context().close();
 });

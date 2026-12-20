@@ -5,7 +5,7 @@ _Update this file at the end of every session that changes something. Keep it sh
 **Execution tracker: issue #94.** Its latest tracker comment lists completed, in-progress, blocked and deferred
 work, pending founder decisions, child issues, PRs, CI evidence and the next task. Start there.
 
-**Last updated:** 2026-12-18 by Claude (cloud workspace), PB-02b.1 charge decisions with review corrections (#190)
+**Last updated:** 2026-12-19 by Claude (cloud workspace), charge management (new charges, evidence, duplicates)
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
 WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4.2, rate confirmations, the action-required list and work ownership on main; review fixes (#163), the UX-01 testing package (#164) and the permission and workspace proposals (#165) on main; financial read permissions (#166), per-charge actions (G-7, #167), search (G-6, #168) and eligible assignees (G-5, #169) on main; CI fix (#171), G-5 performance (#172) and the proposed frontend architecture (#173) on main; no UX-01 session run yet. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
@@ -172,6 +172,10 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    evidence, long names, role switching). **PB-02 Action Required workspace merged (#187)**; review corrections merged (#188); money display fix in review; PB-02b (charges, problems,
    documents, customer and terms) comes next, before PB-03 (founder decision, 17 Dec) on the existing API,
    with synthetic work seeded through the API in CI; gaps in [pb-02-action-required.md](docs/engineering/pb-02-action-required.md).
+   **19 Dec 2026:** #189 and #190 merged. Charge management in review: enter new charges on the load's charge page
+   with fitting evidence (stop, recorded period, reference, a document already on the load), a possible-duplicate
+   warning that needs a reason to override, and evidence replacement when revising or changing a charge. Frontend
+   only, on the existing charge API.
    **18 Dec 2026:** PB-02b.1 charge decisions in review (#190), with the Codex P0/P1 corrections: charges ten at a
    time with "Show more" and a count (no charge hidden), the blocker's own charges first, a load-level charge page
    (`/charges/{loadId}`, linked from the dispatch board and the panel) so a rejected charge stays reachable after its
@@ -179,8 +183,7 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    decision button plus an optional "open the next charge" choice, evidence first, no ADR text on screen, and a wider,
    sticky desktop panel. Money display fix in review (#189). ADR-0030 records Codex's agreed-rate recommendations
    (documentation only, pending founder and carrier confirmation).
-   **Next task:** founder review of #189 and #190; then a separate PR for complete charge management (new proposals,
-   duplicate confirmation, evidence choice), then PB-02b.2 (problems and billing holds), PB-02b.3, PB-02b.4, PB-03,
+   **Next task:** founder review of the charge-management PR; then PB-02b.2 (problems and billing holds), PB-02b.3, PB-02b.4, PB-03,
    PB-04. No invoicing before A-14 (tax) is confirmed.
 5. Staging is deferred until after the local demo (founder, 5 Dec 2026). The hosting comparison is merged as
    a reference ([hosting-comparison.md](docs/engineering/hosting-comparison.md)); provider, monthly cap,

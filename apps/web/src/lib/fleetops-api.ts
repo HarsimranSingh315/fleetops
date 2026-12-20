@@ -71,7 +71,11 @@ export type Me = {
   }[];
 };
 
-export type ApiAction<T> = { ok: true; status: number; data: T | null } | { ok: false; status: number; code: string };
+/**
+ * `matches`: the charge ids a possible-duplicate refusal names (PB-02b.1), so the page can show them; only ever
+ * UUID strings from the API's problem body.
+ */
+export type ApiAction<T> = { ok: true; status: number; data: T | null } | { ok: false; status: number; code: string; matches?: string[] };
 
 /**
  * A call through the API as the signed-in person (ID-3b): POST/PATCH/DELETE with a JSON body, or a GET whose
@@ -217,7 +221,9 @@ async function send<T>(path: string, method: string, headers: Record<string, str
       return { ok: true, status: response.status, data: json as T | null };
     }
     const code = typeof (json as { code?: unknown } | null)?.code === "string" ? (json as { code: string }).code : `http-${response.status}`;
-    return { ok: false, status: response.status, code };
+    const raw = (json as { matches?: unknown } | null)?.matches;
+    const matches = Array.isArray(raw) ? raw.filter((m): m is string => typeof m === "string" && /^[0-9a-f-]{36}$/.test(m)).slice(0, 20) : undefined;
+    return matches?.length ? { ok: false, status: response.status, code, matches } : { ok: false, status: response.status, code };
   } catch {
     return { ok: false, status: 503, code: "unavailable" };
   }

@@ -6,6 +6,9 @@ import {
   chargeStatus,
   chargeTypeName,
   type ChargeTotal,
+  documentLabel,
+  evidenceChoices,
+  type LoadDocument,
   type ChargeView,
   type KeptChargeForm,
   reasonText,
@@ -51,6 +54,7 @@ export function ChargeSection({
   common,
   error,
   kept,
+  documents = null,
 }: {
   charges: ChargeView[];
   /** All charges that belong in this list; more than `charges.length` means "Show more" is offered. */
@@ -65,6 +69,8 @@ export function ChargeSection({
   common: Common;
   error: { chargeId: string; form: string; code: string } | null;
   kept: KeptChargeForm | null;
+  /** The load's documents, on the load page only: changes and revisions may then replace the evidence. */
+  documents?: LoadDocument[] | null;
 }) {
   return (
     <section aria-labelledby="charges-title" className="panel-section" data-testid="charge-section">
@@ -103,6 +109,7 @@ export function ChargeSection({
               common={common}
               error={error?.chargeId === charge.id ? error : null}
               kept={kept?.chargeId === charge.id ? kept : null}
+              documents={documents}
             />
           ))}
         </ol>
@@ -134,6 +141,7 @@ function ChargeCard({
   common,
   error,
   kept,
+  documents,
 }: {
   charge: ChargeView;
   history: ChargeHistoryEntry[];
@@ -143,6 +151,7 @@ function ChargeCard({
   common: Common;
   error: { form: string; code: string } | null;
   kept: KeptChargeForm | null;
+  documents: LoadDocument[] | null;
 }) {
   const status = chargeStatus(charge.status);
   const may = (action: string) => active && charge.permittedActions.includes(action);
@@ -249,6 +258,7 @@ function ChargeCard({
         {may("update_charge") ? (
           <Disclosure label="Change amount…" open={openForm === "update"}>
             <AmountFields charge={charge} kept={kept?.action === "update" ? kept : null} />
+            {documents ? <EvidenceFields charge={charge} documents={documents} /> : null}
             <ChargeForm action="update" charge={charge} common={common} label="Save change" pending="Saving…" fieldsFromAbove withTerms />
           </Disclosure>
         ) : null}
@@ -276,6 +286,7 @@ function ChargeCard({
           <Disclosure label="Revise into a new charge…" open={openForm === "revise"}>
             <p className="text-sm">The rejected charge stays as it is; the revision is a new charge waiting for approval.</p>
             <AmountFields charge={charge} kept={kept?.action === "revise" ? kept : null} />
+            {documents ? <EvidenceFields charge={charge} documents={documents} /> : null}
             <ChargeForm action="revise" charge={charge} common={common} label="Enter revised charge" pending="Saving…" fieldsFromAbove withTerms />
           </Disclosure>
         ) : null}
@@ -342,6 +353,42 @@ function Disclosure({ label, open, children }: { label: string; open: boolean; c
       <summary>{label}</summary>
       {children}
     </details>
+  );
+}
+
+/**
+ * On the load page: keep the charge's evidence document, remove it, or choose another document of the load that
+ * fits the charge type (the API checks again), and change the reference. The stop and period stay as they are.
+ */
+function EvidenceFields({ charge, documents }: { charge: ChargeView; documents: LoadDocument[] }) {
+  const id = (name: string) => `${name}-${charge.id}`;
+  const choices = evidenceChoices(charge.type, documents).filter((d) => d.documentId !== charge.evidenceId);
+  return (
+    <div className="amount-fields" data-testid="charge-evidence-fields">
+      <label className="field-label" htmlFor={id("evidence-document")}>
+        Evidence document
+      </label>
+      <select id={id("evidence-document")} name="evidenceDocument" form={`form-${charge.id}`} className="field" defaultValue="keep">
+        <option value="keep">{charge.evidenceId ? "Keep the current document" : "No document (keep as is)"}</option>
+        {charge.evidenceId ? <option value="">Remove the document</option> : null}
+        {choices.map((d) => (
+          <option key={d.documentId} value={d.documentId}>
+            {documentLabel(d)}
+          </option>
+        ))}
+      </select>
+      <label className="field-label" htmlFor={id("evidence-reference")}>
+        Reference <span className="text-muted">(optional)</span>
+      </label>
+      <input
+        id={id("evidence-reference")}
+        name="evidenceReference"
+        form={`form-${charge.id}`}
+        maxLength={120}
+        className="field"
+        defaultValue={charge.externalReference ?? ""}
+      />
+    </div>
   );
 }
 

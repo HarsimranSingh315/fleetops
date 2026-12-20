@@ -125,8 +125,11 @@ revising (a revision keeps the original's evidence).
   expired session. The charge route now checks the session before anything else and sends the person to sign in.
   But in CI, after Playwright cleared every cookie (and listed none), an approval sent from the open page was still
   applied. The server only reads the session from the cookie, so this points at the test harness (a cookie
-  Playwright neither lists nor clears), but that is not proven yet: open item, to investigate before claiming
-  expired-session coverage.
+  Playwright neither lists nor clears). **Resolved (#94 follow-up):** CI 50589261167 showed Playwright listing no
+  cookies after clearing while Chromium still sent `__fleetops_session`, so that approval came from a still
+  signed-in browser, not a server gap. Now covered without that quirk: a session ended on the server (sign out on
+  every device) saves nothing from a page left open, and the same decision form sent from a client with no cookies is
+  redirected to sign-in and saves nothing.
 
 ### Charge management (separate PR after #190)
 
@@ -150,6 +153,13 @@ existing charge API only, with no API or database change.
 
 Not in this PR: uploading a new receipt from the charge form (PB-02b.3, documents and evidence); typing a period by
 hand (needs the API to read local times); "agreed" totals (ADR-0030, pending).
+
+### Refused forms stay with their own load and tab (#191 review)
+
+A refused charge form's typed values are kept for two minutes so the person doesn't retype them. Each refusal now
+has its own cookie, named by a random token the redirect carries (`?kept=`), holding the load it belongs to. A page
+restores only the cookie its own URL names, and only for its own load, so two tabs on two loads never fill each
+other's forms. A successful retry clears that refusal's values.
 
 ## PB-02b.2 problems and billing holds
 

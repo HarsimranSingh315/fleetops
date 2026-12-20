@@ -9,6 +9,7 @@ import {
   chargesShown,
   type LoadDocument,
   NEW_CHARGE_COOKIE,
+  keptCookieName,
   readKeptChargeForm,
   readKeptNewCharge,
 } from "@/lib/charges";
@@ -129,10 +130,13 @@ export default async function LoadChargesPage({
   const chargeId = typeof query.charge === "string" && UUID.test(query.charge) ? query.charge : null;
   const form = typeof query.form === "string" && /^[a-z]{4,10}$/.test(query.form) ? query.form : null;
   const chargeError = error && chargeId && form ? { chargeId, form, code: error } : null;
-  const kept = chargeError ? readKeptChargeForm((await cookies()).get(CHARGE_FORM_COOKIE)?.value) : null;
+  // Each refusal's typed values live in their own cookie named by the redirect's token, for this load only.
+  const keptChargeName = keptCookieName(CHARGE_FORM_COOKIE, query.kept);
+  const kept = chargeError && keptChargeName ? readKeptChargeForm((await cookies()).get(keptChargeName)?.value, loadId) : null;
   const done = typeof query.done === "string" ? DONE[query.done] : undefined;
   const newError = error && form === "propose" ? error : null;
-  const keptNew = newError ? readKeptNewCharge((await cookies()).get(NEW_CHARGE_COOKIE)?.value) : null;
+  const keptNewName = keptCookieName(NEW_CHARGE_COOKIE, query.kept);
+  const keptNew = newError && keptNewName ? readKeptNewCharge((await cookies()).get(keptNewName)?.value, loadId) : null;
   const duplicateIds = typeof query.dup === "string" ? query.dup.split(",").filter((id) => UUID.test(id)).slice(0, 20) : [];
   const duplicates = newError === "possible-duplicate" && data ? data.all.filter((c) => duplicateIds.includes(c.id)) : [];
   const stops: StopChoice[] =
@@ -174,6 +178,7 @@ export default async function LoadChargesPage({
           error={newError}
           duplicates={duplicates}
           kept={keptNew}
+          keptToken={keptNew && typeof query.kept === "string" ? query.kept : null}
         />
       ) : null}
       <section className="sheet charges-page" aria-label={`Charges on ${reference}`} data-testid="charges-page">

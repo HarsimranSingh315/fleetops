@@ -5,6 +5,8 @@ import {
   CHARGE_FORM_COOKIE,
   type ChargeAction,
   checkEvidenceChoice,
+  keptCookieName,
+  newKeptToken,
   type ChargeDetail,
   type ChargeForm,
   checkChargeForm,
@@ -79,11 +81,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     return `/charges/${form.loadId}?${query}`;
   };
   const back = (code: string) => {
+    // One cookie per refusal, named by a token the redirect carries and tied to the load (#191 review).
+    const token = newKeptToken();
     const target = onLoadPage
-      ? loadPage({ error: code, charge: form.chargeId || undefined, form: action })
-      : workHref(state, { item, error: code, charge: form.chargeId || undefined, form: action });
+      ? loadPage({ error: code, charge: form.chargeId || undefined, form: action, kept: token })
+      : workHref(state, { item, error: code, charge: form.chargeId || undefined, form: action, kept: token });
     const response = NextResponse.redirect(new URL(target, process.env.APP_BASE_URL), 303);
     const kept = {
+      loadId: form.loadId,
       chargeId: form.chargeId,
       action,
       reason: form.reason.slice(0, 300),
@@ -93,7 +98,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       unitAmount: form.unitAmount.slice(0, 20),
       description: form.description.slice(0, 300),
     };
-    response.cookies.set(CHARGE_FORM_COOKIE, JSON.stringify(kept), {
+    response.cookies.set(keptCookieName(CHARGE_FORM_COOKIE, token)!, JSON.stringify(kept), {
       httpOnly: true,
       secure: process.env.APP_BASE_URL?.startsWith("https:") ?? true,
       sameSite: "strict",
@@ -112,7 +117,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
           next: nextItem ? "1" : undefined,
         });
     const response = NextResponse.redirect(new URL(target, process.env.APP_BASE_URL), 303);
-    response.cookies.delete({ name: CHARGE_FORM_COOKIE, path: onLoadPage ? "/charges" : "/work" });
+    const previous = keptCookieName(CHARGE_FORM_COOKIE, text("kept"));
+    if (previous) response.cookies.delete({ name: previous, path: onLoadPage ? "/charges" : "/work" });
     return response;
   };
 

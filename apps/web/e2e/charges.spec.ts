@@ -353,7 +353,7 @@ test("FIN01_dispatchEntersANewTollAndTheLoadTotalsUpdate", async ({ browser }) =
   await fresh(page).getByRole("button", { name: "Enter charge" }).click();
   await expect(page.getByTestId("charges-done")).toContainText("Charge entered");
   await expect(page.getByTestId("charge-count")).toHaveText("(1)");
-  const toll = cards(page).filter({ hasText: "Toll" });
+  const toll = cards(page).filter({ has: page.locator(".charge-head b").getByText("Toll", { exact: true }) });
   await expect(toll).toContainText("USD 18.75");
   await expect(toll).toContainText("Waiting for approval");
   await expect(toll.getByTestId("charge-evidence")).toContainText("Reference TOLL-551");
@@ -396,7 +396,8 @@ test("FIN01_aLumperOffersOnlyTheLumperReceiptAndAPossibleDuplicateNeedsAReason",
   await fresh(page).getByRole("button", { name: "Enter charge" }).click();
   await expect(page.getByTestId("charges-done")).toContainText("Charge entered");
   await expect(page.getByTestId("charge-count")).toHaveText("(3)");
-  await expect(cards(page).filter({ hasText: "Lumper" })).toHaveCount(2);
+  // Matched on the card's type heading: other cards' evidence drop-downs also list "Lumper receipt".
+  await expect(cards(page).filter({ has: page.locator(".charge-head b").getByText("Lumper", { exact: true }) })).toHaveCount(2);
   await page.context().close();
 });
 
@@ -416,7 +417,7 @@ test("FIN01_aDetentionTakesItsPeriodFromTheRecordedStopTimes", async ({ browser 
   await page.screenshot({ path: evidencePath("charges-new-390.png"), fullPage: true });
   await fresh(page).getByRole("button", { name: "Enter charge" }).click();
   await expect(page.getByTestId("charges-done")).toContainText("Charge entered");
-  const detention = cards(page).filter({ hasText: "Detention" });
+  const detention = cards(page).filter({ has: page.locator(".charge-head b").getByText("Detention", { exact: true }) });
   await expect(detention).toContainText("USD 150.00");
   await expect(detention.getByTestId("charge-evidence")).toContainText(/UTC to .* UTC/);
   await page.context().close();

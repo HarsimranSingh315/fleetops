@@ -312,13 +312,16 @@ test("DOC02_anInterruptedOrUnconfirmedUploadIsRetriedWithTheSameKeyAndStoredOnce
   await page.unroute(EVIDENCE_ROUTE);
 
   // 3. Retry once more: the same key, so FleetOps answers with the file it already stored.
-  page.on("request", (r) => {
-    if (r.url().includes("/api/session/documents/evidence")) keys.push(keyOf(r.postDataBuffer()));
+  // (Read through the same kind of route as the first two: a plain request listener doesn't always see a multipart body.)
+  await page.route(EVIDENCE_ROUTE, async (route) => {
+    keys.push(keyOf(route.request().postDataBuffer()));
+    await route.continue();
   });
   await page.getByRole("button", { name: "Retry upload" }).click();
   await expect(docs(page).getByTestId("documents-uploaded")).toBeVisible();
+  await page.unroute(EVIDENCE_ROUTE);
   expect(keys.length).toBe(3);
-  expect(new Set(keys).size, "every attempt used the same idempotency key").toBe(1);
+  expect(new Set(keys).size, `every attempt used the same idempotency key: ${JSON.stringify(keys)}`).toBe(1);
   expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
   // Stored once: version 1, no earlier versions.
   await expect(group(page, "pod")).toContainText("Version 1");

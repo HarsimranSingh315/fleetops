@@ -276,18 +276,30 @@ export function chargeErrorMessage(code: string): string {
   return messages[code] ?? "The change was refused. The latest version is shown.";
 }
 
-/** What a person typed into a refused charge form survives for two minutes, in their own browser only. */
+/**
+ * What a person typed into a refused charge form survives for two minutes, in their own browser only. Each refusal
+ * gets its own cookie, named with a random token that the redirect carries (`?kept=`), and the cookie records the
+ * load it belongs to. So two tabs on two loads never restore each other's values: a page restores only the cookie
+ * its own URL names, and only for its own load (#191 review).
+ */
 export const CHARGE_FORM_COOKIE = "fo_charge_form";
 export type KeptChargeForm = Partial<Pick<ChargeForm, "reason" | "explanation" | "selfApprovalReason" | "quantity" | "unitAmount" | "description">> & {
   chargeId: string;
   action: string;
+  loadId?: string;
 };
 
-export function readKeptChargeForm(raw: string | undefined): KeptChargeForm | null {
+const KEPT_TOKEN = /^[0-9a-f]{12}$/;
+/** A fresh token naming one refusal's kept-form cookie. */
+export const newKeptToken = () => globalThis.crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+/** The cookie name for one refusal; null for a token that isn't ours (never builds a name from arbitrary input). */
+export const keptCookieName = (base: string, token: unknown) => (typeof token === "string" && KEPT_TOKEN.test(token) ? `${base}_${token}` : null);
+
+export function readKeptChargeForm(raw: string | undefined, loadId: string): KeptChargeForm | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as KeptChargeForm;
-    return typeof value?.chargeId === "string" && typeof value?.action === "string" ? value : null;
+    return typeof value?.chargeId === "string" && typeof value?.action === "string" && value.loadId === loadId ? value : null;
   } catch {
     return null;
   }
@@ -296,6 +308,7 @@ export function readKeptChargeForm(raw: string | undefined): KeptChargeForm | nu
 /** What a person typed into a refused new-charge form survives for two minutes, in their own browser only. */
 export const NEW_CHARGE_COOKIE = "fo_new_charge";
 export type KeptNewCharge = Partial<{
+  loadId: string;
   type: string;
   quantity: string;
   unitAmount: string;
@@ -309,19 +322,20 @@ export type KeptNewCharge = Partial<{
   duplicateReason: string;
 }>;
 
-export function readKeptNewCharge(raw: string | undefined): KeptNewCharge | null {
+export function readKeptNewCharge(raw: string | undefined, loadId: string): KeptNewCharge | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as unknown;
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     const out: KeptNewCharge = {};
     const flags = ["taxable", "stopPeriod"];
-    const texts = ["type", "quantity", "unitAmount", "currency", "description", "stopId", "reference", "documentId", "duplicateReason"];
+    const texts = ["loadId", "type", "quantity", "unitAmount", "currency", "description", "stopId", "reference", "documentId", "duplicateReason"];
     for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
       if (flags.includes(key) && typeof v === "boolean") (out as Record<string, unknown>)[key] = v;
       else if (texts.includes(key) && typeof v === "string" && v.length <= 300) (out as Record<string, unknown>)[key] = v;
     }
-    return out;
+    // Only for the load it was typed for: a refusal on another load (another tab) never fills this form.
+    return out.loadId === loadId ? out : null;
   } catch {
     return null;
   }

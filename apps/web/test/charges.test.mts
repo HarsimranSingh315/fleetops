@@ -15,9 +15,11 @@ import {
   checkNewCharge,
   evidenceChoices,
   evidenceFits,
+  keptCookieName,
   type LoadDocument,
   type NewChargeForm,
   orderCharges,
+  readKeptChargeForm,
   readKeptNewCharge,
   reasonText,
 } from "../src/lib/charges.ts";
@@ -214,12 +216,27 @@ describe("entering a new charge", () => {
   });
 
   it("FIN01_whatWasTypedIntoARefusedNewChargeComesBackOnlyInItsOwnShape", () => {
-    assert.deepEqual(readKeptNewCharge(JSON.stringify({ type: "toll", taxable: true, unitAmount: "12.00", stopPeriod: "yes" })), {
+    assert.deepEqual(readKeptNewCharge(JSON.stringify({ loadId: LOAD, type: "toll", taxable: true, unitAmount: "12.00", stopPeriod: "yes" }), LOAD), {
+      loadId: LOAD,
       type: "toll",
       taxable: true,
       unitAmount: "12.00",
     });
-    assert.equal(readKeptNewCharge("not json"), null);
-    assert.equal(readKeptNewCharge(JSON.stringify(["toll"])), null);
+    assert.equal(readKeptNewCharge("not json", LOAD), null);
+    assert.equal(readKeptNewCharge(JSON.stringify(["toll"]), LOAD), null);
+  });
+
+  it("UX05_aRefusedFormIsOnlyRestoredOnItsOwnLoadFromItsOwnCookie", () => {
+    const OTHER = "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f";
+    // Typed on another load (another tab): never fills this load's form.
+    assert.equal(readKeptNewCharge(JSON.stringify({ loadId: OTHER, unitAmount: "22.22" }), LOAD), null);
+    assert.equal(readKeptNewCharge(JSON.stringify({ unitAmount: "22.22" }), LOAD), null, "no load recorded: not restored");
+    assert.equal(readKeptChargeForm(JSON.stringify({ loadId: OTHER, chargeId: DOC, action: "reject" }), LOAD), null);
+    assert.equal(readKeptChargeForm(JSON.stringify({ loadId: LOAD, chargeId: DOC, action: "reject" }), LOAD)?.action, "reject");
+    // Each refusal has its own cookie; only our own tokens ever become a cookie name.
+    assert.equal(keptCookieName("fo_new_charge", "0123456789ab"), "fo_new_charge_0123456789ab");
+    assert.equal(keptCookieName("fo_new_charge", "../../etc"), null);
+    assert.equal(keptCookieName("fo_new_charge", ["0123456789ab"]), null);
+    assert.equal(keptCookieName("fo_new_charge", undefined), null);
   });
 });

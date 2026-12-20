@@ -225,9 +225,10 @@ jobs:
           SQL
           done
           bash scripts/organization-status.sh e2e-shell-suspended suspended "Synthetic: PB-01 shell test of a suspended organization"
-          # PB-02: the Action Required workspace's synthetic carrier: owner, dispatcher, two accounting people, a manager.
+          # PB-02: the Action Required workspace's synthetic carrier: owner, dispatcher, accounting people, a manager.
+          # accounting-3 is used only by the session tests (#190 follow-up), so ending its sessions affects no other test.
           bash scripts/provision-organization.sh e2e-work "E2E Work Carrier" https://oidc.fleetops.test/ "auth0|e2e-work-owner" owner-work@example.test "E2E Work Owner"
-          for member in dispatcher:dispatcher accounting:accounting accounting-2:accounting manager:manager; do
+          for member in dispatcher:dispatcher accounting:accounting accounting-2:accounting accounting-3:accounting manager:manager; do
             who="${member%%:*}"; role="${member##*:}"
             psql -h localhost -U fleetops -d fleetops -v ON_ERROR_STOP=1 -q -v subject="auth0|e2e-work-$who" -v email="$who-work@example.test" -v name="E2E Work ${who^}" -v role="$role" <<'SQL'
           WITH u AS (INSERT INTO fleetops.user_account (email, display_name) VALUES (:'email', :'name') RETURNING id),

@@ -9,6 +9,7 @@ import {
   CHARGE_PAGE,
   chargeErrorMessage,
   chargesShown,
+  keptCookieName,
   readKeptChargeForm,
 } from "@/lib/charges";
 import { getMe } from "@/lib/me";
@@ -234,7 +235,9 @@ export default async function WorkPageRoute({
   const chargeParam = typeof params.charge === "string" && /^[0-9a-f-]{36}$/.test(params.charge) ? params.charge : null;
   const formParam = typeof params.form === "string" && /^[a-z]{4,10}$/.test(params.form) ? params.form : null;
   const chargeError = error && chargeParam && formParam ? { chargeId: chargeParam, form: formParam, code: error } : null;
-  const keptCharge = chargeError ? readKeptChargeForm((await cookies()).get(CHARGE_FORM_COOKIE)?.value) : null;
+  const keptName = keptCookieName(CHARGE_FORM_COOKIE, params.kept);
+  const keptCharge =
+    chargeError && keptName && selected ? readKeptChargeForm((await cookies()).get(keptName)?.value, selected.loadId) : null;
   const keptReason = error && !chargeError ? ((await cookies()).get(REASON_COOKIE)?.value ?? "") : "";
   const page = list.kind === "ok" ? list.data : null;
 

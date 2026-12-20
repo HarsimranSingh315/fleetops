@@ -306,10 +306,12 @@ class DocumentApiTest extends PostgresIntegrationTest {
         assertThat(listed.getString("[1].uploadedBy.membershipId")).isEqualTo(ownerMembershipA.toString());
         assertThat(listed.getString("[1].uploadedBy.displayName")).isEqualTo("Synthetic Person");
 
-        // The second dispatcher leaves the company: version 2 still names them, marked as no longer active.
+        // The second dispatcher leaves the company: version 2 still points to their membership, marked as no longer
+        // active. Their account (name) is no longer readable under row-level security (self_or_member), so no name.
         admin("UPDATE fleetops.membership SET status = 'removed' WHERE id = ?", secondMembership);
         JsonPath after = as(dispatcherA, orgA).get("/api/v1/loads/" + load + "/documents").then().statusCode(200).extract().jsonPath();
-        assertThat(after.getString("[0].uploadedBy.displayName")).isEqualTo("Synthetic Dispatcher Two");
+        assertThat(after.getString("[0].uploadedBy.membershipId")).isEqualTo(secondMembership.toString());
+        assertThat(after.getString("[0].uploadedBy.displayName")).isNull();
         assertThat(after.getBoolean("[0].uploadedBy.active")).isFalse();
         assertThat(after.getBoolean("[1].uploadedBy.active")).isTrue();
         // The latest-POD list names the same person; another company still sees nothing of the load.

@@ -175,7 +175,7 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    **20 Dec 2026 (night):** #194 merged (main 1b764fe). Two separate PRs in review: upload reliability (typed charge
    and problem forms kept through an upload; upload controls locked while a file is sending; interrupted and
    unconfirmed uploads retried with the same key) and "uploaded by" (DOC-04: the document list returns each
-   version's uploader from its own row, and the version history names them, marked once they leave the company;
+   version's uploader from its own row, and the version history names them ("a former team member" once they leave);
    no role shown, because roles are not recorded per upload).
    **20 Dec 2026 (later):** #192 and #193 merged (main a145208). PB-02b.3 documents and evidence in review: upload
    documents and receipts (drag and drop, progress, checks, retry) from the charges and problems pages, versions and

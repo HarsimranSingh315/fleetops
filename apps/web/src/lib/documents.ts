@@ -33,12 +33,12 @@ export type DocumentUploader = { membershipId: string; displayName: string | nul
 
 /**
  * DOC-04: the uploader as shown beside a version: the name, "(no longer with the company)" once they have left, or a
- * plain fallback when the name can't be shown. Null when the API gave no uploader (nothing is shown then).
+ * plain fallback when the name can't be shown (the API gives no name for someone who has left: "a former team member"). Null when the API gave no uploader (nothing is shown then).
  */
 export function uploaderText(uploader: DocumentUploader | null | undefined): string | null {
   if (!uploader) return null;
   const name = uploader.displayName?.trim();
-  if (!name) return "someone in your company";
+  if (!name) return uploader.active ? "someone in your company" : "a former team member";
   return uploader.active ? name : `${name} (no longer with the company)`;
 }
 

@@ -87,7 +87,8 @@ public class DocumentService {
 
     /**
      * DOC-04: who uploaded this version. Read from the version's own row (never changed later), so a replacement
-     * never moves the name onto earlier versions; {@code active} is false once that person has left the company.
+     * never moves the name onto earlier versions; {@code active} is false once that person has left the company, and
+     * then {@code displayName} is null (their account is no longer readable under row-level security).
      * Roles are not recorded per upload, so none is shown (a role today could differ from the role then).
      */
     public record Uploader(UUID membershipId, String displayName, boolean active) {

@@ -74,7 +74,8 @@ describe("documents and evidence", () => {
       uploaderText({ membershipId: id, displayName: "Synthetic Dispatcher", active: false }),
       "Synthetic Dispatcher (no longer with the company)",
     );
-    assert.equal(uploaderText({ membershipId: id, displayName: null, active: false }), "someone in your company");
+    assert.equal(uploaderText({ membershipId: id, displayName: null, active: false }), "a former team member");
+    assert.equal(uploaderText({ membershipId: id, displayName: null, active: true }), "someone in your company");
     assert.equal(uploaderText({ membershipId: id, displayName: "  ", active: true }), "someone in your company");
     // An older API without the field: nothing is shown rather than a guess.
     assert.equal(uploaderText(undefined), null);

@@ -43,12 +43,12 @@ function localDaysAgo(days, hour) {
 }
 
 /** A synthetic document upload (multipart), as the web app sends it. Synthetic bytes only. */
-async function upload(sub, loadId, documentType, fileName) {
+async function upload(sub, loadId, documentType, fileName, endpoint = "documents") {
   const headers = { Authorization: `Bearer ${await token(sub)}`, "FleetOps-Organization": organization, "Idempotency-Key": randomUUID() };
   const body = new FormData();
   body.set("documentType", documentType);
   body.set("file", new Blob([`%PDF-1.4\n% FleetOps synthetic ${documentType}\n%%EOF\n`], { type: "application/pdf" }), fileName);
-  const response = await fetch(`${API}/api/v1/loads/${loadId}/documents`, { method: "POST", headers, body });
+  const response = await fetch(`${API}/api/v1/loads/${loadId}/${endpoint}`, { method: "POST", headers, body });
   if (!response.ok) throw new Error(`${sub} upload ${documentType}: HTTP ${response.status} ${(await response.text()).slice(0, 300)}`);
 }
 
@@ -228,7 +228,8 @@ async function main() {
   // yet, for entering new charges, choosing evidence and the possible-duplicate check.
   const w213 = await work("SYN-W213", usdCustomer, 2);
   await upload(DISPATCHER, w213, "pod", "syn-w213-pod.pdf");
-  await upload(ACCOUNTING, w213, "lumper_receipt", "syn-w213-lumper.pdf");
+  // Accounting uploads receipts through /receipts (documents.upload_receipts), as in the product.
+  await upload(ACCOUNTING, w213, "lumper_receipt", "syn-w213-lumper.pdf", "receipts");
 
   // Claims, so "My work" and "Waiting on others" have something: accounting takes the USD approval.
   const list = await api(ACCOUNTING, "GET", "/api/v1/work/action-required?size=200&q=SYN-W102");

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { checkNewCharge, NEW_CHARGE_COOKIE, type NewChargeForm } from "@/lib/charges";
+import { checkNewCharge, keptCookieName, NEW_CHARGE_COOKIE, type NewChargeForm, newKeptToken } from "@/lib/charges";
 import { getAuth } from "@/lib/auth";
 import { isSameOriginPost } from "@/lib/csrf";
 import { apiAction, callApi, NotSignedIn } from "@/lib/fleetops-api";
@@ -52,12 +52,16 @@ export async function POST(request: Request) {
       303,
     );
   const back = (code: string, matches?: string[]) => {
+    // One cookie per refusal, named by a token the redirect carries, holding the load it belongs to: another tab's
+    // refusal (another load, or the same load) can never fill this form (#191 review).
+    const token = newKeptToken();
     const response = NextResponse.redirect(
-      new URL(`${page({ error: code, form: "propose", dup: matches?.join(",") })}#new-charge`, process.env.APP_BASE_URL),
+      new URL(`${page({ error: code, form: "propose", dup: matches?.join(","), kept: token })}#new-charge`, process.env.APP_BASE_URL),
       303,
     );
     // What was typed survives the refusal for two minutes, in this browser only, for the charge page.
     const kept: Partial<Record<keyof NewChargeForm, string | boolean>> = {
+      loadId: form.loadId,
       type: form.type.slice(0, 30),
       quantity: form.quantity.slice(0, 20),
       unitAmount: form.unitAmount.slice(0, 20),
@@ -70,7 +74,7 @@ export async function POST(request: Request) {
       documentId: form.documentId.slice(0, 36),
       duplicateReason: form.duplicateReason.slice(0, 300),
     };
-    response.cookies.set(NEW_CHARGE_COOKIE, JSON.stringify(kept), {
+    response.cookies.set(keptCookieName(NEW_CHARGE_COOKIE, token)!, JSON.stringify(kept), {
       httpOnly: true,
       secure: process.env.APP_BASE_URL?.startsWith("https:") ?? true,
       sameSite: "strict",
@@ -119,8 +123,10 @@ export async function POST(request: Request) {
     if (!result.ok) {
       return back(result.status >= 500 ? "unavailable" : result.code, result.matches);
     }
+    // A successful retry drops the refusal's kept values (the form it came from names them).
     const response = NextResponse.redirect(new URL(`${page({ done: "charge-proposed" })}#charges-title`, process.env.APP_BASE_URL), 303);
-    response.cookies.delete({ name: NEW_CHARGE_COOKIE, path: "/charges" });
+    const previous = keptCookieName(NEW_CHARGE_COOKIE, text("kept"));
+    if (previous) response.cookies.delete({ name: previous, path: "/charges" });
     return response;
   } catch (error) {
     if (error instanceof NotSignedIn) return signIn();

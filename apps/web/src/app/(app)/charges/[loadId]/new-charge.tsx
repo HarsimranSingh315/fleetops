@@ -29,6 +29,7 @@ export function NewCharge({
   error,
   duplicates,
   kept,
+  keptToken = null,
 }: {
   loadId: string;
   shown: number;
@@ -39,6 +40,8 @@ export function NewCharge({
   error: string | null;
   duplicates: ChargeView[];
   kept: KeptNewCharge | null;
+  /** Names the refusal whose values fill the form, so a successful retry clears them. */
+  keptToken?: string | null;
 }) {
   return (
     <section id="new-charge" aria-labelledby="new-charge-title" className="sheet charges-page mb-4" data-testid="new-charge">
@@ -58,6 +61,7 @@ export function NewCharge({
             <input type="hidden" name="idempotencyKey" value={randomUUID()} />
             <input type="hidden" name="termsVersion" value={termsVersion} />
             <input type="hidden" name="shown" value={shown} />
+            {keptToken ? <input type="hidden" name="kept" value={keptToken} /> : null}
             {error ? (
               <p role="alert" className="work-banner" data-tone="bad" data-testid="new-charge-error">
                 {chargeErrorMessage(error)}

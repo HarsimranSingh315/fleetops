@@ -1,4 +1,4 @@
-import type { Browser, Page } from "@playwright/test";
+import { type Browser, type Page, request } from "@playwright/test";
 
 import { evidencePath } from "./evidence";
 import { expect, test } from "./fixtures";
@@ -336,7 +336,9 @@ async function openNewCharge(page: Page) {
 }
 async function chooseDocument(page: Page, text: string) {
   const value = await fresh(page).locator("#new-document option", { hasText: text }).first().getAttribute("value");
-  await fresh(page).getByLabel(/Document already on this load/).selectOption(value!);
+  await fresh(page)
+    .getByLabel(/Document already on this load/)
+    .selectOption(value!);
 }
 
 test("FIN01_dispatchEntersANewTollAndTheLoadTotalsUpdate", async ({ browser }) => {
@@ -348,8 +350,12 @@ test("FIN01_dispatchEntersANewTollAndTheLoadTotalsUpdate", async ({ browser }) =
   await fresh(page).getByLabel("Charge type").selectOption("toll");
   // A toll has no stop: the stop field is not offered.
   await expect(fresh(page).getByLabel(/^Stop/)).toHaveCount(0);
-  await fresh(page).getByLabel(/Unit amount/).fill("18.75");
-  await fresh(page).getByLabel(/^Reference/).fill("TOLL-551");
+  await fresh(page)
+    .getByLabel(/Unit amount/)
+    .fill("18.75");
+  await fresh(page)
+    .getByLabel(/^Reference/)
+    .fill("TOLL-551");
   await fresh(page).getByRole("button", { name: "Enter charge" }).click();
   await expect(page.getByTestId("charges-done")).toContainText("Charge entered");
   await expect(page.getByTestId("charge-count")).toHaveText("(1)");
@@ -371,7 +377,9 @@ test("FIN01_aLumperOffersOnlyTheLumperReceiptAndAPossibleDuplicateNeedsAReason",
   await expect(options.filter({ hasText: "Proof of delivery" })).toHaveCount(0);
   await fresh(page).getByLabel(/^Stop/).selectOption({ label: "Delivery: Synthetic DC, Red Deer" });
   await chooseDocument(page, "Lumper receipt");
-  await fresh(page).getByLabel(/Unit amount/).fill("120.00");
+  await fresh(page)
+    .getByLabel(/Unit amount/)
+    .fill("120.00");
   await fresh(page).getByRole("button", { name: "Enter charge" }).click();
   await expect(page.getByTestId("charges-done")).toContainText("Charge entered");
 
@@ -380,7 +388,9 @@ test("FIN01_aLumperOffersOnlyTheLumperReceiptAndAPossibleDuplicateNeedsAReason",
   await fresh(page).getByLabel("Charge type").selectOption("lumper");
   await fresh(page).getByLabel(/^Stop/).selectOption({ label: "Delivery: Synthetic DC, Red Deer" });
   await chooseDocument(page, "Lumper receipt");
-  await fresh(page).getByLabel(/Unit amount/).fill("120.00");
+  await fresh(page)
+    .getByLabel(/Unit amount/)
+    .fill("120.00");
   await fresh(page).getByRole("button", { name: "Enter charge" }).click();
   await expect(page.getByTestId("new-charge-error")).toContainText("Nothing was saved");
   await expect(page.getByTestId("new-charge-duplicates")).toContainText("Lumper, USD 120.00, waiting for approval");
@@ -391,13 +401,19 @@ test("FIN01_aLumperOffersOnlyTheLumperReceiptAndAPossibleDuplicateNeedsAReason",
   // Confirming needs the box and a reason; the browser doesn't send it without them.
   await fresh(page).getByRole("button", { name: "Enter charge" }).click();
   await expect(page.getByTestId("new-charge-duplicates")).toBeVisible();
-  await fresh(page).getByLabel(/This is a separate charge/).check();
-  await fresh(page).getByLabel(/Why it isn't a duplicate/).fill("Synthetic: a second crew unloaded the extra pallets");
+  await fresh(page)
+    .getByLabel(/This is a separate charge/)
+    .check();
+  await fresh(page)
+    .getByLabel(/Why it isn't a duplicate/)
+    .fill("Synthetic: a second crew unloaded the extra pallets");
   await fresh(page).getByRole("button", { name: "Enter charge" }).click();
   await expect(page.getByTestId("charges-done")).toContainText("Charge entered");
   await expect(page.getByTestId("charge-count")).toHaveText("(3)");
   // Matched on the card's type heading: other cards' evidence drop-downs also list "Lumper receipt".
-  await expect(cards(page).filter({ has: page.locator(".charge-head b").getByText("Lumper", { exact: true }) })).toHaveCount(2);
+  await expect(
+    cards(page).filter({ has: page.locator(".charge-head b").getByText("Lumper", { exact: true }) }),
+  ).toHaveCount(2);
   await page.context().close();
 });
 
@@ -409,7 +425,9 @@ test("FIN01_aDetentionTakesItsPeriodFromTheRecordedStopTimes", async ({ browser 
   await fresh(page).getByLabel(/^Stop/).selectOption({ label: "Delivery: Synthetic DC, Red Deer" });
   await expect(fresh(page).getByLabel(/Use the recorded time at this stop/)).toBeChecked();
   await fresh(page).getByLabel("Quantity").fill("2");
-  await fresh(page).getByLabel(/Unit amount/).fill("75.00");
+  await fresh(page)
+    .getByLabel(/Unit amount/)
+    .fill("75.00");
   await page.setViewportSize({ width: 390, height: 844 });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
@@ -446,4 +464,116 @@ test("FIN01_aChargeRejectedForItsEvidenceIsRevisedWithAnotherDocument", async ({
   await expect(revision.getByTestId("charge-evidence")).toContainText("Download the evidence document");
   await expect(revision.getByTestId("charge-evidence")).toContainText("Reference TOLL-551");
   await page.context().close();
+});
+
+// ---- Refused forms stay with their own load and tab; sessions (#191 review, #190 follow-up) ----
+
+const ACCOUNTING_3 = "auth0|e2e-work-accounting-3"; // only these session tests use it
+
+/** Enter a toll with a reference on the load's charge page (in this tab). */
+async function enterToll(page: Page, unit: string, reference: string) {
+  await openNewCharge(page);
+  await fresh(page).getByLabel("Charge type").selectOption("toll");
+  await fresh(page)
+    .getByLabel(/Unit amount/)
+    .fill(unit);
+  await fresh(page)
+    .getByLabel(/^Reference/)
+    .fill(reference);
+  await fresh(page).getByRole("button", { name: "Enter charge" }).click();
+}
+
+test("UX05_refusedFormsInTwoTabsNeverFillEachOtherAndASuccessfulRetryClearsThem", async ({ browser }) => {
+  const [a, b] = await Promise.all([loadOf("SYN-W201"), loadOf("SYN-W202")]);
+  const tabA = await signedIn(browser, DISPATCHER, `/charges/${a.loadId}`);
+  const tabB = await tabA.context().newPage();
+  await tabB.goto(`/charges/${b.loadId}`);
+
+  // Tab A: a toll, then the same toll again (same reference): refused as a possible duplicate, typed values kept.
+  await enterToll(tabA, "11.11", "TAB-A-1");
+  await expect(tabA.getByTestId("charges-done")).toContainText("Charge entered");
+  await enterToll(tabA, "11.11", "TAB-A-1");
+  await expect(tabA.getByTestId("new-charge-error")).toContainText("Nothing was saved");
+  const refusedA = tabA.url();
+
+  // Tab B, another load, refused the same way with other values.
+  await enterToll(tabB, "22.22", "TAB-B-1");
+  await expect(tabB.getByTestId("charges-done")).toContainText("Charge entered");
+  await enterToll(tabB, "22.22", "TAB-B-1");
+  await expect(tabB.getByTestId("new-charge-error")).toContainText("Nothing was saved");
+
+  // Reloading tab A after tab B's refusal still shows tab A's own values, never tab B's.
+  await tabA.reload();
+  await expect(fresh(tabA).getByLabel(/Unit amount/)).toHaveValue("11.11");
+  await expect(fresh(tabA).getByLabel(/^Reference/)).toHaveValue("TAB-A-1");
+  await expect(fresh(tabB).getByLabel(/Unit amount/)).toHaveValue("22.22");
+  // Another load's URL with tab A's refusal token restores nothing (the values belong to load A).
+  const token = new URL(refusedA).searchParams.get("kept")!;
+  await tabB.goto(`/charges/${b.loadId}?error=possible-duplicate&form=propose&kept=${token}#new-charge`);
+  await expect(fresh(tabB).getByLabel(/Unit amount/)).toHaveValue("");
+
+  // Tab A confirms with a reason: saved once; the refusal's kept values are gone afterwards.
+  await fresh(tabA)
+    .getByLabel(/This is a separate charge/)
+    .check();
+  await fresh(tabA)
+    .getByLabel(/Why it isn't a duplicate/)
+    .fill("Synthetic: second toll on the return trip");
+  await fresh(tabA).getByRole("button", { name: "Enter charge" }).click();
+  await expect(tabA.getByTestId("charges-done")).toContainText("Charge entered");
+  await expect(cards(tabA).filter({ hasText: "TAB-A-1" })).toHaveCount(2);
+  await tabA.goto(refusedA);
+  await expect(fresh(tabA).getByLabel(/Unit amount/)).toHaveValue("");
+  await tabA.context().close();
+});
+
+test("UX05_aSessionEndedOnTheServerSavesNothingFromAnOpenPage", async ({ browser }) => {
+  const { loadId } = await loadOf("SYN-W202");
+  const page = await signedIn(browser, ACCOUNTING_3, `/charges/${loadId}`);
+  const firstId = (await cards(page).first().getAttribute("data-charge"))!;
+  const approvals = async () =>
+    (await api(OWNER, "e2e-work", "GET", `/api/v1/loads/${loadId}/charges/${firstId}`)).history.filter(
+      (h: { status: string }) => h.status === "approved",
+    ).length;
+
+  // The same person signs out on every device from another browser: every FleetOps session of theirs ends.
+  const other = await signedIn(browser, ACCOUNTING_3, "/account");
+  await other.getByRole("button", { name: "Sign out on every device" }).click();
+  await other.waitForURL((url) => !url.pathname.startsWith("/account"));
+  await other.context().close();
+
+  // The first page is still open with the old cookie: its decision is refused and nothing is saved.
+  await cards(page).first().getByRole("button", { name: "Approve", exact: true }).click();
+  await page.waitForLoadState();
+  expect(await approvals(), `nothing is approved with an ended session (landed on ${page.url()})`).toBe(0);
+  await expect(page.getByTestId("charges-done")).toHaveCount(0);
+  await page.context().close();
+});
+
+// #190 diagnosis (CI 50589261167): after Playwright's clearCookies() the context listed no cookies, yet Chromium still
+// sent __fleetops_session with the next request, which is why the earlier approval went through. So the proof is made
+// without the browser: the same decision form, sent from a fresh client that has no cookies at all.
+test("UX05_aDecisionSentWithoutASessionCookieSavesNothing", async ({ browser }) => {
+  const { loadId } = await loadOf("SYN-W202");
+  const page = await signedIn(browser, ACCOUNTING_3, `/charges/${loadId}`);
+  const card = cards(page).first();
+  const firstId = (await card.getAttribute("data-charge"))!;
+  const form = card.locator('form[action="/api/session/charges/approve"]');
+  const fields: Record<string, string> = {};
+  for (const input of await form.locator('input[type="hidden"]').all()) {
+    fields[(await input.getAttribute("name"))!] = (await input.getAttribute("value")) ?? "";
+  }
+  await page.context().close();
+  const baseURL = test.info().project.use.baseURL!;
+  const anonymous = await request.newContext({ baseURL, ignoreHTTPSErrors: true });
+  const response = await anonymous.post("/api/session/charges/approve", {
+    form: fields,
+    headers: { Origin: new URL(baseURL).origin },
+    maxRedirects: 0,
+  });
+  expect(response.status(), "redirected, not saved").toBe(303);
+  expect(response.headers()["location"]).toContain("/auth/login");
+  const after = await api(OWNER, "e2e-work", "GET", `/api/v1/loads/${loadId}/charges/${firstId}`);
+  expect(after.charge.status, "nothing is saved without a session").toBe("proposed");
+  await anonymous.dispose();
 });

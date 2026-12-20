@@ -1,4 +1,4 @@
-import type { Browser, Page } from "@playwright/test";
+import { type Browser, type Page, request } from "@playwright/test";
 
 import { evidencePath } from "./evidence";
 import { expect, test } from "./fixtures";
@@ -550,26 +550,30 @@ test("UX05_aSessionEndedOnTheServerSavesNothingFromAnOpenPage", async ({ browser
   await page.context().close();
 });
 
-test("UX05_withEveryCookieClearedTheBrowserSendsNoSessionAndNothingIsSaved", async ({ browser }) => {
+// #190 diagnosis (CI 50589261167): after Playwright's clearCookies() the context listed no cookies, yet Chromium still
+// sent __fleetops_session with the next request, which is why the earlier approval went through. So the proof is made
+// without the browser: the same decision form, sent from a fresh client that has no cookies at all.
+test("UX05_aDecisionSentWithoutASessionCookieSavesNothing", async ({ browser }) => {
   const { loadId } = await loadOf("SYN-W202");
   const page = await signedIn(browser, ACCOUNTING_3, `/charges/${loadId}`);
-  const firstId = (await cards(page).first().getAttribute("data-charge"))!;
-  const before = (await api(OWNER, "e2e-work", "GET", `/api/v1/loads/${loadId}/charges/${firstId}`)).charge.status;
-  const names = (await page.context().cookies()).map(
-    (c) => `${c.name} (${c.domain}${c.partitionKey ? ", partitioned" : ""})`,
-  );
-  console.log(`[#190 diagnosis] cookies before clearing: ${names.join("; ")}`);
-  await page.context().clearCookies();
-  console.log(`[#190 diagnosis] cookies after clearing: ${(await page.context().cookies()).length}`);
-  const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().includes("/api/session/charges/approve"));
-  await cards(page).first().getByRole("button", { name: "Approve", exact: true }).click();
-  const cookieHeader = (await (await sent).allHeaders())["cookie"] ?? "";
-  const sessionSent = cookieHeader.includes("__fleetops_session");
-  console.log(`[#190 diagnosis] session cookie sent with the decision: ${sessionSent}`);
-  await page.waitForLoadState();
-  const after = (await api(OWNER, "e2e-work", "GET", `/api/v1/loads/${loadId}/charges/${firstId}`)).charge.status;
-  console.log(`[#190 diagnosis] charge before ${before}, after ${after}; landed on ${page.url()}`);
-  expect.soft(sessionSent, "the browser sends no session cookie after every cookie is cleared").toBe(false);
-  expect(after, "nothing is saved without a session").toBe(before);
+  const card = cards(page).first();
+  const firstId = (await card.getAttribute("data-charge"))!;
+  const form = card.locator('form[action="/api/session/charges/approve"]');
+  const fields: Record<string, string> = {};
+  for (const input of await form.locator('input[type="hidden"]').all()) {
+    fields[(await input.getAttribute("name"))!] = (await input.getAttribute("value")) ?? "";
+  }
   await page.context().close();
+  const baseURL = test.info().project.use.baseURL!;
+  const anonymous = await request.newContext({ baseURL, ignoreHTTPSErrors: true });
+  const response = await anonymous.post("/api/session/charges/approve", {
+    form: fields,
+    headers: { Origin: new URL(baseURL).origin },
+    maxRedirects: 0,
+  });
+  expect(response.status(), "redirected, not saved").toBe(303);
+  expect(response.headers()["location"]).toContain("/auth/login");
+  const after = await api(OWNER, "e2e-work", "GET", `/api/v1/loads/${loadId}/charges/${firstId}`);
+  expect(after.charge.status, "nothing is saved without a session").toBe("proposed");
+  await anonymous.dispose();
 });

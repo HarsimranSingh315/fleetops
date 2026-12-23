@@ -16,7 +16,7 @@
     "test": "node --test --test-reporter=spec \"test/**/*.test.mts\""
   },
   "dependencies": {
-    "@auth0/nextjs-auth0": "4.34.0",
+    "@auth0/nextjs-auth0": "4.35.0",
     "next": "16.5.1",
     "pg": "8.23.1",
     "react": "19.3.1",

@@ -254,6 +254,10 @@ async function main() {
   await work("SYN-W215", usdCustomer, 2);
   // PB-02b.3 documents and evidence: a delivered load with no documents yet (uploads, versions, refusals).
   await work("SYN-W216", usdCustomer, 2);
+  // Terms that change while someone types a new charge (#195 review): its own CAD customer, because the browser test
+  // changes that customer's currency and then this order's terms.
+  const borderCustomer = await customer(OWNER, "Synthetic Border Produce Ltd.", "CAD", "ap@border-produce.example.test");
+  await work("SYN-W217", borderCustomer, 2);
 
   // Claims, so "My work" and "Waiting on others" have something: accounting takes the USD approval.
   const list = await api(ACCOUNTING, "GET", "/api/v1/work/action-required?size=200&q=SYN-W102");

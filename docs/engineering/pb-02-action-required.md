@@ -203,7 +203,13 @@ database or permission change.
   a download. The content is not rendered inside FleetOps until safe processing exists (DOC-03, ADR-0021). Financial
   documents hide file name and fingerprint from roles without `documents.financial.read` (the API hides them).
 - **Evidence:** after an upload, the page opens "Add a charge" (charges page) or "Report a problem" (problems page)
-  with the new document chosen as evidence, when it fits the charge type.
+  with the new document chosen as evidence, when it fits the charge type. The page updates in place, so everything
+  already typed in those forms stays; the new document is chosen only when no evidence is chosen yet (#194 review).
+- **Order terms that change meanwhile are never adopted silently (#195 review).** The new-charge form keeps the terms
+  version and currency it was opened with. When an upload brings newer ones, the form shows what changed and uses them
+  only when the person says so; a charge sent before that is refused by the API (`stale-terms`) and saves nothing.
+  Amounts are never converted, and the form says so when the currency is another one than it was started in.
+- **While a file is sending** the kind of document, the file chooser and the drop area are locked.
 - **Without JavaScript** the upload still posts and the page shows the outcome.
 - The API's document list doesn't say who uploaded a file, so the page doesn't show it; the API's audit history
   records it.

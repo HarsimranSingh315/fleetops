@@ -101,61 +101,66 @@ export function UploadBox({
       <input type="hidden" name="loadId" value={loadId} />
       <input type="hidden" name="origin" value={origin} />
       <input type="hidden" name="idempotencyKey" value={key} />
-      <label className="field-label" htmlFor="upload-type">
-        Kind of document
-      </label>
-      <select id="upload-type" name="documentType" required className="field" value={type} onChange={(e) => setType(e.target.value)}>
-        <option value="">Choose…</option>
-        {types.map((t) => (
-          <option key={t.value} value={t.value}>
-            {t.label}
-          </option>
-        ))}
-      </select>
-      <div
-        className="drop-zone"
-        data-over={over}
-        data-testid="upload-drop"
-        onDragOver={(e) => {
-          e.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setOver(false);
-          const dropped = e.dataTransfer.files[0] ?? null;
-          if (dropped && input.current) {
-            // Keep the form's own file field in step, so a plain post sends the same file.
-            const transfer = new DataTransfer();
-            transfer.items.add(dropped);
-            input.current.files = transfer.files;
-          }
-          choose(dropped);
-        }}
-      >
-        <p className="text-sm">Drop a PDF, JPEG or PNG here (up to 20 MB), or</p>
-        <label className="button-secondary" htmlFor="upload-file">
-          Choose a file
+      {/* Locked while a file is sending: the kind, the file and the drop area can't change mid-upload. */}
+      <fieldset disabled={busy} className="contents" data-testid="upload-controls">
+        <label className="field-label" htmlFor="upload-type">
+          Kind of document
         </label>
-        <input
-          ref={input}
-          id="upload-file"
-          name="file"
-          type="file"
-          accept={UPLOAD_ACCEPT}
-          className="sr-only"
-          onChange={(e) => choose(e.target.files?.[0] ?? null)}
-        />
-        {file ? (
-          <p className="text-sm" data-testid="upload-file-name">
-            {file.name}, {fileSizeText(file.size)}
-          </p>
-        ) : null}
-      </div>
+        <select id="upload-type" name="documentType" required className="field" value={type} onChange={(e) => setType(e.target.value)}>
+          <option value="">Choose…</option>
+          {types.map((t) => (
+            <option key={t.value} value={t.value}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+        <div
+          className="drop-zone"
+          data-over={over}
+          data-testid="upload-drop"
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!busy) setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            if (busy) return;
+            const dropped = e.dataTransfer.files[0] ?? null;
+            if (dropped && input.current) {
+              // Keep the form's own file field in step, so a plain post sends the same file.
+              const transfer = new DataTransfer();
+              transfer.items.add(dropped);
+              input.current.files = transfer.files;
+            }
+            choose(dropped);
+          }}
+        >
+          <p className="text-sm">Drop a PDF, JPEG or PNG here (up to 20 MB), or</p>
+          <label className="button-secondary" htmlFor="upload-file" aria-disabled={busy}>
+            Choose a file
+          </label>
+          <input
+            ref={input}
+            id="upload-file"
+            name="file"
+            type="file"
+            accept={UPLOAD_ACCEPT}
+            className="sr-only"
+            onChange={(e) => choose(e.target.files?.[0] ?? null)}
+          />
+          {file ? (
+            <p className="text-sm" data-testid="upload-file-name">
+              {file.name}, {fileSizeText(file.size)}
+            </p>
+          ) : null}
+        </div>
+      </fieldset>
       {status.kind === "uploading" ? (
         <div role="status" aria-live="polite" className="text-sm">
-          <progress max={100} value={status.percent} aria-label="Upload progress" data-testid="upload-progress" /> Uploading… {status.percent}%
+          <progress max={100} value={status.percent} aria-label="Upload progress" data-testid="upload-progress" /> Uploading…{" "}
+          {status.percent}%
         </div>
       ) : null}
       {status.kind === "done" ? (
@@ -170,7 +175,9 @@ export function UploadBox({
       ) : null}
       <div className="actions">
         <button type="submit" className="button-primary" disabled={busy}>
-          {status.kind === "failed" && file && ["network-error", "unavailable", "scanner-unavailable"].includes(status.code) ? "Retry upload" : "Upload"}
+          {status.kind === "failed" && file && ["network-error", "unavailable", "scanner-unavailable"].includes(status.code)
+            ? "Retry upload"
+            : "Upload"}
         </button>
       </div>
     </form>

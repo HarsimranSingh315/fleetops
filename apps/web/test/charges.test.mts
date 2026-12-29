@@ -18,6 +18,7 @@ import {
   keptCookieName,
   type LoadDocument,
   type NewChargeForm,
+  newerTerms,
   orderCharges,
   readKeptChargeForm,
   readKeptNewCharge,
@@ -89,6 +90,14 @@ describe("charge lists stay complete and bounded", () => {
     assert.equal(checkChargeForm("revise", form({ termsVersion: 2 }), false), null);
     assert.equal(checkChargeForm("revise", form({ termsVersion: -1 }), false), "invalid-request");
     assert.equal(checkChargeForm("update", form({ termsVersion: 0 }), false), "invalid-request");
+  });
+
+  it("FIN04_onlyNewerTermsThanTheFormWasOpenedWithAreReported", () => {
+    const opened = { termsVersion: 2, currency: "CAD" };
+    assert.deepEqual(newerTerms(opened, { termsVersion: 3, currency: "USD" }), { termsVersion: 3, currency: "USD" });
+    assert.equal(newerTerms(opened, { termsVersion: 2, currency: "CAD" }), null);
+    // Going back can show a page kept from before the change: the older terms never replace the ones in the form.
+    assert.equal(newerTerms(opened, { termsVersion: 1, currency: "USD" }), null);
   });
 });
 

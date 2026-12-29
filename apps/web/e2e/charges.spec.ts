@@ -550,6 +550,76 @@ test("UX05_aSessionEndedOnTheServerSavesNothingFromAnOpenPage", async ({ browser
   await page.context().close();
 });
 
+// #195 review (29 Dec 2026): an upload updates the page in place and keeps what was typed. Terms that changed meanwhile
+// must be shown, never adopted silently: 150.00 typed in CAD must not become USD 150.00 (SYN-W217, its own customer).
+test("FIN04_termsChangedDuringAnUploadAreShownAndNeverAdoptedByThemselves", async ({ browser }) => {
+  const { loadId, orderId } = await loadOf("SYN-W217");
+  /** Another person changes the customer's profile and then the order's terms. */
+  const amendTerms = async (change: Record<string, unknown>) => {
+    const customers = await api(OWNER, "e2e-work", "GET", "/api/v1/customers?q=Border");
+    const { customerId } = (Array.isArray(customers) ? customers : customers.items).find(
+      (c: { legalName: string }) => c.legalName === "Synthetic Border Produce Ltd.",
+    );
+    const profile = await api(OWNER, "e2e-work", "GET", `/api/v1/customers/${customerId}`);
+    await api(OWNER, "e2e-work", "PUT", `/api/v1/customers/${customerId}`, { ...profile, ...change, version: profile.version });
+    const terms = await api(OWNER, "e2e-work", "GET", `/api/v1/orders/${orderId}/terms`);
+    await api(OWNER, "e2e-work", "POST", `/api/v1/orders/${orderId}/terms`, {
+      reason: "customer_profile_updated",
+      expectedVersion: terms.current.version,
+    });
+  };
+  const uploadBol = async (page: Page, name: string) => {
+    const before = new URL(page.url()).searchParams.get("uploaded");
+    const add = page.getByTestId("documents-add");
+    if (!(await add.evaluate((d) => (d as HTMLDetailsElement).open))) await add.locator("summary").click();
+    await page.getByLabel("Kind of document").selectOption("bol");
+    const buffer = Buffer.from(`%PDF-1.4\n% FleetOps synthetic ${name}\n%%EOF\n`, "ascii");
+    await page.locator("#upload-file").setInputFiles({ name, mimeType: "application/pdf", buffer });
+    await page.getByRole("button", { name: "Upload", exact: true }).click();
+    await expect(page.getByTestId("documents-uploaded")).toBeVisible();
+    await expect.poll(() => new URL(page.url()).searchParams.get("uploaded")).not.toBe(before);
+  };
+
+  const page = await signedIn(browser, DISPATCHER, `/charges/${loadId}`);
+  await openNewCharge(page);
+  await fresh(page).getByLabel("Charge type").selectOption("toll");
+  await fresh(page).getByLabel(/Unit amount \(CAD/).fill("150.00");
+  const changed = fresh(page).getByTestId("new-charge-terms-changed");
+
+  // 1. The billing currency changes to USD while the dispatcher uploads a document.
+  await amendTerms({ billingCurrency: "USD" });
+  await uploadBol(page, "bol-w217.pdf");
+  await expect(changed).toContainText("version 1 is now version 2");
+  await expect(changed).toContainText("changed from CAD to USD");
+  // The form still says what it was opened with: nothing was adopted.
+  await expect(fresh(page).getByLabel(/Unit amount \(CAD/)).toHaveValue("150.00");
+  await expect(fresh(page).locator('input[name="termsVersion"]')).toHaveValue("1");
+  await expect(fresh(page).locator('input[name="currency"]')).toHaveValue("CAD");
+  await page.screenshot({ path: evidencePath("charges-terms-changed-upload-1350.png"), fullPage: true });
+
+  // 2. Entered anyway, the API refuses it and nothing is saved. The refused form says the currency is another one now.
+  await fresh(page).getByRole("button", { name: "Enter charge" }).click();
+  await expect(fresh(page).getByTestId("new-charge-error")).toContainText("commercial terms changed");
+  await expect(page.getByTestId("charge-count")).toHaveText("(0)");
+  await expect(fresh(page).getByLabel(/Unit amount \(USD/)).toHaveValue("150.00");
+  await expect(fresh(page).getByTestId("new-charge-currency-changed")).toContainText("started in CAD");
+
+  // 3. The terms change again during another upload. This time the dispatcher checks the amount and uses the new terms.
+  await amendTerms({ paymentTermsDays: 45 });
+  await uploadBol(page, "bol-w217-2.pdf");
+  await expect(changed).toContainText("version 2 is now version 3");
+  await expect(changed).not.toContainText("currency");
+  await fresh(page).getByRole("button", { name: "Use terms version 3 (USD)" }).click();
+  await expect(changed).toHaveCount(0);
+  await expect(fresh(page).getByLabel(/Unit amount \(USD/)).toBeFocused();
+  await fresh(page).getByLabel(/Unit amount/).fill("110.00");
+  await fresh(page).getByRole("button", { name: "Enter charge" }).click();
+  await expect(page.getByTestId("charges-done")).toContainText("Charge entered");
+  await expect(page.getByTestId("charge-count")).toHaveText("(1)");
+  await expect(cards(page).first()).toContainText("USD 110.00");
+  await page.context().close();
+});
+
 // #190 diagnosis (CI 50589261167): after Playwright's clearCookies() the context listed no cookies, yet Chromium still
 // sent __fleetops_session with the next request, which is why the earlier approval went through. So the proof is made
 // without the browser: the same decision form, sent from a fresh client that has no cookies at all.

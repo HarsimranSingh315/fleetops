@@ -17,7 +17,7 @@ import { NewChargeFields, type StopChoice } from "./new-charge-fields";
 /**
  * PB-02b.1 charge management: enter a new charge on the load's charge page (charges.propose; the API decides
  * again). Entered against the order's current terms version and in its billing currency, so a change of terms
- * meanwhile is refused instead of adopted. A possible duplicate is shown with the charges it matches; the person may
+ * meanwhile is refused instead of adopted, also when the page updates in place after an upload (NewChargeFields). A possible duplicate is shown with the charges it matches; the person may
  * confirm it with a reason, which the API keeps with the charge.
  */
 export function NewCharge({
@@ -63,7 +63,6 @@ export function NewCharge({
           <form method="post" action="/api/session/charges/propose" className="charge-form-body mt-3">
             <input type="hidden" name="loadId" value={loadId} />
             <input type="hidden" name="idempotencyKey" value={randomUUID()} />
-            <input type="hidden" name="termsVersion" value={termsVersion} />
             <input type="hidden" name="shown" value={shown} />
             {keptToken ? <input type="hidden" name="kept" value={keptToken} /> : null}
             {error ? (
@@ -104,6 +103,7 @@ export function NewCharge({
               </div>
             ) : null}
             <NewChargeFields
+              termsVersion={termsVersion}
               currency={currency}
               stops={stops}
               documents={documents}
@@ -111,9 +111,6 @@ export function NewCharge({
             />
             {/* The page updates in place after an upload: what was typed stays; the new document is chosen if none is. */}
             <ChooseOnArrival selectId="new-document" documentId={preselectDocumentId} />
-            <p className="text-sm text-muted" data-testid="new-charge-terms">
-              Entered against the order&apos;s commercial terms version {termsVersion}. It then waits for approval.
-            </p>
             <div className="actions">
               <SubmitButton className="button-primary" pending="Entering…">
                 Enter charge

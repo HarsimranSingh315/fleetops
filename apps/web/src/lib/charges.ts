@@ -219,6 +219,16 @@ export type NewChargeForm = {
   duplicateReason: string;
 };
 
+/** The order terms a new-charge form works with. */
+export type FormTerms = { termsVersion: number; currency: string };
+
+/**
+ * The terms a page update brought, when they are newer than the ones a form was opened with; otherwise null. An older
+ * version is never "newer": going back can show a page the browser kept from before the change.
+ */
+export const newerTerms = (opened: FormTerms, latest: FormTerms): FormTerms | null =>
+  latest.termsVersion > opened.termsVersion ? latest : null;
+
 /** The shape checks the API would refuse anyway; null when the new charge may be sent (the API still decides). */
 export function checkNewCharge(form: NewChargeForm): string | null {
   if (!UUID.test(form.loadId) || !UUID_V4.test(form.idempotencyKey)) return "invalid-request";

@@ -206,5 +206,4 @@ database or permission change.
   with the new document chosen as evidence, when it fits the charge type.
 - **Without JavaScript** the upload still posts and the page shows the outcome.
 - **Uploaded by (#196):** each version names who uploaded it, from its own row, so a replacement never renames earlier
-  versions. Someone who left shows as "a former team member". No role is shown: roles aren't recorded per upload
-  (deferred, 29 Dec 2026).
+  versions. Someone who left shows as "a former team member". No role is shown: roles aren't recorded per upload.

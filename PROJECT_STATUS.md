@@ -172,8 +172,9 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    evidence, long names, role switching). **PB-02 Action Required workspace merged (#187)**; review corrections merged (#188); money display fix in review; PB-02b (charges, problems,
    documents, customer and terms) comes next, before PB-03 (founder decision, 17 Dec) on the existing API,
    with synthetic work seeded through the API in CI; gaps in [pb-02-action-required.md](docs/engineering/pb-02-action-required.md).
-   **29 Dec 2026 (#196):** founder decisions: no role beside the uploader for now, former members stay "a former team
-   member", and the uploader is hidden with the file details of a restricted financial document.
+   **29 Dec 2026 (#196):** founder decision: the uploader is hidden with the file details of a restricted
+   financial document. Still open for the founder: a role beside the uploader, and names of people who left (today
+   "a former team member").
    **20 Dec 2026 (night):** #194 merged (main 1b764fe). Two separate PRs in review: upload reliability (typed charge
    and problem forms kept through an upload; upload controls locked while a file is sending; interrupted and
    unconfirmed uploads retried with the same key) and "uploaded by" (DOC-04: the document list returns each

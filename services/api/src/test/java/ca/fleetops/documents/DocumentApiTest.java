@@ -287,6 +287,41 @@ class DocumentApiTest extends PostgresIntegrationTest {
         assertThat(quarantined()).isEmpty();
     }
 
+    @Test
+    void DOC04_eachVersionKeepsWhoUploadedItEvenAfterThatPersonLeaves() throws Exception {
+        String second = "auth0|doc-a2-" + shortId();
+        UUID secondUser = person(second);
+        admin("UPDATE fleetops.user_account SET display_name = 'Synthetic Dispatcher Two' WHERE id = ?", secondUser);
+        UUID secondMembership = member(orgA, secondUser, "dispatcher");
+        UUID load = deliveredLoad();
+        upload(dispatcherA, orgA, load, "pod-v1.pdf", PDF, UUID.randomUUID()).then().statusCode(201);
+        upload(second, orgA, load, "pod-v2.pdf", PDF, UUID.randomUUID()).then().statusCode(201);
+
+        JsonPath listed = as(dispatcherA, orgA).get("/api/v1/loads/" + load + "/documents").then().statusCode(200).extract().jsonPath();
+        assertThat(listed.getList("version", Integer.class)).containsExactly(2, 1);
+        assertThat(listed.getString("[0].uploadedBy.membershipId")).isEqualTo(secondMembership.toString());
+        assertThat(listed.getString("[0].uploadedBy.displayName")).isEqualTo("Synthetic Dispatcher Two");
+        assertThat(listed.getBoolean("[0].uploadedBy.active")).isTrue();
+        // The replacement did not move its uploader onto the first version.
+        assertThat(listed.getString("[1].uploadedBy.membershipId")).isEqualTo(ownerMembershipA.toString());
+        assertThat(listed.getString("[1].uploadedBy.displayName")).isEqualTo("Synthetic Person");
+
+        // The second dispatcher leaves the company: version 2 still points to their membership, marked as no longer
+        // active. Their account (name) is no longer readable under row-level security (self_or_member), so no name.
+        admin("UPDATE fleetops.membership SET status = 'removed' WHERE id = ?", secondMembership);
+        JsonPath after = as(dispatcherA, orgA).get("/api/v1/loads/" + load + "/documents").then().statusCode(200).extract().jsonPath();
+        assertThat(after.getString("[0].uploadedBy.membershipId")).isEqualTo(secondMembership.toString());
+        assertThat(after.getString("[0].uploadedBy.displayName")).isNull();
+        assertThat(after.getBoolean("[0].uploadedBy.active")).isFalse();
+        assertThat(after.getBoolean("[1].uploadedBy.active")).isTrue();
+        // The latest-POD list names the same person; another company still sees nothing of the load.
+        JsonPath pods = as(dispatcherA, orgA).get("/api/v1/documents/pods").then().statusCode(200).extract().jsonPath();
+        assertThat(pods.getString("[0].uploadedBy.membershipId")).isEqualTo(secondMembership.toString());
+        as(dispatcherB, orgB).get("/api/v1/loads/" + load + "/documents").then().statusCode(404);
+        assertThat(as(dispatcherB, orgB).get("/api/v1/documents/pods").then().statusCode(200).extract().jsonPath()
+                .getList("uploadedBy.membershipId", String.class)).doesNotContain(secondMembership.toString(), ownerMembershipA.toString());
+    }
+
     // ---- helpers -----------------------------------------------------------------------------
 
     private Response receipt(String subject, UUID organization, UUID load, String name, byte[] bytes, UUID key, String type) {

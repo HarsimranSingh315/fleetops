@@ -62,7 +62,7 @@ public class DocumentService {
     /**
      * ADR-0028 step 1: a financial document's file (rate confirmation or receipt) needs {@code documents.financial.read};
      * other documents need only {@code loads.view}. Without it, the list still shows that the document exists (type,
-     * version, time) so readiness makes sense, but not its file name, fingerprint or content.
+     * version, time) so readiness makes sense, but not its file name, fingerprint, content or who uploaded it.
      */
     public static boolean mayReadFile(String documentType, boolean financialRead) {
         return financialRead || !RECEIPT_TYPES.contains(documentType);
@@ -82,8 +82,35 @@ public class DocumentService {
 
     /** One stored document, as lists show it. */
     public record DocumentView(UUID documentId, UUID loadId, String documentType, int version, String fileName,
-            String contentType, long sizeBytes, String sha256, Instant uploadedAt, String uploaded) {
+            String contentType, long sizeBytes, String sha256, Instant uploadedAt, String uploaded, Uploader uploadedBy) {
+
+        /**
+         * What someone who may not read this file still sees (ADR-0028 step 1): that it exists, its type, version and
+         * time. Not its name, size or fingerprint, nor who uploaded it (founder, 29 Dec 2026).
+         */
+        public DocumentView withoutFileDetails() {
+            return new DocumentView(documentId, loadId, documentType, version, null, null, 0, null, uploadedAt, uploaded, null);
+        }
     }
+
+    /**
+     * DOC-04: who uploaded this version. Read from the version's own row (never changed later), so a replacement
+     * never moves the name onto earlier versions; {@code active} is false once that person has left the company, and
+     * then {@code displayName} is null (their account is no longer readable under row-level security).
+     * Roles are not recorded per upload, so none is shown (a role today could differ from the role then).
+     */
+    public record Uploader(UUID membershipId, String displayName, boolean active) {
+    }
+
+    /** The columns {@link #view} reads, in order; {@code d} is the document, joined to who uploaded it. */
+    private static final String VIEW_COLUMNS = """
+            d.id, d.load_id, d.document_type, d.version, d.file_name, d.content_type, d.size_bytes, d.sha256, d.uploaded_at,
+            d.uploaded_by_membership, u.display_name, m.status = 'active'
+            """;
+    private static final String VIEW_JOIN = """
+            LEFT JOIN fleetops.membership m ON m.organization_id = d.organization_id AND m.id = d.uploaded_by_membership
+            LEFT JOIN fleetops.user_account u ON u.id = m.user_id
+            """;
 
     /** A document's bytes for download. */
     public record Content(String fileName, String contentType, byte[] bytes) {
@@ -264,9 +291,7 @@ public class DocumentService {
                 throw new DocumentProblem(DocumentProblem.Kind.NOT_FOUND);
             }
             boolean financialRead = permissions.allow(Permission.DOCUMENTS_FINANCIAL_READ);
-            return list(loadId).stream().map(d -> mayReadFile(d.documentType(), financialRead) ? d
-                    : new DocumentView(d.documentId(), d.loadId(), d.documentType(), d.version(), null, null, 0, null,
-                            d.uploadedAt(), d.uploaded())).toList();
+            return list(loadId).stream().map(d -> mayReadFile(d.documentType(), financialRead) ? d : d.withoutFileDetails()).toList();
         });
     }
 
@@ -275,10 +300,8 @@ public class DocumentService {
         return transactions.execute(status -> {
             requireMayView();
             ZoneId zone = zone();
-            return jdbc.query("""
-                    SELECT DISTINCT ON (load_id) id, load_id, document_type, version, file_name, content_type, size_bytes, sha256, uploaded_at
-                    FROM fleetops.document WHERE document_type = 'pod'
-                    ORDER BY load_id, version DESC""", (rs, n) -> view(rs, zone));
+            return jdbc.query("SELECT DISTINCT ON (d.load_id) " + VIEW_COLUMNS + " FROM fleetops.document d " + VIEW_JOIN
+                    + " WHERE d.document_type = 'pod' ORDER BY d.load_id, d.version DESC", (rs, n) -> view(rs, zone));
         });
     }
 
@@ -348,15 +371,15 @@ public class DocumentService {
 
     private List<DocumentView> list(UUID loadId) {
         ZoneId zone = zone();
-        return jdbc.query("""
-                SELECT id, load_id, document_type, version, file_name, content_type, size_bytes, sha256, uploaded_at
-                FROM fleetops.document WHERE load_id = ? ORDER BY document_type, version DESC""", (rs, n) -> view(rs, zone), loadId);
+        return jdbc.query("SELECT " + VIEW_COLUMNS + " FROM fleetops.document d " + VIEW_JOIN
+                + " WHERE d.load_id = ? ORDER BY d.document_type, d.version DESC", (rs, n) -> view(rs, zone), loadId);
     }
 
     private static DocumentView view(java.sql.ResultSet rs, ZoneId zone) throws java.sql.SQLException {
         Instant uploadedAt = rs.getTimestamp(9).toInstant();
         return new DocumentView(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getInt(4),
-                rs.getString(5), rs.getString(6), rs.getLong(7), rs.getString(8), uploadedAt, ShownTime.at(uploadedAt, zone));
+                rs.getString(5), rs.getString(6), rs.getLong(7), rs.getString(8), uploadedAt, ShownTime.at(uploadedAt, zone),
+                new Uploader(rs.getObject(10, UUID.class), rs.getString(11), rs.getBoolean(12)));
     }
 
     private ZoneId zone() {

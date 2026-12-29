@@ -2,9 +2,11 @@ package ca.fleetops.platform.authorization;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
@@ -42,5 +44,18 @@ class FinancialReadPermissionsTest {
         for (String operational : List.of("pod", "bol")) {
             assertThat(DocumentService.mayReadFile(operational, false)).as(operational).isTrue();
         }
+    }
+
+    /** DOC-04, #196: without documents.financial.read a document is listed, but not its file or who uploaded it. */
+    @Test
+    void DOC04_aHiddenFinancialDocumentShowsNeitherItsFileNorWhoUploadedIt() {
+        UUID document = UUID.randomUUID();
+        UUID load = UUID.randomUUID();
+        Instant uploadedAt = Instant.parse("2026-12-20T09:00:00Z");
+        DocumentService.DocumentView hidden = new DocumentService.DocumentView(document, load, "rate_confirmation", 2, "rate.pdf",
+                "application/pdf", 2048, "a".repeat(64), uploadedAt, "Dec 20, 02:00 (UTC-07:00)",
+                new DocumentService.Uploader(UUID.randomUUID(), "Synthetic Person", true)).withoutFileDetails();
+        assertThat(hidden).isEqualTo(new DocumentService.DocumentView(document, load, "rate_confirmation", 2, null, null, 0, null,
+                uploadedAt, "Dec 20, 02:00 (UTC-07:00)", null));
     }
 }

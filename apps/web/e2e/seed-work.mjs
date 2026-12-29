@@ -254,6 +254,10 @@ async function main() {
   await work("SYN-W215", usdCustomer, 2);
   // PB-02b.3 documents and evidence: a delivered load with no documents yet (uploads, versions, refusals).
   await work("SYN-W216", usdCustomer, 2);
+  // Edit conflicts during an upload (#202): a pending toll and an open delay that someone else changes meanwhile.
+  const w218 = await work("SYN-W218", usdCustomer, 2);
+  await api(DISPATCHER, "POST", `/api/v1/loads/${w218}/charges`, toll("41.00", "USD", "Synthetic toll two people change"));
+  await api(DISPATCHER, "POST", `/api/v1/loads/${w218}/problems`, problem("delay", "normal", "none", "Synthetic: one hour late at delivery"));
 
   // Claims, so "My work" and "Waiting on others" have something: accounting takes the USD approval.
   const list = await api(ACCOUNTING, "GET", "/api/v1/work/action-required?size=200&q=SYN-W102");

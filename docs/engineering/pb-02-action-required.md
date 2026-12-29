@@ -204,6 +204,10 @@ database or permission change.
   documents hide file name and fingerprint from roles without `documents.financial.read` (the API hides them).
 - **Evidence:** after an upload, the page opens "Add a charge" (charges page) or "Report a problem" (problems page)
   with the new document chosen as evidence, when it fits the charge type.
+- **Someone else's change is never undone unseen (#202).** The page updates in place after an upload and keeps typed
+  values, so the change, decision and problem forms also keep the version (and terms version) they were opened with. A
+  note says when the record changed. The API refuses the older version, nothing is saved, and the form comes back with
+  what was typed beside the latest version.
 - **Without JavaScript** the upload still posts and the page shows the outcome.
 - The API's document list doesn't say who uploaded a file, so the page doesn't show it; the API's audit history
   records it.

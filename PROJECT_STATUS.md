@@ -5,7 +5,7 @@ _Update this file at the end of every session that changes something. Keep it sh
 **Execution tracker: issue #94.** Its latest tracker comment lists completed, in-progress, blocked and deferred
 work, pending founder decisions, child issues, PRs, CI evidence and the next task. Start there.
 
-**Last updated:** 2026-12-20 by Claude (cloud workspace), PB-02b.3 documents and evidence
+**Last updated:** 2026-12-29 by Claude (cloud workspace), edit conflicts during an upload (#202)
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
 WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4.2, rate confirmations, the action-required list and work ownership on main; review fixes (#163), the UX-01 testing package (#164) and the permission and workspace proposals (#165) on main; financial read permissions (#166), per-charge actions (G-7, #167), search (G-6, #168) and eligible assignees (G-5, #169) on main; CI fix (#171), G-5 performance (#172) and the proposed frontend architecture (#173) on main; no UX-01 session run yet. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
@@ -172,6 +172,8 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    evidence, long names, role switching). **PB-02 Action Required workspace merged (#187)**; review corrections merged (#188); money display fix in review; PB-02b (charges, problems,
    documents, customer and terms) comes next, before PB-03 (founder decision, 17 Dec) on the existing API,
    with synthetic work seeded through the API in CI; gaps in [pb-02-action-required.md](docs/engineering/pb-02-action-required.md).
+   **29 Dec 2026 (#202):** an upload could hide that someone else had changed the same charge or problem, because the
+   half-typed form took over the newest version. Forms now keep the version they were opened with (in review).
    **20 Dec 2026 (later):** #192 and #193 merged (main a145208). PB-02b.3 documents and evidence in review: upload
    documents and receipts (drag and drop, progress, checks, retry) from the charges and problems pages, versions and
    replacement, details and download, the upload chosen as evidence. Content preview waits for DOC-03 (ADR-0021).

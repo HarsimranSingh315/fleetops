@@ -17,6 +17,7 @@ import { DOCUMENT_TYPES, type LoadDocument } from "@/lib/charges";
 import type { PersonName } from "@/lib/work";
 
 import { SubmitButton } from "../work/client";
+import { ShownVersion } from "../work/shown-version";
 
 export type ProblemCommon = {
   loadId: string;
@@ -486,7 +487,7 @@ function ProblemForm({
     <form method="post" action={`/api/session/problems/${action}`} className="charge-form-body">
       <Hidden common={common} />
       <input type="hidden" name="problemId" value={problem.problemId} />
-      <input type="hidden" name="expectedVersion" value={problem.version} />
+      <ShownVersion version={problem.version} what="problem" />
       <input type="hidden" name="idempotencyKey" value={randomUUID()} />
       {children}
       <div className="actions">

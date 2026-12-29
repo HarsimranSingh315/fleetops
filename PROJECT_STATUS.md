@@ -5,7 +5,7 @@ _Update this file at the end of every session that changes something. Keep it sh
 **Execution tracker: issue #94.** Its latest tracker comment lists completed, in-progress, blocked and deferred
 work, pending founder decisions, child issues, PRs, CI evidence and the next task. Start there.
 
-**Last updated:** 2026-12-20 by Claude (cloud workspace), PB-02b.3 documents and evidence
+**Last updated:** 2026-12-29 by Claude (cloud workspace), uploader hidden with restricted documents (#196)
 **Current phase:** business workflows on synthetic data (CR-26): WF-01 to WF-03 merged and run on the Mac;
 WF-04 (prepare an invoice) in progress, in slices (#94): A1 to A4.2, rate confirmations, the action-required list and work ownership on main; review fixes (#163), the UX-01 testing package (#164) and the permission and workspace proposals (#165) on main; financial read permissions (#166), per-charge actions (G-7, #167), search (G-6, #168) and eligible assignees (G-5, #169) on main; CI fix (#171), G-5 performance (#172) and the proposed frontend architecture (#173) on main; no UX-01 session run yet. Platform foundation (B1–B5) items still open are listed below.
 **Next release:** v0.1 (platform foundation)
@@ -172,6 +172,8 @@ Step 2 starts only if the dispatcher confirms in the WF-01 demo that assignment 
    evidence, long names, role switching). **PB-02 Action Required workspace merged (#187)**; review corrections merged (#188); money display fix in review; PB-02b (charges, problems,
    documents, customer and terms) comes next, before PB-03 (founder decision, 17 Dec) on the existing API,
    with synthetic work seeded through the API in CI; gaps in [pb-02-action-required.md](docs/engineering/pb-02-action-required.md).
+   **29 Dec 2026 (#196):** founder decisions: no role beside the uploader for now, former members stay "a former team
+   member", and the uploader is hidden with the file details of a restricted financial document.
    **20 Dec 2026 (night):** #194 merged (main 1b764fe). Two separate PRs in review: upload reliability (typed charge
    and problem forms kept through an upload; upload controls locked while a file is sending; interrupted and
    unconfirmed uploads retried with the same key) and "uploaded by" (DOC-04: the document list returns each

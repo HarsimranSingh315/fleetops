@@ -201,9 +201,10 @@ database or permission change.
   version" opens the upload for that type. Earlier versions stay (DOC-04).
 - **Preview:** the details (type, file name, size, version, upload time in the organization's zone, fingerprint) and
   a download. The content is not rendered inside FleetOps until safe processing exists (DOC-03, ADR-0021). Financial
-  documents hide file name and fingerprint from roles without `documents.financial.read` (the API hides them).
+  documents hide file name, fingerprint and uploader from roles without `documents.financial.read` (the API hides them).
 - **Evidence:** after an upload, the page opens "Add a charge" (charges page) or "Report a problem" (problems page)
   with the new document chosen as evidence, when it fits the charge type.
 - **Without JavaScript** the upload still posts and the page shows the outcome.
-- The API's document list doesn't say who uploaded a file, so the page doesn't show it; the API's audit history
-  records it.
+- **Uploaded by (#196):** each version names who uploaded it, from its own row, so a replacement never renames earlier
+  versions. Someone who left shows as "a former team member". No role is shown: roles aren't recorded per upload
+  (deferred, 29 Dec 2026).

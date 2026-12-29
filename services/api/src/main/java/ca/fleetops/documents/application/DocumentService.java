@@ -62,7 +62,7 @@ public class DocumentService {
     /**
      * ADR-0028 step 1: a financial document's file (rate confirmation or receipt) needs {@code documents.financial.read};
      * other documents need only {@code loads.view}. Without it, the list still shows that the document exists (type,
-     * version, time) so readiness makes sense, but not its file name, fingerprint or content.
+     * version, time) so readiness makes sense, but not its file name, fingerprint, content or who uploaded it.
      */
     public static boolean mayReadFile(String documentType, boolean financialRead) {
         return financialRead || !RECEIPT_TYPES.contains(documentType);
@@ -83,6 +83,14 @@ public class DocumentService {
     /** One stored document, as lists show it. */
     public record DocumentView(UUID documentId, UUID loadId, String documentType, int version, String fileName,
             String contentType, long sizeBytes, String sha256, Instant uploadedAt, String uploaded, Uploader uploadedBy) {
+
+        /**
+         * What someone who may not read this file still sees (ADR-0028 step 1): that it exists, its type, version and
+         * time. Not its name, size or fingerprint, nor who uploaded it (founder, 29 Dec 2026).
+         */
+        public DocumentView withoutFileDetails() {
+            return new DocumentView(documentId, loadId, documentType, version, null, null, 0, null, uploadedAt, uploaded, null);
+        }
     }
 
     /**
@@ -283,9 +291,7 @@ public class DocumentService {
                 throw new DocumentProblem(DocumentProblem.Kind.NOT_FOUND);
             }
             boolean financialRead = permissions.allow(Permission.DOCUMENTS_FINANCIAL_READ);
-            return list(loadId).stream().map(d -> mayReadFile(d.documentType(), financialRead) ? d
-                    : new DocumentView(d.documentId(), d.loadId(), d.documentType(), d.version(), null, null, 0, null,
-                            d.uploadedAt(), d.uploaded(), d.uploadedBy())).toList();
+            return list(loadId).stream().map(d -> mayReadFile(d.documentType(), financialRead) ? d : d.withoutFileDetails()).toList();
         });
     }
 

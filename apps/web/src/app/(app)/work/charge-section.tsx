@@ -17,6 +17,7 @@ import {
 import { moneyText } from "@/lib/work";
 
 import { SubmitButton } from "./client";
+import { ShownTerms, ShownVersion } from "./shown-version";
 
 export type ChargeCommon = {
   loadId: string;
@@ -467,13 +468,12 @@ function ChargeForm({
     <form method="post" action={`/api/session/charges/${action}`} id={fieldsFromAbove ? `form-${charge.id}` : undefined} className="charge-form-body">
       <input type="hidden" name="loadId" value={common.loadId} />
       <input type="hidden" name="chargeId" value={charge.id} />
-      <input type="hidden" name="expectedVersion" value={charge.version} />
+      <ShownVersion version={charge.version} what="charge" />
       <input type="hidden" name="idempotencyKey" value={randomUUID()} />
       <input type="hidden" name="origin" value={common.origin} />
       <input type="hidden" name="shown" value={common.shown} />
       {common.itemId ? <input type="hidden" name="itemId" value={common.itemId} /> : null}
       {common.back !== null ? <input type="hidden" name="back" value={common.back} /> : null}
-      {withTerms ? <input type="hidden" name="termsVersion" value={common.termsVersion ?? charge.termsVersion} /> : null}
       {common.next && allowNext ? (
         <>
           <input type="hidden" name="nextItem" value={common.next.item} />
@@ -481,12 +481,7 @@ function ChargeForm({
         </>
       ) : null}
       {children}
-      {withTerms ? (
-        <p className="text-sm text-muted" data-testid="charge-terms-version">
-          Entered against the order&apos;s commercial terms version {common.termsVersion ?? charge.termsVersion}. If the terms change
-          before you save, FleetOps asks you to review them first.
-        </p>
-      ) : null}
+      {withTerms ? <ShownTerms version={common.termsVersion ?? charge.termsVersion} /> : null}
       {common.next && allowNext ? (
         <label className="check-line">
           <input type="checkbox" name="then" value="next" defaultChecked /> Then open the next charge to decide ({common.next.label})
